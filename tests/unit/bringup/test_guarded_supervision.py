@@ -354,3 +354,61 @@ def test_bus_loss_keeps_the_hold_bound_without_writing_goals(tmp_path, fake_bima
     robot.hold_tick()
     assert machine.state is State.HOLD
     assert len(fake_bimanual.sent) == 1
+
+
+def test_runtime_clamp_warning_clears_only_after_its_window_empties(tmp_path, fake_bimanual):
+    from kedalion.safety.states import Event, Owner
+
+    monitor = LIMITS.clamp_monitor.model_copy(update={"warning_clamped_ticks_in_window": 3})
+    limits = LIMITS.model_copy(update={"clamp_monitor": monitor})  # synthetic measured warning
+    robot, machine, _ = session(tmp_path, fake_bimanual, limits=limits)
+    machine.fire(Event.END_SESSION, Owner.OPERATOR, guards=GUARDS)
+    machine.fire(Event.ARM_AUTO, Owner.OPERATOR, guards=GUARDS)
+    machine.fire(Event.START_AUTO, Owner.OPERATOR, guards=GUARDS)
+    robot.resume()
+    for _ in range(3):
+        robot.send_action(
+            {"left_shoulder_pan.pos": robot.last_applied.get(KEYS[0], 0.0) + 6.0, KEYS[1]: 10.0}
+        )
+    assert machine.state is State.SOFT_CLAMP_WARNING
+    robot.send_action(robot.last_applied)
+    assert machine.state is State.SOFT_CLAMP_WARNING
+    for _ in range(limits.ticks(monitor.saturation_window_s)):
+        robot.send_action(robot.last_applied)
+    assert machine.state is State.AUTONOMOUS_SUPERVISED
+
+
+def test_runtime_clamp_saturation_counts_the_final_cage_slow_target(tmp_path, fake_bimanual):
+    robot, machine, _ = session(tmp_path, fake_bimanual, cage_check=lambda target: "SLOW")
+    send = fake_bimanual.send_action
+
+    def follow(action):
+        fake_bimanual.positions.update(action)
+        return send(action)
+
+    fake_bimanual.send_action = follow
+    for _ in range(LIMITS.clamp_monitor.saturation_consecutive_ticks):
+        obs = robot.get_observation()
+        robot.send_action(obs | {KEYS[0]: obs[KEYS[0]] + 3.0})  # < 5 nominal, > 2.5 SLOW
+    assert machine.state is State.HOLD
+    assert robot.hold_reason == "CLAMP_SATURATED"
+    assert fake_bimanual.sent[-1] == fake_bimanual.sent[-2]
+
+
+def test_runtime_warning_window_ages_on_ticks_without_a_fresh_action(tmp_path, fake_bimanual):
+    from kedalion.safety.states import Event, Owner
+
+    monitor = LIMITS.clamp_monitor.model_copy(update={"warning_clamped_ticks_in_window": 3})
+    limits = LIMITS.model_copy(update={"clamp_monitor": monitor})
+    robot, machine, _ = session(tmp_path, fake_bimanual, limits=limits)
+    machine.fire(Event.END_SESSION, Owner.OPERATOR, guards=GUARDS)
+    machine.fire(Event.ARM_AUTO, Owner.OPERATOR, guards=GUARDS)
+    machine.fire(Event.START_AUTO, Owner.OPERATOR, guards=GUARDS)
+    robot.resume()
+    for _ in range(3):
+        robot.send_action({KEYS[0]: robot.last_applied.get(KEYS[0], 0.0) + 6.0, KEYS[1]: 10.0})
+    assert machine.state is State.SOFT_CLAMP_WARNING
+    robot.idle()
+    for _ in range(limits.ticks(monitor.saturation_window_s)):
+        robot.hold_tick()
+    assert machine.state is State.AUTONOMOUS_SUPERVISED

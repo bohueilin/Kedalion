@@ -68,3 +68,10 @@ def test_config_rejects_a_fraction_outside_zero_one() -> None:
             saturation_window_fraction=1.5,
             warning_clamped_ticks_in_window=3,
         )
+
+
+def test_unmeasured_warning_can_be_disabled_without_disabling_saturation():
+    monitor = ClampMonitor(SHIPPED.clamp_monitor, HZ, warning=False)
+    events = run(monitor, [(True, 5.0), (True, 4.0), (False, 0.0)] * 8)
+    assert Event.CLAMP_COUNTER not in events
+    assert events[-1] is Event.CLAMP_SATURATED

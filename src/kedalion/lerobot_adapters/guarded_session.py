@@ -2,7 +2,8 @@
 
 preflight() refuses before any servo is energized: without the Week-0 row-15 records, or with a
 TBD-measure value in the follower manifests, in the session registers of the session's mode
-and of PARK, or in the class C pinch latch (configs/safety/pinch.yaml). heartbeat() then starts
+and of PARK, or in the class C pinch latch (configs/safety/pinch.yaml). AUTONOMOUS also needs
+the measured clamp warning threshold (Table 8c). heartbeat() then starts
 McuLink to the e-stop MCU (D-08: one HB per control period while the loop feeds it) and refuses
 unless the MCU reports its relay armed, still before any servo is energized. After
 robot.connect(), in this order:
@@ -49,6 +50,7 @@ from kedalion.lerobot_adapters.feetech_bus import (
     apply_serial_timeout,
 )
 from kedalion.lerobot_adapters.sidecar_robot import arm_buses
+from kedalion.safety.clamp_monitor import ClampMonitor
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.machine import SupervisorMachine
@@ -69,6 +71,9 @@ def preflight(root: Path, mode: str) -> dict[str, float]:
     """Refusals that need no servo power: the row-15 records and every TBD-measure value of the
     follower manifests and of the session registers of `mode` and of PARK (entered by every
     class-B reaction and by the 60 s HOLD bound, Table 8b), so no session energizes with one."""
+    if mode == "AUTONOMOUS":
+        limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+        ClampMonitor(limits.clamp_monitor, limits.loop_hz)  # refuse an unmeasured warning threshold
     liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
     modes = SessionModes.from_yaml(root / REGISTERS)
     for name in FOLLOWERS.values():

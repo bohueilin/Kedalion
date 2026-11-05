@@ -1,4 +1,4 @@
-Next task: Final review correction — runtime clamp monitor.
+Next task: Final verification, correction review and owner report.
 
 # Implementation notes
 
@@ -872,3 +872,9 @@ Copied heartbeat contexts, paused prompts and fed capture sleeps into torque, re
 ## Final review correction — Tasks 7.23 and 7.27 bus-loss shutdown
 
 Plan: the permanent no-write bus-loss branch returned before advancing the HOLD timer, and normal shutdown waited for a PARK transition. A transient read failure followed by healthy reads therefore kept the shutdown loop in HOLD indefinitely while feeding the heartbeat. Two new fake-robot regressions reproduced the frozen timer and the unbounded shutdown (2 failed, 28 passed). Correction: advance the existing HOLD timer without goal writes; expose the session bus-loss latch and leave the shutdown PARK loop for the existing e-stop fallback when that latch is set. No timeout, threshold or no-write rule changed. Then 30 passed; lint passed after sorting the new test imports, and 4 files already formatted.
+
+## Final review correction — Tasks 5.5, 7.23 and 7.33 runtime clamp history
+
+Plan: chunk screening recreated its saturation counters for each delivery, and GuardedRobot never fed the existing ClampMonitor. Accepted, blended chunks could exceed the Table 8b fraction of clamped ticks across chunk boundaries without HOLD. Correction: retain the existing monitor across actual streaming ticks, observe the final nominal/SLOW clamp before the write, age the window on ticks without a fresh action, drive the Table 8c warning/clear transitions, and HOLD the last applied target on saturation. Reset the monitor on session resume. The shipped saturation thresholds are unchanged. Six new regressions cover accepted blended chunks, measured warning/clear, saturation with warning disabled, autonomous preflight with TBD warning, cage SLOW saturation, and no-action window aging. All failed before their respective fixes; the warning test first needed its test setup corrected to use START_AUTO and both motor keys. Focused suite: 52 passed; lint passed and 297 files already formatted. No existing assertion removed.
+
+The warning counter remains TBD-measure. The monitor's default still refuses that value; pre-pilot TELEOP can run saturation monitoring with warnings explicitly disabled. Real AUTONOMOUS preflight now refuses an unmeasured warning threshold before hardware setup. Task 7.39 freezes only the Gate 1 thresholds and the plan supplies no measurement/freeze rule for this separate Table 8c warning value. This is an additional owner/design prerequisite before autonomous hardware: establish and approve an evidence-backed warning-threshold freeze rule. No value or statistical rule was invented, and no new measurement procedure was executed.

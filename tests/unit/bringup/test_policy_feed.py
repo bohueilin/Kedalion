@@ -200,3 +200,55 @@ def test_blended_actions_pass_the_limiter_and_the_cage_before_the_write(
     assert sent[-4:] == [0.0, 5.0, 5.0, 5.0]  # tick 13: 7.0 clamped to 5; 14: the cage holds 7.0
     assert reactions(supervisor) == [(14, "HOLD")] and max(sent) == 5.0
     assert supervisor.reactions[0]["reason"] == "CAGE_HIT"
+
+
+def test_runtime_saturation_accumulates_across_accepted_blended_chunks(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    from kedalion.safety.machine import ARMED_GUARDS
+
+    clock_class, link_class = policy_fakes
+    clock = clock_class(SLOT)
+    machine = SupervisorMachine(log_path=tmp_path / "runtime-clamp.jsonl")
+    open_session(
+        machine, State.AUTONOMOUS_SUPERVISED, dict.fromkeys(READY_GUARDS | ARMED_GUARDS, True)
+    )
+    monitor = LIMITS.clamp_monitor.model_copy(update={"warning_clamped_ticks_in_window": 3})
+    limits = LIMITS.model_copy(update={"clamp_monitor": monitor})  # synthetic measured warning
+    supervisor = Supervisor(
+        machine,
+        SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml"),
+        limits,
+        LIVENESS,
+    )
+    caps = caps_for_mode(REPO / "configs/safety/limits.yaml", "AUTONOMOUS", HOLD_STILL)
+    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock)
+    original_send = fake_bimanual.send_action
+
+    def follow(action):
+        fake_bimanual.positions.update(action)
+        return original_send(action)
+
+    fake_bimanual.send_action = follow
+    link = link_class(clock, HOLD_STILL)
+    original_request = link.request
+
+    def request(tick, payload, stall_s=0.0, probe=None):
+        link.target = payload | {"left_shoulder_pan.pos": payload["left_shoulder_pan.pos"] + 24.0}
+        return original_request(tick, payload, stall_s, probe)
+
+    link.request = request
+    feed = PolicyFeed(
+        link,
+        supervisor,
+        ranges=RANGES,
+        refill_at=12,
+        grace_ticks=round(supervisor.cfg.policy_grace_s * LIVENESS.loop_hz),
+        blend=FEED.blend,
+    )
+    steps = run(feed, robot, 40)
+    assert not any(step.refused for step in steps)  # every chunk passes its own screening
+    assert feed.queue.commits >= 2
+    assert supervisor.state is State.HOLD
+    assert robot.hold_reason == "CLAMP_SATURATED"
+    assert any(r["reason"] == "CLAMP_SATURATED" for r in supervisor.reactions)

@@ -10,7 +10,8 @@ get_observation becomes a HOLD instead of an exception that would end in torque-
 Without a supervisor the latch clears only when a new GuardedRobot is built. With a
 kedalion.bringup.supervision.Supervisor, G5's state machine is the state: every reaction goes
 through it (liveness, cage, enabling input, the 1 Hz telemetry and Status of Table 8a S8/S14,
-the policy deadline and grace of Table 8e rows 4 and 7, the class C pinch latch of Table 8b,
+the policy deadline and grace of Table 8e rows 4 and 7, runtime clamp saturation across
+chunks and the measured warning counter (Table 8b/8c), the class C pinch latch of Table 8b,
 which opens the latched gripper in the held target), PARKING streams G5's PARK step, PARKED
 calls `release` (torque off, Table 8c) and sends nothing more, `on_mode` writes and reads back
 the session registers whenever the state's mode changes (D-09; HOLD keeps them, Table 8b), and
@@ -34,6 +35,8 @@ from typing import Any
 
 from kedalion.bringup.liveness_ticks import liveness_tick
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF, Level, Supervisor
+from kedalion.safety.clamp_monitor import ClampMonitor
+from kedalion.safety.config import TBD
 from kedalion.safety.limiter import MODE_FOR_STATE, clamp_step
 from kedalion.safety.states import Event, Owner, State
 
@@ -91,6 +94,12 @@ class GuardedRobot:
         self._supervisor, self._release, self._on_mode = supervisor, release, on_mode
         self._estop_open, self._on_tick = estop_open, on_tick  # McuLink: S1 contact, D-08 feed
         self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
+        self._clamp_monitor = None
+        if supervisor is not None:
+            cfg = supervisor.limits.clamp_monitor
+            self._clamp_monitor = ClampMonitor(
+                cfg, supervisor.limits.loop_hz, warning=cfg.warning_clamped_ticks_in_window != TBD
+            )
 
     liveness_reaction = "NONE"  # the last Table 5 reaction; SKIP_INFERENCE gates the policy feed
     bus_lost = property(lambda self: self._bus_lost)  # a session latch; no PARK can write
@@ -218,6 +227,8 @@ class GuardedRobot:
         if self._bus_lost:
             raise RuntimeError("a bus read failed in this session; start a new session")
         self.hold_reason, self._t_fresh = None, None
+        if self._clamp_monitor is not None:
+            self._clamp_monitor.reset()
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """A fresh action from the policy or the leader arms."""
@@ -251,6 +262,16 @@ class GuardedRobot:
                 self._react(Level.HOLD, reason)
         else:
             self._mode = mode  # only a written and read-back mode counts; a failed one is retried
+
+    def _watch_clamp(self, clamped: set[str], gap: float) -> None:
+        """Table 8b/8c: one observation per streaming tick, after the nominal and cage clamp."""
+        if self._clamp_monitor is None:
+            return
+        event = self._clamp_monitor.observe(clamped, gap)
+        if event is Event.CLAMP_SATURATED:
+            self._latch("CLAMP_SATURATED")
+        elif event is not None and self._supervisor.machine.can_fire(event):
+            self._supervisor.machine.fire(event, Owner.SUPERVISOR, reason_code=event.value)
 
     def _apply(self, proposed: dict[str, float] | None) -> dict[str, Any]:
         self._on_tick()
@@ -294,19 +315,27 @@ class GuardedRobot:
             flags.append(f"HOLD_{self.hold_reason}" if self.hold_reason else "NO_ACTION")
             if self._supervisor is not None:
                 self._supervisor.hold_tick(self.ticks)
+            if not self.holding:
+                self._watch_clamp(set(), 0.0)  # no fresh target still ages the tick window
         else:
             target, clamped = self._clamp(self._last_sent, proposed, self._caps)
             if clamped:
                 flags.append("SLEW_CLAMP")
-            response = self._cage_check(target) if self._cage_check else "OK"
+            response = self._cage_check(target) if self._cage_check and not self.holding else "OK"
             if response == "SLOW":
                 slow = {k: c * SLOW_SPEED_FACTOR for k, c in self._caps.items()}
-                target, _ = self._clamp(self._last_sent, proposed, slow)
+                target, clamped = self._clamp(self._last_sent, proposed, slow)
                 flags.append("CAGE_SLOW")
             elif response == "HOLD":
                 self._latch("CAGE_HIT")
                 target = dict(self._last_sent)
                 flags.append("HOLD_CAGE_HIT")
+            if not self.holding and self._clamp_monitor is not None:
+                gap = max(abs(proposed[k] - self._last_obs[k]) for k in proposed)
+                self._watch_clamp(clamped, gap)
+                if self.holding:
+                    target = dict(self._last_sent)
+                    flags.append("HOLD_CLAMP_SATURATED")
         if hasattr(self.inner, "note"):
             self.inner.note(raw=proposed if proposed is not None else {}, flags=flags)
         sent = self.inner.send_action(target)
