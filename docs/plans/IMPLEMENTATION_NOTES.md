@@ -1,4 +1,4 @@
-Next task: G7 Task 7.39.
+Next task: G7 Task 7.39 Step 7.
 
 # Implementation notes
 
@@ -705,4 +705,8 @@ public text: 0 problem(s).
 - Task 7.38: expected missing-freeze module error observed; then 3 tests
   passed on synthetic evidence and temporary configs; lint and format passed.
   No measured value was frozen into the repository configs.
+
+
+- Task 7.39 Steps 1–6: expected missing-pilot_freeze module error observed;
+  then 1 pilot report test passed; lint and format passed.
 

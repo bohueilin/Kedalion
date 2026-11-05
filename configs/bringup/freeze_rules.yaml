@@ -1,0 +1,5 @@
+# Rules of the Block-1 measure-and-freeze tasks (plan Tasks 7.39-7.42): how a measured value
+# becomes a config value. Every number cites its appendix row; each task appends its section.
+schema_version: 1
+pilot:
+  min_kept_episodes: 10  # Table 6 leader spikes: per-joint 99.9th percentile of a 10-episode pilot
