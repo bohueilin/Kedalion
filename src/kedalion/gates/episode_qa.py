@@ -23,12 +23,15 @@ from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.gates.qa_metrics import (
     camera_ages,
     duplicate_stats,
+    end_hold_s,
+    idle_trim_start,
     intervals,
     joint_matches,
     nearest_rank,
     pooled_p999,
     step_magnitudes,
     unwrap_deg,
+    velocity_spikes,
 )
 from kedalion.gates.verdicts import Finding, Gate1Verdict
 
@@ -453,8 +456,85 @@ def _bus_checks(
             )
 
 
+def _motion_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    t = [tick.t_loop_start_s for tick in ticks]
+    follower = {
+        joint: _channel([tick.q_follower_deg[joint] for tick in ticks], joint, cfg)
+        for joint in sorted(ticks[0].q_follower_deg)
+        if joint_matches(joint, cfg.spike_joint_suffixes)
+    }
+    if not follower:
+        report.add("motion.no_joints", CRITICAL, "spike_joint_suffixes match no follower joint")
+        return
+    peak = cfg.follower_commissioned_peak_deg_s
+    if peak is None:
+        report.add("motion.velocity_prior", INFO, "no-load prior in use; commissioned peak TBD")
+    limit = cfg.velocity_spike_factor * (cfg.follower_v_noload_deg_s if peak is None else peak)
+    spikes = [(joint, i) for joint, q in follower.items() for i in velocity_spikes(q, t, limit)]
+    report.metrics |= {
+        "velocity_limit_deg_s": limit,
+        "velocity_spikes": float(len(spikes)),
+    }
+    if spikes:
+        report.add("motion.velocity_spike", ERROR, f"{len(spikes)} spike(s); first {spikes[0]}")
+    if not cfg.leader_spike_p999_deg_per_tick:
+        report.add("config.not_evaluated", WARNING, "leader spike limits are TBD-measure")
+    else:
+        flagged = sorted(
+            joint
+            for joint, limit_step in cfg.leader_spike_p999_deg_per_tick.items()
+            if joint not in ticks[0].a_raw
+            or any(
+                step > limit_step
+                for step in step_magnitudes(
+                    _channel([tick.a_raw[joint] for tick in ticks], joint, cfg)
+                )
+            )
+        )
+        if flagged:
+            report.add(
+                "motion.leader_spike",
+                WARNING,
+                f"leader spike or unknown joint: {flagged}",
+            )
+    report.trim_start_index = idle_trim_start(
+        follower, t, cfg.idle_speed_deg_per_frame, cfg.leading_idle_trim_s
+    )
+    if report.trim_start_index:
+        report.add("motion.idle_trim", INFO, f"keep from frame {report.trim_start_index}")
+    hold = end_hold_s(follower, t, cfg.idle_speed_deg_per_frame)
+    report.metrics["end_hold_s"] = hold
+    if hold < cfg.end_hold_min_s:
+        report.add("motion.end_hold", WARNING, f"end hold {hold:.3f} s is too short")
+
+
+def _action_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    inconsistent = [t.frame_index for t in ticks if t.clamped != (t.a_raw != t.a_clamped)]
+    if inconsistent:
+        report.add("action.clamp_flag", CRITICAL, f"clamp flag disagrees at {inconsistent[:5]}")
+    rate = sum(tick.clamped for tick in ticks) / len(ticks)
+    report.metrics["clamp_rate"] = rate
+    if rate > cfg.clamp_rate_max:
+        report.add("action.clamp_rate", ERROR, f"clamped tick rate {rate:.4f} > limit")
+    flagged = [t.frame_index for t in ticks if t.cage_flag or t.watchdog_flag]
+    if flagged:
+        report.add("supervisor.flags", WARNING, f"cage/watchdog flag on {len(flagged)} tick(s)")
+
+
 _CHECKS: tuple[Check, ...] = (
     _camera_checks,
     _loop_checks,
     _bus_checks,
+    _motion_checks,
+    _action_checks,
 )
