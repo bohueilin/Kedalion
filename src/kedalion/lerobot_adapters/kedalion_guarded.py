@@ -25,7 +25,32 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from kedalion.bringup.rig import RigConfig
+import yaml
+from serial.tools import list_ports
+
+from kedalion.bringup.evaluation import LAUNCHER_GUARDS, hw_session_failure
+from kedalion.bringup.gate import require_energize
+from kedalion.bringup.limits import caps_for_mode
+from kedalion.bringup.liveness_ticks import NS_PER_S
+from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+from kedalion.bringup.supervision import SupervisorConfig
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+from kedalion.lerobot_adapters.guarded_session import (
+    apply_timeouts,
+    calibration_matches,
+    heartbeat,
+    mode_writer,
+    preflight,
+    ready_guards,
+    releaser,
+    restore_registers,
+    start_supervisor,
+)
+from kedalion.lerobot_adapters.rig_lerobot import build_configs
+from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
+from kedalion.safety.machine import GuardFailed
+from kedalion.safety.states import State
 
 
 def build_cage_check(root: Path):
@@ -70,3 +95,110 @@ def follower_ranges(root: Path) -> dict[str, tuple[float, float]]:
         path = calibration_file(Path(HF_LEROBOT_CALIBRATION), "robot", f"{rig.robot_id}_{side}")
         ranges |= limits_from_calibration(json.loads(path.read_bytes()), prefix=f"{side}_")
     return ranges
+
+
+class KedalionGuarded(GuardedRobot):
+    def __init__(self, config) -> None:
+        from lerobot.robots import make_robot_from_config
+
+        root = Path(config.root)
+        self._preconditions = (
+            root,
+            config.supervising_human,
+            Path(config.session_dir),
+            config.session_id,
+        )
+        preflight(root, config.mode)
+        rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
+        ports_path = root / "configs/robots/ports.yaml"
+        ports = bind_ports(load_port_identities(ports_path), list_ports.comports())
+        inner = make_robot_from_config(build_configs(rig, ports)[0])
+        sidecar_cfg = yaml.safe_load(
+            (root / "configs/data/sidecar.yaml").read_text(encoding="utf-8")
+        )
+        sidecar = SidecarRobot(
+            inner,
+            sidecar_cfg["status_every_ticks"],
+            sidecar_cfg["telemetry_every_ticks"],
+            sidecar_cfg["telemetry_registers"],
+        )
+        session = Path(config.session_dir)
+        k = len(list((session / "sidecar").glob("rollout_*.jsonl"))) if session.is_dir() else 0
+        sidecar.open_sidecar(session / "sidecar" / f"rollout_{k:06d}.jsonl", "rollout", k)
+        self.config, self.rollout_index = config, k
+        self.link = heartbeat(root)  # pedal state and the D-08 heartbeat
+        cage = build_cage_check(root) if config.mode == "AUTONOMOUS" else None
+        live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+        super().__init__(
+            sidecar,
+            caps_for_mode(root / "configs/safety/limits.yaml", config.mode, inner.action_features),
+            cage_check=cage,
+            # Table 5 liveness every tick: bus absent 2 ticks, slot overruns, camera age > 150 ms
+            # -> HOLD, ahead of lerobot's 500 ms read_latest timeout (Table 8e rows 5 and 6).
+            liveness=LivenessMonitor(live),
+            enable_input=lambda: self.link.pedal_held,
+            slot_ns=NS_PER_S // live.loop_hz,
+        )
+
+    def _armed_guards(self) -> dict[str, bool]:
+        """Recheck launcher guards and current HW_SESSION scope before connecting and arming."""
+        if self.config.mode != "AUTONOMOUS":
+            return {}
+        try:
+            record = json.loads(Path(self.config.armed_guards).read_bytes())
+            scope = record["scope"]
+            failure = hw_session_failure(
+                record["authorization"],
+                checkpoint_digest=self.config.checkpoint_sha256,
+                task=scope["task"],
+                ic_id=scope["ic_id"],
+                supervising_human=self.config.supervising_human,
+            )
+            if (
+                failure
+                or record["session_id"] != self.config.session_id
+                or scope["checkpoint_digest"] != self.config.checkpoint_sha256
+                or scope["supervising_human"] != self.config.supervising_human
+            ):
+                raise ValueError("authorization does not cover this connection")
+            guards = {name: value is True for name, value in record["guards"].items()}
+            if not all(guards.get(name, False) for name in LAUNCHER_GUARDS):
+                raise ValueError("launcher guards are incomplete")
+        except (OSError, TypeError, ValueError, KeyError) as error:
+            raise RuntimeError("HW_SESSION or armed guards invalid for this connection") from error
+        return guards
+
+    def connect(self, calibrate: bool = False) -> None:
+        root, human, session, session_id = self._preconditions
+        require_energize(root, human, session_dir=session, session_id=session_id)
+        self._armed_guards()  # authorization may have expired while the policy was loading
+        super().connect(calibrate=False)
+        inner = self.inner.inner
+        mode, k = self.config.mode, self.rollout_index
+        apply_timeouts(root, inner)
+        restore_registers(root, inner, mode, session / "registers" / f"rollout_{k:06d}.json")
+        cfg = SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
+        guards = ready_guards(self.inner.read_telemetry(), cfg, calibration_matches(root))
+        guards |= self._armed_guards()
+        guards |= {"registers_match_manifest": True, "enabling_input_held": self.link.pedal_held}
+        start = State.AUTONOMOUS_SUPERVISED if mode == "AUTONOMOUS" else State.TELEOP_RECORD
+        log = session / "transitions" / f"rollout_{k:06d}.jsonl"
+        try:
+            supervisor = start_supervisor(root, log, start, guards, cfg)
+        except GuardFailed as error:
+            raise RuntimeError(f"not armed: {error}") from error
+        self.supervise(
+            supervisor,
+            releaser(inner),
+            mode_writer(root, inner),
+            estop_open=lambda: self.link.monitor_closed is False,  # Table 8a S1 contact
+            on_tick=self.link.feed,
+        )
+
+    def disconnect(self) -> None:
+        try:
+            super().disconnect()
+        except ConnectionError as error:  # after the e-stop the servos no longer answer
+            print(f"disconnect after the e-stop: {error}")
+        finally:
+            self.link.close()

@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 4.
+Next task: G7 Task 7.34 Step 7.
 
 # Implementation notes
 
@@ -553,4 +553,14 @@ public text: 0 problem(s).
   clean, git remote -v empty, 165 local commits.
 - Task 7.34 Steps 1–3: guarded-device settings, cage helper and joint ranges
   compile, lint and format passed; boundary tests 22 passed. No device opened.
+
+
+- Task 7.34 Steps 4–6: planned guarded device compile, lint and format passed;
+  boundary tests 22 passed. Correction completing Tasks 7.30–7.31: the plan
+  read launcher booleans only after follower connection. Reuse the carried
+  authorization and scope, validate current time and the actual requested
+  checkpoint before connect, and recheck before ARMED entry. Five invalid-
+  authorization cases first reached the fake connection sentinel (5 failed,
+  1 passed); all 6 cases then passed. Compile, lint and format passed for the
+  device, config and tests. No serial enumeration or device connection ran.
 

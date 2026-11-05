@@ -18,3 +18,4 @@ class KedalionGuardedConfig:
     session_id: str = ""
     supervising_human: str = ""
     armed_guards: str = ""  # eval_cli's Table 8d guard results for this session and slot
+    checkpoint_sha256: str = ""  # actual policy weights required by the AUTONOMOUS launch
