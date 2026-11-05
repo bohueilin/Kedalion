@@ -1,4 +1,4 @@
-Next task: G7 Task 7.47 Step 6.
+Next task: G7 Task 7.47 Step 11.
 
 # Implementation notes
 
@@ -844,3 +844,7 @@ Observed the expected missing-freeze_gap error, then copied measure, freeze and 
 ## G7 Task 7.47 Steps 1–5
 
 Observed the expected probe-argument failure (1 failed, 4 passed), then copied the policy-process probe mode. Tests: 5 passed; lint passed and 2 files already formatted. The child process used the hold-still stub only.
+
+## G7 Task 7.47 Steps 6–10
+
+Observed the missing-cage_probe error, then copied probe construction and sidecar scoring. Tests: 12 passed (plan 5 plus 7 prior self-test regressions); lint passed and 2 files already formatted.

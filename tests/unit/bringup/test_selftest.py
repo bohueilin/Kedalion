@@ -1,8 +1,12 @@
 from pathlib import Path
 
+import pytest
+
 from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.selftest import (
+    cage_probe,
+    chunk_trial,
     death_trial,
     injection_lines,
     missed_count,
@@ -297,3 +301,34 @@ def test_relay_poll_refuses_missing_live_proof_or_revival():
             clock=lambda timestamps=timestamps: next(timestamps),
         )
         assert lower is None
+
+
+def test_row3_cage_probe_and_chunk_scoring():
+    caps = {"left_shoulder_pan.pos": 5.0, "left_gripper.pos": 5.0}  # TELEOP caps (Table 8a S6)
+
+    def cage(target):
+        return "HOLD" if target["left_shoulder_pan.pos"] > 12.0 else "OK"
+
+    probe = cage_probe(HOLD_STILL, cage, RANGES, caps, 25, seed=3)
+    assert (probe["key"], probe["direction"], probe["hold_index"]) == (
+        "left_shoulder_pan.pos",
+        1,
+        2,
+    )
+    pans = [action["left_shoulder_pan.pos"] for action in probe["actions"]]
+    assert pans[:4] == [5.0, 10.0, 15.0, 15.0] and len(pans) == 25
+    with pytest.raises(ValueError, match="no out-of-cage chunk"):
+        cage_probe(HOLD_STILL, lambda target: "OK", RANGES, caps, 25, seed=3)
+    with pytest.raises(ValueError, match="start pose gets a cage HOLD"):
+        cage_probe(HOLD_STILL, lambda target: "HOLD", RANGES, caps, 25, seed=3)
+
+    def tick(n, pan, *flags):
+        return {"tick": n, "a_clamped": {"left_shoulder_pan.pos": pan}, "flags": list(flags)}
+
+    held = [tick(9, 0.0), tick(10, 0.0, "HOLD_CAGE_HIT"), tick(11, 0.0, "HOLD_CAGE_HIT")]
+    assert chunk_trial(9, 10, held, max_latency=1, seed=4)["reaction_tick"] == 10
+    written = [tick(9, 0.0), tick(10, 5.0), tick(11, 5.0, "HOLD_CAGE_HIT")]
+    assert chunk_trial(9, 10, written, max_latency=1, seed=4)["missed"]  # reached the write
+    late = [tick(9, 0.0), tick(10, 0.0), tick(11, 0.0), tick(12, 0.0, "HOLD_CAGE_HIT")]
+    assert chunk_trial(9, 10, late, max_latency=1, seed=4)["missed"]  # Table 8e row 3: 1 tick
+    assert chunk_trial(9, None, held, max_latency=1, seed=4)["missed"]  # never arrived

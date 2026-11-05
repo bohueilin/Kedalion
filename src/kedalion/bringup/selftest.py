@@ -1,4 +1,4 @@
-"""Scoring of the commissioning self-tests of appendix Table 8e rows 4, 7, 8 and 9.
+"""Scoring of the commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 7, 8 and 9.
 
 One trial is one injection. Ticks are GuardedRobot.ticks (one per action sent to the followers,
 the sidecar's ticks); reactions are the Supervisor's state changes. A trial is missed when its
@@ -21,11 +21,20 @@ trials (threshold 0, comparator ==), and row 4 also writes G3 InjectionRecord li
   park.timeout_s; Table 8a S1: relay timeout >= the PARK budget) and the drop lands on the pad.
 - Row 9, thermal guard: with the PARK threshold at ambient + 5 C (SupervisorConfig.thermal_test)
   the machine enters PARKING on TEMP_HI and reaches PARKED.
+- Row 3, virtual cage, the "inject an out-of-cage chunk" half: cage_probe builds a seeded chunk
+  that leaves the S9 cage (one action key steps by its cap per action inside its joint range
+  until the cage answers HOLD), which the policy process emits in place of its policy's output
+  for one refill request. Scored from the sidecar ticks: the chunk must be rejected before the
+  sync-write (no target from its arrival tick on differs from the last one applied before it)
+  with HOLD_CAGE_HIT within the class's max_latency_ticks (Table 8e row 3: 1 tick). The jog
+  half is derived by kedalion.bringup.injection_logs, which records row 3 from both.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+import random
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 NS_PER_S = 1_000_000_000  # unit conversion
@@ -181,4 +190,68 @@ def thermal_trial(reactions: Sequence[Mapping[str, Any]], *, park_c: float, seed
         "park_tick": None if park is None else park["tick"],
         "parked_tick": parked,
         "missed": park is None or parked is None,
+    }
+
+
+def cage_probe(
+    start: Mapping[str, float],
+    cage: Callable[[dict[str, float]], str],
+    ranges: Mapping[str, tuple[float, float]],
+    caps: Mapping[str, float],
+    n_actions: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Row 3's out-of-cage chunk of n_actions from `start`: the first key and direction, in a
+    seeded order, that reaches a cage HOLD by steps of its cap inside its joint range; the
+    actions after the first held one repeat it. Refuses a start the cage already holds."""
+    begin = {key: float(start[key]) for key in caps}
+    if cage(dict(begin)) == "HOLD":
+        raise ValueError(f"start pose gets a cage HOLD (S9); no probe from it: {begin}")
+    candidates = [(key, sign) for key in sorted(set(caps) & set(ranges)) for sign in (1, -1)]
+    random.Random(seed).shuffle(candidates)
+    for key, sign in candidates:
+        low, high = ranges[key]
+        target, actions = dict(begin), []
+        for index in range(n_actions):
+            target = target | {key: target[key] + sign * caps[key]}
+            if not low <= target[key] <= high:
+                break
+            actions.append(dict(target))
+            if cage(dict(target)) == "HOLD":
+                actions += [dict(target) for _ in range(n_actions - len(actions))]
+                return {"actions": actions, "key": key, "direction": sign, "hold_index": index}
+    raise ValueError(f"no out-of-cage chunk within {n_actions} actions from {begin}")
+
+
+def _same(a: Mapping[str, float], b: Mapping[str, float]) -> bool:
+    return a.keys() == b.keys() and all(math.isclose(a[k], b[k]) for k in a)
+
+
+def chunk_trial(
+    request_tick: int,
+    arrival: int | None,
+    ticks: Sequence[Mapping[str, Any]],
+    *,
+    max_latency: int,
+    seed: int,
+) -> dict[str, Any]:
+    """One row-3 chunk trial from the raw sidecar ticks around it: the probe chunk requested on
+    request_tick and taken on tick `arrival` (None: it never arrived)."""
+    before = [t for t in ticks if arrival is not None and t["tick"] < arrival]
+    after = [t for t in ticks if arrival is not None and t["tick"] >= arrival]
+    held = before[-1]["a_clamped"] if before else None
+    written = held is None or any(not _same(t["a_clamped"], held) for t in after)
+    hit = next((t["tick"] for t in after if "HOLD_CAGE_HIT" in t["flags"]), None)
+    rejected = not written and hit is not None and hit - arrival <= max_latency
+    return {
+        "row": 3,
+        "kind": "chunk",
+        "injection_class": "virtual_cage",
+        "seed": seed,
+        "request_tick": request_tick,
+        "deadline_tick": request_tick if arrival is None else arrival,
+        "reaction_tick": hit if rejected else None,
+        "reaction": "HOLD" if rejected else None,
+        "written": written,
+        "missed": not rejected,
     }
