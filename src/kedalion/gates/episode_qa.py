@@ -9,6 +9,7 @@ one monotonic host clock.
 
 from __future__ import annotations
 
+import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,6 +19,12 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.gates.qa_metrics import (
+    joint_matches,
+    pooled_p999,
+    step_magnitudes,
+    unwrap_deg,
+)
 from kedalion.gates.verdicts import Finding, Gate1Verdict
 
 SIDECAR_META = "meta.json"
@@ -217,3 +224,33 @@ def verdict_from_findings(findings: Sequence[Finding]) -> Gate1Verdict:
         if severity in severities:
             return verdict
     return Gate1Verdict.PASS
+
+
+def fill_pilot_thresholds(
+    cfg: EpisodeQAConfig, pilot: Sequence[tuple[Sequence[SidecarTick], EpisodeMeta]]
+) -> EpisodeQAConfig:
+    """Return cfg with the pilot-derived TBD-measure fields computed from pilot
+    episodes: per-joint leader step p99.9 (wrist_roll unwrapped) and per-task median
+    duration (Table 6)."""
+    joints = sorted(pilot[0][0][0].a_raw)
+    leader = {
+        joint: pooled_p999(
+            step_magnitudes(_channel([tick.a_raw[joint] for tick in ticks], joint, cfg))
+            for ticks, _ in pilot
+        )
+        for joint in joints
+    }
+    durations: dict[str, list[float]] = {}
+    for _, meta in pilot:
+        durations.setdefault(meta.task, []).append(meta.t_end_s - meta.t_start_s)
+    medians = {task: statistics.median(values) for task, values in durations.items()}
+    return EpisodeQAConfig.model_validate(
+        cfg.model_dump()
+        | {"leader_spike_p999_deg_per_tick": leader, "task_median_duration_s": medians}
+    )
+
+
+def _channel(series: list[float], joint: str, cfg: EpisodeQAConfig) -> list[float]:
+    if joint_matches(joint, cfg.unwrap_joint_suffixes):
+        return unwrap_deg(series)
+    return series
