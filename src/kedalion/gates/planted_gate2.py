@@ -14,6 +14,7 @@ from typing import Any
 
 from kedalion.evidence.bundle import write_manifest, write_sha256sums
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.experiments.spec import ExperimentSpec, spec_file_bytes
 from kedalion.gates.gate2_thresholds import Gate2Thresholds
 from kedalion.gates.verdicts import Gate2Verdict
 
@@ -256,3 +257,140 @@ PROMOTION_PLANTED: tuple[Planted, ...] = (
     ),
     Planted("shadow_divergence", Gate2Verdict.CONDITIONAL, "shadow.divergence", _divergence),
 )
+
+
+FIXTURE_CALIBRATION = "2" * 64
+FIXTURE_IC_TEMPLATES = "3" * 64
+FIXTURE_RUBRIC = "4" * 64
+FIXTURE_ICS = tuple(f"ic-{i:02d}" for i in range(20))
+
+
+def fixture_spec(
+    thresholds: Gate2Thresholds, *, n_primary: int = 30, success_k_min: int = 21
+) -> ExperimentSpec:
+    """Stage-A-shaped spec: 20 ID ICs, each once, then seeded repeats; OOD-L exploratory at 10."""
+    draft = {
+        "experiment_id": "fixture-stage-a",
+        "decision_owner": "AUTHOR_SELF_TEST",
+        "question": "Fixture: does the checkpoint meet its preregistered ID rule?",
+        "task": "task1-portafilter-replica",
+        "variation_axis": "condition:ID",
+        "conditions": [
+            {"name": "ID", "schedule": list((FIXTURE_ICS * 2)[:n_primary])},
+            {"name": "OOD-L", "schedule": list(FIXTURE_ICS[:10])},
+        ],
+        "success_k_min": success_k_min,
+        "checkpoint_digest": FIXTURE_CHECKPOINT,
+        "checkpoint_rule": "checkpoints/last at the preregistered step",
+        "calibration_hash": FIXTURE_CALIBRATION,
+        "median_demo_s": 40.0,
+        "timeout_factor": 4.0,
+        "seeds": {"ic_order_seed": 7, "alias_seed": 11, "training_seeds": [1000]},
+        "ic_template_digest": FIXTURE_IC_TEMPLATES,
+        "rubric_sha256": FIXTURE_RUBRIC,
+        "power_statement": "Fixture power statement.",
+        "aa_floor_id": "fixture-aa",
+        "blinding_statement": "unblinded pilot",
+        "gate_thresholds_digest": thresholds.digest(),
+        "frozen_at_utc": "2026-12-01T09:00:00Z",
+    }
+    return ExperimentSpec.model_validate_json(canonical_json_bytes(draft))
+
+
+def _stamp(minute: int) -> str:
+    return f"2026-12-01T{10 + minute // 60:02d}:{minute % 60:02d}:00Z"
+
+
+def fixture_rollouts(spec: ExperimentSpec, successes: dict[str, int]) -> list[dict[str, Any]]:
+    """Rollouts in schedule order; the first successes[condition] of each condition succeed."""
+    rows: list[dict[str, Any]] = []
+    for plan in spec.conditions:
+        for i, ic_id in enumerate(plan.schedule):
+            ix = len(rows)
+            rows.append(
+                {
+                    "episode_ix": ix,
+                    "seed": 500 + ix,
+                    "condition": plan.name,
+                    "ic_id": ic_id,
+                    "alias": "P1",
+                    "checkpoint_digest": spec.checkpoint_digest,
+                    "started_at_utc": _stamp(ix),
+                    "duration_s": 50.0,
+                    "success": i < successes[plan.name],
+                    "hard_intervention": False,
+                    "fault_terminated": False,
+                    "max_motor_temp_c": 45.0,
+                    "calibration_hash": spec.calibration_hash,
+                }
+            )
+    return rows
+
+
+def fixture_aa_rows(spec: ExperimentSpec, k_aa1: int, k_aa2: int) -> list[dict[str, Any]]:
+    """ABBA-interleaved A/A block over the 20 fixture ICs, one run per IC per alias."""
+    rows = []
+    for i, ic_id in enumerate(FIXTURE_ICS):
+        order = ("AA_1", "AA_2") if i % 2 == 0 else ("AA_2", "AA_1")
+        for alias in order:
+            k = k_aa1 if alias == "AA_1" else k_aa2
+            rows.append(
+                {
+                    "alias": alias,
+                    "ic_id": ic_id,
+                    "checkpoint_digest": spec.checkpoint_digest,
+                    "started_at_utc": f"2026-12-01T09:{10 + len(rows):02d}:00Z",
+                    "success": i < k,
+                }
+            )
+    return rows
+
+
+@dataclass
+class PostSessionContent:
+    spec: ExperimentSpec
+    session: dict[str, Any]
+    rollouts: list[dict[str, Any]] | None
+    aa_rows: list[dict[str, Any]] | None
+
+
+def post_session_content(thresholds: Gate2Thresholds) -> PostSessionContent:
+    """Clean control: ID 27/30 (the design 3.8 claim example), OOD-L 6/10, A/A 16/20 vs 15/20."""
+    spec = fixture_spec(thresholds)
+    session = {
+        "kind": "EVAL_ROLLOUT",
+        "session_id": "fixture-session",
+        "spec_digest": spec.digest(),
+        "gate_thresholds_digest": thresholds.digest(),
+    }
+    return PostSessionContent(
+        spec=spec,
+        session=session,
+        rollouts=fixture_rollouts(spec, {"ID": 27, "OOD-L": 6}),
+        aa_rows=fixture_aa_rows(spec, 16, 15),
+    )
+
+
+def write_post_session(bundle_dir: Path, content: PostSessionContent) -> Path:
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    write_json(bundle_dir / "session.json", content.session)
+    (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(content.spec))
+    if content.rollouts is not None:
+        write_jsonl(bundle_dir / "rollouts.jsonl", content.rollouts)
+    if content.aa_rows is not None:
+        write_jsonl(bundle_dir / "aa_block.jsonl", content.aa_rows)
+    return bundle_dir
+
+
+def build_post_session_bundle(
+    bundle_dir: Path, thresholds: Gate2Thresholds, planted: Planted | None = None
+) -> Path:
+    content = post_session_content(thresholds)
+    if planted is not None and planted.before_seal is not None:
+        planted.before_seal(content, thresholds)
+    write_post_session(bundle_dir, content)
+    write_manifest(bundle_dir)
+    write_sha256sums(bundle_dir)
+    if planted is not None and planted.after_seal is not None:
+        planted.after_seal(bundle_dir)
+    return bundle_dir
