@@ -8,6 +8,8 @@ hardware fact.
 from __future__ import annotations
 
 import hashlib
+import sys
+from pathlib import Path
 
 from kedalion.gates.episode_qa import (
     BusRead,
@@ -15,6 +17,7 @@ from kedalion.gates.episode_qa import (
     EpisodeMeta,
     PhotometricLock,
     SidecarTick,
+    write_sidecar,
 )
 from kedalion.gates.qa_metrics import WRAP_PERIOD_DEG
 
@@ -148,3 +151,80 @@ def clean_episode() -> tuple[list[SidecarTick], EpisodeMeta]:
         encoder_dropped_frames={CAMERA: 0},
     )
     return ticks, meta
+
+
+def plant_timestamp_skew(
+    ticks: list[SidecarTick], meta: EpisodeMeta, skew_s: float = 0.05
+) -> tuple[list[SidecarTick], EpisodeMeta]:
+    """Every camera stamp lags the loop by skew_s (Table 6 camera age)."""
+    skewed = []
+    for tick in ticks:
+        cameras = {
+            name: cam.model_copy(
+                update={
+                    "t_frame_s": cam.t_frame_s - skew_s,
+                    "arrivals_s": [stamp - skew_s for stamp in cam.arrivals_s],
+                }
+            )
+            for name, cam in tick.cameras.items()
+        }
+        skewed.append(tick.model_copy(update={"cameras": cameras}))
+    return skewed, meta
+
+
+def plant_dropped_frames(
+    ticks: list[SidecarTick], meta: EpisodeMeta, first: int = 40, count: int = 4
+) -> tuple[list[SidecarTick], EpisodeMeta]:
+    """No frame arrives for count ticks from tick first (Table 6 arrival gap)."""
+    held = ticks[first - 1].cameras[CAMERA]
+    dropped = []
+    for tick in ticks:
+        cam = tick.cameras[CAMERA]
+        if first <= tick.frame_index < first + count:
+            cam = held.model_copy(update={"arrivals_s": []})
+        elif tick.frame_index >= first + count:
+            cam = cam.model_copy(update={"seq": cam.seq - count})
+        dropped.append(tick.model_copy(update={"cameras": {CAMERA: cam}}))
+    return dropped, meta
+
+
+def plant_velocity_spike(
+    ticks: list[SidecarTick], meta: EpisodeMeta, index: int = 50, jump_deg: float = 20.0
+) -> tuple[list[SidecarTick], EpisodeMeta]:
+    """elbow_flex jumps by jump_deg for one tick (Table 6 velocity spike)."""
+    spiked = list(ticks)
+    q = spiked[index].q_follower_deg
+    spiked[index] = spiked[index].model_copy(
+        update={"q_follower_deg": q | {"elbow_flex": q["elbow_flex"] + jump_deg}}
+    )
+    return spiked, meta
+
+
+def plant_stale_calibration_hash(
+    ticks: list[SidecarTick], meta: EpisodeMeta
+) -> tuple[list[SidecarTick], EpisodeMeta]:
+    """The follower calibration in use differs from the dataset epoch's frozen hash."""
+    stale = meta.calibration_sha256 | {BUS: _digest("recalibrated")}
+    return list(ticks), meta.model_copy(update={"calibration_sha256": stale})
+
+
+PLANTED = {
+    "timestamp_skew": plant_timestamp_skew,
+    "dropped_frames": plant_dropped_frames,
+    "velocity_spike": plant_velocity_spike,
+    "stale_calibration_hash": plant_stale_calibration_hash,
+}
+
+
+def write_fixture_set(root: Path) -> dict[str, Path]:
+    """Write the clean control and every planted defect as sidecar dirs under root."""
+    episodes = {"clean_control": clean_episode()}
+    episodes |= {name: plant(*clean_episode()) for name, plant in PLANTED.items()}
+    for name, (ticks, meta) in episodes.items():
+        write_sidecar(root / name, ticks, meta)
+    return {name: root / name for name in episodes}
+
+
+if __name__ == "__main__":
+    for path in write_fixture_set(Path(sys.argv[1])).values():
+        print(path)
