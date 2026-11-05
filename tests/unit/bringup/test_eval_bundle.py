@@ -7,9 +7,12 @@ import pytest
 
 from kedalion.bringup import eval_cli
 from kedalion.bringup.eval_bundle import (
+    aa_rows,
     rig_calibration_hash,
+    rollout_rows,
 )
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.experiments.spec import ExperimentSpec, freeze, load_spec
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 
 REPO = Path(__file__).resolve().parents[3]
@@ -137,3 +140,80 @@ def test_run_slot_refuses_weights_that_differ_from_the_sealed_digest(root, capsy
     assert eval_cli.run_slot(args, launch=lambda c, log: launched.append(c) or 0) == 2
     assert "NOT ARMED the sealed checkpoint" in capsys.readouterr().out  # path not printed
     assert launched == [] and not (evidence / "logs").exists()
+
+
+def grades(root, name, slots, wins):
+    path = root / f"{name}_grades.jsonl"
+    rows = [
+        {
+            "order": s["order"],
+            "alias": s["alias"],
+            "success": s["order"] in wins,
+            "intervened": False,
+            "fault": False,
+            "timed_out": False,
+            "duration_s": 50.0,
+            "grader": "g1",
+        }
+        for s in slots
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return path
+
+
+def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1"):
+    draft = {
+        "experiment_id": "stage-a-task1",
+        "decision_owner": "AUTHOR_SELF_TEST",
+        "question": "Fixture: does the checkpoint meet its preregistered ID rule?",
+        "task": "task1-portafilter-replica",
+        "variation_axis": "condition:ID",
+        "conditions": [{"name": "ID", "schedule": ics}],
+        "success_k_min": 21,
+        "checkpoint_digest": checkpoint,
+        "checkpoint_rule": "checkpoints/last at the preregistered step",
+        "calibration_hash": rig_calibration_hash(root),
+        "median_demo_s": 30.0,
+        "timeout_factor": 3.0,
+        "seeds": {"ic_order_seed": 11, "alias_seed": 12, "training_seeds": [1000]},
+        "ic_template_digest": "3" * 64,
+        "rubric_sha256": "4" * 64,
+        "power_statement": "Fixture power statement.",
+        "aa_floor_id": "fixture-aa",
+        "blinding_statement": "single alias, blinded launcher",
+        "gate_thresholds_digest": THRESHOLDS.digest(),
+        "frozen_at_utc": "2026-01-01T00:00:00Z",
+    }
+    path = root / "experiments" / f"{name}.json"
+    freeze(ExperimentSpec.model_validate_json(canonical_json_bytes(draft)), path)
+    return path
+
+
+def evaluated_blocks(root):
+    """A/A block (one checkpoint, two aliases, 20 ICs) and Stage A (30 ID slots), graded."""
+    session = root / "sessions" / "sess-1"
+    ckpt = {"path": "runs/a/checkpoints/last/pretrained_model", "sha256": CKPT}
+    aa, aa_slots = schedule(root, "aa-1", [ckpt, ckpt], 20)
+    run_all(root, aa, aa_slots, session)
+    aa_wins = [s["order"] for s in aa_slots if s["alias"] == "alias-a"][:16]
+    aa_wins += [s["order"] for s in aa_slots if s["alias"] == "alias-b"][:15]
+    stage, slots = schedule(root, "stage-a-1", [ckpt], 30)
+    run_all(root, stage, slots, session)
+    return {
+        "evidence_dir": stage,
+        "grades_path": grades(root, "stage-a-1", slots, wins=set(range(27))),
+        "aa_evidence_dir": aa,
+        "aa_grades_path": grades(root, "aa-1", aa_slots, wins=set(aa_wins)),
+    }, [s["ic_id"] for s in slots]
+
+
+def test_rollout_and_aa_rows_follow_the_grades(root):
+    blocks, ics = evaluated_blocks(root)
+    spec = load_spec(frozen_spec(root, ics))
+    rows = rollout_rows(blocks["evidence_dir"], blocks["grades_path"], spec)
+    assert [row["episode_ix"] for row in rows] == list(range(30))
+    assert sum(row["success"] for row in rows) == 27
+    assert {row["checkpoint_digest"] for row in rows} == {CKPT}
+    aa = aa_rows(blocks["aa_evidence_dir"], blocks["aa_grades_path"])
+    assert {row["alias"] for row in aa} == {"AA_1", "AA_2"}
+    assert sum(row["success"] for row in aa) == 16 + 15

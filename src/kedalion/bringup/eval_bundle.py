@@ -33,6 +33,9 @@ from typing import Any
 
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
+from kedalion.experiments.spec import (
+    ExperimentSpec,
+)
 
 ROLLOUTS = "rollouts"
 SEALED = "assignment.sealed.json"
@@ -99,3 +102,86 @@ def write_rollout_record(evidence_dir: Path, record: Mapping[str, Any]) -> Path:
     with path.open("xb") as handle:  # one record per slot, never overwritten
         handle.write(canonical_json_bytes(dict(record)) + b"\n")
     return path
+
+
+def _read(path: Path) -> Any:
+    return json.loads(Path(path).read_bytes())
+
+
+def _joined(evidence_dir: Path, grades_path: Path) -> list[tuple[dict, dict, dict]]:
+    """(slot, launcher record, grade) for every scheduled slot, in launch order."""
+    grades = [json.loads(line) for line in Path(grades_path).read_text().splitlines()]
+    by_order = {grade["order"]: grade for grade in grades}
+    if len(by_order) != len(grades):
+        raise ValueError(f"{grades_path}: more than one grade for a slot")
+    joined = []
+    for slot in _read(Path(evidence_dir) / "schedule.json"):
+        record_path = Path(evidence_dir) / ROLLOUTS / f"slot_{slot['order']:03d}.json"
+        grade = by_order.get(slot["order"])
+        if not record_path.is_file() or grade is None:
+            raise ValueError(f"slot {slot['order']:03d}: launcher record or grade missing")
+        record = _read(record_path)
+        if grade["alias"] != slot["alias"] or record["alias"] != slot["alias"]:
+            raise ValueError(f"slot {slot['order']:03d}: alias differs from the schedule")
+        joined.append((slot, record, grade))
+    return joined
+
+
+def _fault(record: Mapping[str, Any], grade: Mapping[str, Any]) -> bool:
+    return bool(grade["fault"] or record["exit_code"] != 0 or record["hold_flags"])
+
+
+def rollout_rows(
+    evidence_dir: Path, grades_path: Path, spec: ExperimentSpec
+) -> list[dict[str, Any]]:
+    """G3 RolloutRecord rows of one evaluation block."""
+    plan = _read(Path(evidence_dir) / "plan.json")
+    rows = []
+    for ix, (slot, record, grade) in enumerate(_joined(evidence_dir, grades_path)):
+        if record["max_motor_temp_c"] is None:
+            raise ValueError(f"slot {slot['order']:03d}: no Present_Temperature in its sidecar")
+        if (grade["duration_s"] > spec.timeout_s) != grade["timed_out"]:
+            raise ValueError(
+                f"slot {slot['order']:03d}: timed_out disagrees with duration_s against the "
+                f"{spec.timeout_s} s timeout"
+            )
+        rows.append(
+            {
+                "episode_ix": ix,
+                "seed": plan["schedule_seed"],
+                "condition": plan["condition"],
+                "ic_id": slot["ic_id"],
+                "alias": slot["alias"],
+                "checkpoint_digest": record["checkpoint_sha256"],
+                "started_at_utc": record["started_at_utc"],
+                "duration_s": float(grade["duration_s"]),
+                "success": grade["success"],
+                "hard_intervention": grade["intervened"],
+                "fault_terminated": _fault(record, grade),
+                "max_motor_temp_c": float(record["max_motor_temp_c"]),
+                "calibration_hash": record["calibration_hash"],
+            }
+        )
+    return rows
+
+
+def aa_rows(evidence_dir: Path, grades_path: Path) -> list[dict[str, Any]]:
+    """G3 AARecord rows of an A/A block: one checkpoint under two aliases."""
+    sealed = _read(Path(evidence_dir) / SEALED)
+    aliases = sorted(sealed)
+    if len(aliases) != 2 or len({sealed[alias]["sha256"] for alias in aliases}) != 1:
+        raise ValueError(f"{evidence_dir}: an A/A plan lists one checkpoint under two aliases")
+    names = dict(zip(aliases, ("AA_1", "AA_2"), strict=True))
+    return [
+        {
+            "alias": names[slot["alias"]],
+            "ic_id": slot["ic_id"],
+            "checkpoint_digest": record["checkpoint_sha256"],
+            "started_at_utc": record["started_at_utc"],
+            "success": bool(
+                grade["success"]
+                and not (grade["intervened"] or grade["timed_out"] or _fault(record, grade))
+            ),
+        }
+        for slot, record, grade in _joined(evidence_dir, grades_path)
+    ]

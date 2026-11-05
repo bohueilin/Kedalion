@@ -1,4 +1,4 @@
-Next task: G7 Task 7.36 Step 6.
+Next task: G7 Task 7.36 Step 11.
 
 # Implementation notes
 
@@ -685,4 +685,8 @@ public text: 0 problem(s).
   calibration snapshot for the new per-rollout record. Before fixture updates:
   2 missing-spec failures and 1 missing-weight refusal; all assertions retained.
   Then 2 planned tests and all 5 launcher tests passed; lint and format passed.
+
+
+- Task 7.36 Steps 6–10: expected missing-aa_rows import error observed; then
+  3 tests passed with fake rollout launchers; lint and format passed.
 
