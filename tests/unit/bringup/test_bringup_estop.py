@@ -86,3 +86,21 @@ def test_latency_includes_wait_until_failed_read_completes(read_start_ms, read_e
     result = analyze_estop_trace(events, BUSES, 100.0)
     assert result.failed == ["buses_dark_within_limit"]
     assert result.latency_ms == read_end_ms - 1000
+
+
+@pytest.mark.parametrize("partial_after_ms", [1060, 1500])
+def test_partial_bus_response_cannot_establish_all_servos_unreadable(partial_after_ms):
+    events = trace()
+    for event in events:
+        if (
+            event["src"] == "bus"
+            and event["bus"] == "follower_right"
+            and event["t0"] >= partial_after_ms * MS
+        ):
+            event["ok"] = None  # partial or inconclusive response, never proven all absent
+    result = analyze_estop_trace(events, BUSES, 100.0)
+    assert not result.checks["no_revival"]
+    assert not result.checks["dark_after_release"]
+    assert result.latency_ms is None
+    if partial_after_ms == 1060:
+        assert not result.checks["buses_dark_within_limit"]

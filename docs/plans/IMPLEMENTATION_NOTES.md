@@ -1,4 +1,4 @@
-Next task: G7 Task 7.15 Step 4.
+Next task: G7 Task 7.15 Step 7.
 
 # Implementation notes
 
@@ -300,3 +300,20 @@ public text: 0 problem(s).
 - Task 7.14: expected missing-module error observed; then 3 fake-bus tests passed; lint and format passed. No serial device was opened.
 
 - Task 7.15 Steps 1–3: shared module compile, lint and format passed.
+
+- Task 7.15 Steps 4–6: planned compile, lint and format passed.
+  Correction: the planned ConnectionError branch treated any group-read failure
+  as proof all follower motors were unreadable. The pinned SDK stops at the first
+  missing ID and discards other replies while awaiting it, so Table 8a S2 requires
+  additional evidence. One non-retried group read now records requested IDs,
+  communication result and total received bytes; only a receive timeout with zero
+  bytes means all absent. Partial/corrupt/transmit-failure observations are
+  inconclusive and the analyzer refuses them as darkness or revival-free evidence.
+  Serial exceptions abort without evidence. Two analyzer regressions first failed;
+  six capture tests first failed on the missing helper. After correction all
+  15 focused tests passed, plus compile, lint and format (4 files).
+- Optional robot environment: installed separately in the ignored sandbox with
+  the locked robot extra (93 packages). LeRobot 0.6.1 and torch 2.11.0 confirmed;
+  feetech_bus and week0_hw imports passed with HF_HUB_OFFLINE=1. The core environment
+  remains separate. No hardware connection or enumeration was performed.
+

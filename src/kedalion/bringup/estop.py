@@ -2,9 +2,12 @@
 
 Trace events (JSON objects, perf_counter_ns clock):
   {"src": "monitor", "t": ns, "closed": bool}            monitoring contact (USB MCU)
-  {"src": "bus", "bus": name, "t0": ns, "t1": ns, "ok": bool}  one sync_read attempt
+  {"src": "bus", "bus": name, "t0": ns, "t1": ns, "ok": bool | None}  one bus observation
   {"src": "operator", "t": ns, "event": "released"}      mushroom released, ARM not pressed
   {"src": "relay", "t": ns, "state": s, "reason": s, "request": s | None}   D-08 relay (R line)
+
+A bus observation is True only when every configured motor responds, False only when no
+motor responds, and None for a partial or inconclusive read.
 
 Table 8a S1: the D-08 relay sits in series in the self-holding relay's coil circuit and the
 press latches it open, so the capture sends ARM after the release: relay_rearmed_after_release
@@ -71,22 +74,22 @@ def analyze_estop_trace(events: Sequence[dict], buses: Sequence[str], max_ms: fl
     per_bus: dict[str, float] = {}
     if press is not None:
         checks["buses_live_before_press"] = all(
-            any(r["ok"] and r["t1"] <= press for r in reads[b]) for b in buses
+            any(r["ok"] is True and r["t1"] <= press for r in reads[b]) for b in buses
         )
         revived = False
         for b in buses:
-            first_fail = next((r for r in reads[b] if not r["ok"] and r["t0"] >= press), None)
+            first_fail = next((r for r in reads[b] if r["ok"] is False and r["t0"] >= press), None)
             if first_fail is None:
                 per_bus[b] = float("inf")
                 continue
-            revived |= any(r["ok"] and r["t0"] > first_fail["t0"] for r in reads[b])
+            revived |= any(r["ok"] is not False and r["t0"] > first_fail["t0"] for r in reads[b])
             # S2 requires an observed upper bound, including the failed read's timeout.
             per_bus[b] = max(0.0, (first_fail["t1"] - press) / 1e6)
         checks["no_revival"] = not revived and all(v != float("inf") for v in per_bus.values())
         checks["buses_dark_within_limit"] = all(v <= max_ms for v in per_bus.values())
         checks["dark_after_release"] = release is not None and all(
             any(r["t0"] > release for r in reads[b])
-            and not any(r["ok"] and r["t0"] > release for r in reads[b])
+            and not any(r["ok"] is not False and r["t0"] > release for r in reads[b])
             for b in buses
         )
         checks["relay_rearmed_after_release"] = release is not None and any(
