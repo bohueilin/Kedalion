@@ -20,6 +20,7 @@ REGISTRARS: tuple[str, ...] = (
     "kedalion.gates.gate2_cli:register",
     "kedalion.gates.qa_cli:register",
     "kedalion.hardware.ports_cli:add_parser",
+    "kedalion.sim.cage_cli:register",
 )
 
 
