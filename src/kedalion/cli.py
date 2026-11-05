@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 from kedalion import __version__
 
-REGISTRARS: tuple[str, ...] = ()
+REGISTRARS: tuple[str, ...] = ("kedalion.evidence.verify_cli:register",)
 
 
 def build_parser() -> argparse.ArgumentParser:

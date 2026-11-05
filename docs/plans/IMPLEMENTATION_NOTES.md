@@ -1,4 +1,4 @@
-Next task: G2 Task 2.10 Step 1.
+Next task: G2 Task 2.11 Step 1.
 
 # Implementation notes
 
@@ -105,3 +105,4 @@ Next task: G2 Task 2.10 Step 1.
   fallback. The owner restricted source reads to git archive and prohibited other
   repositories, so used the existing sibling and git archive directly with pipeline
   error propagation. No clone, other source read, source write or remote was used.
+- Task 2.10: expected 3 CLI failures observed; 3 passed; lint and format passed; installed CLI rejected the foreign manifest with the expected exit 1 and report.
