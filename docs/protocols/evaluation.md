@@ -1,0 +1,105 @@
+# Evaluation protocol: A/A pilot and Stage A at n = 30 ID (Block 1)
+
+Preregistered Rollout Evaluation Protocol, hardware-only, supervised-lab rung (design 3.7,
+appendix Table 7). The A/A pilot runs first: one checkpoint under two aliases, ABBA, same IC
+list. Stage A then runs ACT on Task 1 at n = 30 in the ID condition; the result is reported as
+k/30 with its Wilson 95 % interval, never as a bare percentage, with "single training seed"
+when that is true, and with deployment permission NONE.
+
+Launch plan: a JSON file under `experiments/` written at preregistration next to the frozen
+ExperimentSpec (keys listed in `kedalion/bringup/eval_cli.py`). The ICs are the frozen ID list
+(20 ICs, Table 7c); `n_per_alias` is 30 for Stage A. G3's post-session gate checks the rollouts
+against the spec's schedule, so the spec's ID `schedule` lists the IC of every Stage A slot:
+`eval_cli schedule` is deterministic in the plan's ICs, checkpoints and seeds, so draw it once
+into a scratch evidence directory from a draft plan, copy the printed ICs into the spec, freeze
+the spec (`kedalion prereg freeze`), put its SHA-256 into the final plan and schedule again (the
+same slots). The spec's `checkpoint_digest` is the `model.safetensors` SHA-256 of Task 7.28 and
+its `calibration_hash` is `kedalion.bringup.eval_bundle.rig_calibration_hash` of the committed
+`calibration/manifest.json`.
+
+**Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
+(Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
+on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session, bound to
+the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
+`S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
+`selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
+start of this session) and `8e-row5-01-camera-freeze` PASS in this session, every commissioning
+record of `docs/protocols/commissioning.md` PASS (`block1-06-cage-acceptance` and the Table 8e
+and 8a rows), ExperimentSpec bytes equal the frozen digest. `eval_cli run` then starts
+`kedalion.lerobot_adapters.rollout_driver` for the slot, its output in the slot's log only. The
+driver is the supervisor process of design 3.5: it builds the guarded device (ports by serial,
+preflight, sidecar, D-08 heartbeat), loads the checkpoint into a separate policy process before
+any servo is energized and refuses unless the loaded weights hash to the sealed digest and the
+chunk length equals the `policy_feed.n_action_steps` the row-4 self-test ran with (Table 8d
+guards 1 and 5), writes back the Table 2 registers with the D-09 AUTONOMOUS session registers,
+reads them back, and fires G5's ARM_AUTO with these guards, the read-back and the held pedal.
+Before the first policy tick, the driver checks the current episode temperature limit and
+requires the Table 6 baseline to be non-rising. It validates the carried HW_SESSION scope and
+time window before follower connection and again after the baseline wait.
+Its loop runs at 30 Hz on a Mach time-constraint thread: every tick GuardedRobot reacts through
+G5's machine to liveness, telemetry, Status, the deadline and the e-stop's monitoring contact;
+every incoming chunk is screened (joint range, cage, clamp saturation) before it is committed,
+and a refused chunk holds; the committed chunk keeps playing while the policy computes the next
+one, and a policy that falls behind the committed chunk holds after 2 empty ticks; the driver
+then ends the slot in HOLD (the grace and FAULT_LATCHED of Table 8e row 7 are what the row-7
+self-test checks on the same loop). A slot that ran without the Mach time-constraint policy
+exits 3 and its rollout record says so.
+The enabling pedal is held for every tick (release latches HOLD). The supervising human holds
+the e-stop (S11); nobody is inside 0.55 m of either base (S4). A HOLD shows as both followers
+stopping on their last applied target, and the driver ends the slot there. A slot that runs to
+its end gets the supervisor's class B reaction (Table 8b: normal session end), PARKING: the
+followers move to the rest pose and torque goes off in PARKED; while the rest pose in
+`configs/safety/limits.yaml` is `TBD-measure` the move times out to HOLD after
+`park.timeout_s`. Unless the machine reached PARKED, the driver asks the supervising human to
+press the e-stop before it disconnects (E_STOP_ACTIVE; the drop is the Class D case of Table 8b,
+mitigated by the padded table and rest fixture), and no hand enters either envelope (S4; torque
+off is permitted only in PARKED, IDLE or E_STOP_ACTIVE, appendix Table 8c). The prompt appears
+on the terminal that started `eval_cli run`, not in the hidden slot log, and repeats until the
+monitoring contact reads open; Enter alone never disconnects a holding follower. If nobody
+presses the e-stop, the heartbeat stops `hold.max_s` after the last tick (Table 8b HOLD bound)
+and the D-08 relay opens `HB_TIMEOUT_MS` later. After any HOLD, fault or e-stop the session
+ends: the next slot needs a new session id with a fresh S2 e-stop test and fresh per-session
+records (appendix Table 8c ARMED row: fresh arming action and fresh e-stop test after any
+fault); until the rest pose is measured and frozen (plan Task 7.41), that is every slot. The
+arming path's other values (the Gate 1 pilot thresholds, `Goal_Velocity` and `Torque_Limit` per
+mode, the gripper protection registers, the class C pinch latch, the owner's choice of the
+Table 2 range values and the S9 gripper-vs-gripper threshold) are frozen by plan Tasks 7.39,
+7.40, 7.42, 7.45 and 7.46 before this page runs; `configs/freeze_log.jsonl` lists every freeze
+with its records. Overlapping policy chunks are blended with the weights of `policy_feed` in
+`configs/bringup/block1.yaml` (plan Task 7.33), and the Table 8e row 3 record holds both the
+jog and the out-of-cage chunk trials (plan Task 7.47).
+
+1. `uv run python -m kedalion.bringup.eval_cli schedule --plan experiments/<plan>.json
+   --evidence-dir $ARCHIVE/eval/<run-id>`: prints one line per slot (order, bundle, IC, alias);
+   checkpoint paths are only in the sealed assignment file.
+2. For each slot: place the object per the IC overlay, release the mushroom if it is pressed,
+   run `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"` and press the
+   ARM button (the previous slot's clean close or e-stop left the D-08 relay open; the driver
+   refuses otherwise), then
+   `uv run python -m kedalion.bringup.eval_cli run --evidence-dir $ARCHIVE/eval/<run-id>
+   --slot <k> --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION
+   --supervising-human "<name>" --promotion-verdict-file <promotion bundle>/verdict.json
+   --hw-session $ARCHIVE/sessions/$SESSION/hw_session.json` (the issuing human writes
+   `hw_session.json` with `issued_by`, `operator`, `supervising_human`, `issued_at`,
+   `expires_at`, `task`, `ic_set`, `checkpoint_digest`; `ic_set` is a JSON list of IC ids,
+   `task` is the frozen spec task identifier, and the authorization must still be current). The driver's output goes to
+   `logs/slot_<k>.log` so the operator never sees the checkpoint path; after the slot the
+   launcher writes `rollouts/slot_<k>.json` (start and end, exit code, the slot's sidecar with
+   its hottest follower temperature and HOLD, PARK and READ_FAIL flags, the calibration hash);
+   it refuses before launching when the checkpoint's weights no longer hash to the sealed digest.
+3. Two graders score every video with the frozen rubric before unblinding and write one
+   reconciled line per slot to `grades.jsonl` (`order, alias, success, intervened, fault,
+   timed_out, duration_s, grader`; `duration_s` is the time to the rubric's completion from the
+   video, or the episode length when not completed, and `timed_out` says whether it exceeds the
+   spec's timeout).
+4. `uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir $ARCHIVE/eval/<run-id>
+   --grades grades.jsonl --run-id <run-id>` prints
+   e.g. `alias-a: 27/30 (Wilson 95 % 0.744-0.965), ID, checkpoint <digest>` and writes
+   `block1-07-aa-floor` (A/A, recorded) or `block1-08-stage-a-id` (PASS when k >= 21, the
+   Table 7e Stage C entry rule).
+5. After Stage A is graded, write the EVAL_ROLLOUT bundle from both blocks:
+   `uv run python -m kedalion.bringup.eval_bundle --session-id <run-id> --spec
+   experiments/<spec>.json --evidence-dir $ARCHIVE/eval/<run-id> --grades grades.jsonl
+   --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --bundle-dir
+   $ARCHIVE/eval/<run-id>-bundle` prints G3's post-session verdict and seals the bundle; only
+   PROVEN moves the evidence ladder (`uv run kedalion gate post-session <bundle>` re-derives it).

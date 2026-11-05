@@ -1,4 +1,4 @@
-Next task: G7 Task 7.37.
+Next task: G7 Task 7.38.
 
 # Implementation notes
 
@@ -694,4 +694,10 @@ public text: 0 problem(s).
 - Task 7.36 Steps 11–15: expected missing-write_eval_bundle error observed;
   then 6 tests passed; lint and format passed. Combined bundle/launcher/boundary
   scope: 33 passed (31 planned plus 2 prior authorization regressions).
+
+
+- Task 7.37 Steps 1–3: evaluation protocol added; 22 boundary tests passed.
+  Aligned the page with the logged thermal preflight and time/scope checks;
+  clarified the existing HW_SESSION IC-list and task fields. Step 4 is ready
+  for the owner, not executed: A/A, Stage A, grading and real evidence bundles.
 
