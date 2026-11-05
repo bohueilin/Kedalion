@@ -11,11 +11,15 @@ END_SESSION re-checks READY guards as required by Tables 2 and 8c, although the
 diagram omits brackets on those two edges.
 """
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from types import MappingProxyType
 
-from kedalion.safety.states import Event, State
+from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from kedalion.safety.states import EVENT_OWNER, Event, Owner, State
 
 GENESIS_HASH = "0" * 64  # Hermes@5c44823 src/hermes/evidence/trace.py:43
 
@@ -114,3 +118,134 @@ def _build() -> dict[tuple[State, Event], Transition]:
 
 
 TRANSITIONS: Mapping[tuple[State, Event], Transition] = MappingProxyType(_build())
+
+
+@dataclass(frozen=True)
+class TransitionRecord:
+    sequence: int
+    source: State
+    target: State
+    event: Event
+    owner: Owner
+    accepted: bool
+    guard_results: Mapping[str, bool]
+    reason_code: str
+    reaction_class: str | None
+    t_mono_ns: int
+    t_wall: str
+    previous_hash: str
+    current_hash: str
+
+
+class IllegalTransition(Exception):
+    """No edge for (state, event), or the wrong owner fired it. The refusal is logged."""
+
+    def __init__(self, message: str, record: TransitionRecord) -> None:
+        super().__init__(message)
+        self.record = record
+
+
+class GuardFailed(IllegalTransition):
+    """The edge exists but at least one guard is False or missing (missing counts as False)."""
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+class SupervisorMachine:
+    """The only writer of supervisor state. Demotion and promotion both go through fire()."""
+
+    def __init__(
+        self,
+        state: State = State.IDLE,
+        log_path: Path | None = None,
+        *,
+        mono_ns: Callable[[], int] = time.monotonic_ns,
+        wall: Callable[[], str] = _utc_now,
+    ) -> None:
+        self.state = State(state)
+        self._log_path = Path(log_path) if log_path is not None else None
+        self._mono_ns = mono_ns
+        self._wall = wall
+        self._sequence = 0
+        self._previous_hash = GENESIS_HASH
+        self.records: list[TransitionRecord] = []
+
+    def can_fire(self, event: Event) -> bool:
+        return (self.state, Event(event)) in TRANSITIONS
+
+    def fire(
+        self,
+        event: Event,
+        owner: Owner,
+        guards: Mapping[str, bool] | None = None,
+        *,
+        reason_code: str = "",
+        reaction_class: str | None = None,
+    ) -> TransitionRecord:
+        event, owner = Event(event), Owner(owner)
+        supplied = dict(guards or {})
+        source = self.state
+        context = {
+            "from": source.value,
+            "event": event.value,
+            "owner": owner.value,
+            "reason_code": reason_code,
+            "reaction_class": reaction_class,
+        }
+        edge = TRANSITIONS.get((source, event))
+        if edge is None or EVENT_OWNER[event] != owner:
+            problem = (
+                f"no transition from {source} on {event}"
+                if edge is None
+                else f"{event} is owned by {EVENT_OWNER[event]}, not {owner}"
+            )
+            raise IllegalTransition(problem, self._append(context, source, False, {}))
+        results = {name: supplied.get(name) is True for name in sorted(edge.guards)}
+        failed = sorted(name for name, ok in results.items() if not ok)
+        if failed:
+            refused = self._append(context, source, False, results)
+            raise GuardFailed(f"{source} on {event}: guards failed: {', '.join(failed)}", refused)
+        record = self._append(context, edge.target, True, results)
+        self.state = edge.target
+        return record
+
+    def _append(
+        self,
+        context: dict[str, str | None],
+        target: State,
+        accepted: bool,
+        guard_results: dict[str, bool],
+    ) -> TransitionRecord:
+        t_mono_ns, t_wall = self._mono_ns(), self._wall()
+        body = {
+            "sequence": self._sequence,
+            "t_mono_ns": t_mono_ns,
+            "t_wall": t_wall,
+            **context,
+            "to": target.value,
+            "accepted": accepted,
+            "guard_results": guard_results,
+            "previous_hash": self._previous_hash,
+        }
+        current = sha256_hex(canonical_json_bytes(body))
+        record = TransitionRecord(
+            sequence=self._sequence,
+            source=State(context["from"]),
+            target=target,
+            event=Event(context["event"]),
+            owner=Owner(context["owner"]),
+            accepted=accepted,
+            guard_results=MappingProxyType(dict(guard_results)),
+            reason_code=str(context["reason_code"]),
+            reaction_class=context["reaction_class"],
+            t_mono_ns=t_mono_ns,
+            t_wall=t_wall,
+            previous_hash=self._previous_hash,
+            current_hash=current,
+        )
+        self._sequence += 1
+        self._previous_hash = current
+        self.records.append(record)
+        return record

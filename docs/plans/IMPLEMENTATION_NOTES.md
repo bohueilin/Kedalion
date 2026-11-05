@@ -1,4 +1,4 @@
-Next task: G5 Task 5.2 Step 7.
+Next task: G5 Task 5.2 Step 12.
 
 # Implementation notes
 
@@ -178,3 +178,4 @@ public text: 0 problem(s).
   round-trip test must supply ALL_READY, with refusal tests for missing guards.
   This adds one transition test and two machine cases to the plan counts; callers
   ending a session must supply current guard results.
+- Task 5.2 Steps 7–11: expected missing-GuardFailed import error observed; 10 passed (plan 8 plus 2 corrected END_SESSION cases); lint and format passed.
