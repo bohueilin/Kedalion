@@ -1,4 +1,4 @@
-Next task: G7 Task 7.40 Step 6.
+Next task: G7 Task 7.40 Step 12.
 
 # Implementation notes
 
@@ -718,4 +718,12 @@ public text: 0 problem(s).
 
 - Task 7.40 Steps 1–5: expected missing-measure module error observed; then
   1 capture test passed using FakeBus; lint and format passed.
+
+
+- Task 7.40 Steps 6–11: expected missing-torque_caps module error observed;
+  planned 3 tests passed. Correction: gripper_cap inferred required arms from
+  the supplied rows and considered settings outside the configured Table 2
+  list. Require both follower arms at every S7 distance and select only the
+  configured settings. Both regressions first failed, then 5 tests passed;
+  lint and format passed after formatting the new selection condition.
 

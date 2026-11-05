@@ -3,3 +3,17 @@
 schema_version: 1
 pilot:
   min_kept_episodes: 10  # Table 6 leader spikes: per-joint 99.9th percentile of a 10-episode pilot
+torque_limit:  # Table 2 addr 48 in 0.1 % units (kedalion.bringup.torque_caps)
+  mode_caps: {TELEOP: 800, AUTONOMOUS: 600, PARK: 500, RECOVERY: 500}  # Table 2 addr 48; Table 8a S8 PARK; Table 8c RECOVERY
+  hold_margin: 1.3  # Table 2 addr 16: the hold need of 648 in 0.1 % units is taken at a 1.3x margin
+  recovery_factor: 1.5  # Table 2 addr 48: RECOVERY >= 1.5x the measured hold value
+  gravity_floor: {shoulder_lift: 499, elbow_flex: 499}  # Table 2 addr 48: computed 499 to hold 150 g (S5)
+  gripper_settings: [300, 400, 500]  # Table 2 addr 48: gripper 300-400 up to 500 (Table 8a S7 settings)
+  scale_distances_mm: [30, 55, 80]  # Table 8a S7: kitchen scale at 30/55/80 mm from the horn axis
+  tip_force_max_n: 20.0  # Table 8a S7 and Table 8e row 10: tip force <= 20 N
+  stream_s: 5.0  # Table 8e row 10: the same goal streamed at 30 Hz for 5 s
+goal_velocity:  # Table 2 addr 46 in step/s, per session mode
+  TELEOP: 1707  # Table 2 addr 46: TELEOP 1707 (150 deg/s)
+  AUTONOMOUS: 1024  # Table 2 addr 46: AUTONOMOUS 1024 (90 deg/s)
+  PARK: 341  # Table 2 addr 46: PARK 341 (30 deg/s)
+  RECOVERY: 341  # Table 2 addr 46: PARK 341; Table 8c RECOVERY jogs at 0.5 deg/tick, below it

@@ -1,5 +1,12 @@
+from pathlib import Path
+
+import pytest
+
+from kedalion.bringup.freeze import RULES, FreezeRefused
 from kedalion.bringup.measure import ceil_times, grip_capture, lift_capture
+from kedalion.bringup.torque_caps import gripper_cap, session_torque
 from kedalion.hardware.bus import FakeBus
+from kedalion.safety.config import load_yaml
 from kedalion.safety.registers import WritePolicy
 from kedalion.safety.units import RawCodec
 
@@ -41,3 +48,63 @@ def test_lift_and_grip_captures_on_fakebus():
         "Present_Load": {"gripper": -120},
         "Status": {"gripper": 0},
     }
+
+
+REPO = Path(__file__).resolve().parents[3]
+RULE = load_yaml(REPO / RULES)["torque_limit"]
+MAX_TORQUE = dict(zip(MOTORS, (700, 800, 800, 700, 700, 500), strict=True))  # registers.yaml
+# Synthetic test data: peak |Present_Load| per motor at the worst pose, and scale readings.
+PEAK = dict(zip(MOTORS, (40, 520, 300, 90, 10, 80), strict=True))
+
+
+def readings(forces):
+    """setting -> three forces (one per S7 distance), the same on both grippers."""
+    return [
+        {"arm": arm, "setting": s, "distance_mm": d, "force_n": f}
+        for arm in ("follower_left", "follower_right")
+        for s, values in forces.items()
+        for d, f in zip(RULE["scale_distances_mm"], values, strict=True)
+    ]
+
+
+def test_session_torque_follows_table_2_and_the_measured_hold():
+    out = session_torque(PEAK, MAX_TORQUE, 400, RULE)
+    assert out["TELEOP"] == {
+        "elbow_flex": 800,
+        "gripper": 400,
+        "shoulder_lift": 800,
+        "shoulder_pan": 700,
+        "wrist_flex": 700,
+        "wrist_roll": 700,
+    }
+    # shoulder_lift needs ceil(1.3 x 520) = 676 > 600 and 500; elbow_flex sits on the floor 499
+    assert out["AUTONOMOUS"] | {"gripper": 0} == {
+        "elbow_flex": 600,
+        "gripper": 0,
+        "shoulder_lift": 676,
+        "shoulder_pan": 600,
+        "wrist_flex": 600,
+        "wrist_roll": 600,
+    }
+    assert (out["PARK"]["shoulder_lift"], out["PARK"]["elbow_flex"]) == (676, 500)
+    assert (out["RECOVERY"]["shoulder_lift"], out["RECOVERY"]["elbow_flex"]) == (780, 500)
+    with pytest.raises(FreezeRefused, match="Max_Torque_Limit 800"):
+        session_torque(PEAK | {"shoulder_lift": 700}, MAX_TORQUE, 400, RULE)
+
+
+def test_gripper_cap_is_the_largest_complete_setting_within_20_n():
+    forces = {300: (9.0, 12.0, 15.0), 400: (13.0, 17.0, 19.5), 500: (16.0, 21.0, 25.0)}
+    assert gripper_cap(readings(forces), RULE) == (400, 19.5)
+    assert gripper_cap(readings(forces)[1:], RULE) == (400, 19.5)  # 300 lost one reading
+    partial = [r for r in readings(forces) if not (r["setting"] == 400 and r["distance_mm"] == 80)]
+    assert gripper_cap(partial, RULE) == (300, 15.0)
+    assert gripper_cap(readings({300: (21.0, 22.0, 23.0)}), RULE) == (None, 23.0)
+
+
+def test_gripper_cap_requires_both_followers():
+    left_only = [r for r in readings({400: (13.0, 17.0, 19.5)}) if r["arm"] == "follower_left"]
+    assert gripper_cap(left_only, RULE)[0] is None
+
+
+def test_gripper_cap_never_selects_an_unconfigured_setting():
+    assert gripper_cap(readings({999: (13.0, 17.0, 19.5)}), RULE)[0] is None
