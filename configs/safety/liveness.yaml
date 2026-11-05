@@ -1,0 +1,16 @@
+# Host-side liveness rules (plan group G5). The STS3215 has no bus watchdog register, so
+# the supervisor watches the bus, its own loop and the cameras (Table 5, "Bus liveness and
+# deadlines"; thresholds there are labelled experience). Durations are in seconds.
+schema_version: 1
+loop_hz: 30  # Table 5 design rule: fps = 30 end to end
+serial_timeout_floor_s: 0.010  # Table 5: serial timeout = max(10 ms, 3 x healthy p99.9)
+serial_timeout_p999_factor: 3.0  # Table 5: serial timeout = max(10 ms, 3 x healthy p99.9)
+motor_absent_hold_ticks: 2  # Table 5: any motor absent 2 consecutive ticks -> HOLD both arms
+motor_absent_fault_ticks: 5  # Table 5: absent 5 consecutive ticks -> FAULT_LATCHED
+overrun_window_s: 5.0  # Table 5: slot_overruns > 2 % in any 5 s window -> HOLD
+overrun_max_fraction: 0.02  # Table 5: slot_overruns > 2 % in any 5 s window -> HOLD
+overrun_consecutive_hold: 3  # Table 5: 3 consecutive overruns -> HOLD
+camera_skip_inference_s: 0.050  # Table 5: camera age 50-150 ms -> skip inference
+camera_hold_s: 0.150  # Table 5: camera age > 150 ms -> HOLD
+camera_fault_s: 1.0  # Table 5: camera age > 1 s -> FAULT_LATCHED via HOLD
+policy_deadline_miss_ticks: 2  # Table 8b class A: deadline miss > 2 ticks; Table 8e row 4

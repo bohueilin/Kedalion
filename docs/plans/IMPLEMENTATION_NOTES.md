@@ -1,4 +1,4 @@
-Next task: G5 Task 5.6 Step 1.
+Next task: G5 Task 5.7 Step 1.
 
 # Implementation notes
 
@@ -184,3 +184,4 @@ public text: 0 problem(s).
 - Task 5.3: expected missing-module collection error observed; then 6 passed; lint and format passed.
 - Task 5.4: expected config and limiter collection errors observed in their separate cycles; config first passed 3 tests, then both passed 18; lint and format passed.
 - Task 5.5: expected missing-module collection error observed; then 7 passed; lint and format passed.
+- Task 5.6: expected missing-module collection error observed; then 16 passed; lint and format passed.
