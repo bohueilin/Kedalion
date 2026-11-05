@@ -1,4 +1,4 @@
-Next task: G6 Task 6.2 Step 1.
+Next task: G6 Task 6.3 Step 1.
 
 # Implementation notes
 
@@ -214,3 +214,4 @@ public text: 0 problem(s).
 - Task 6.1: expected tool failures (2 failed), then 2 passed; expected missing-tree
   failures (4 failed), fetched all 22 files with pinned digests unchanged, then
   4 passed. Fetch output: verified and wrote 22 files.
+- Task 6.2: expected missing-package collection error observed; then 4 passed, including the compiler-warning refusal and pinned timestep.
