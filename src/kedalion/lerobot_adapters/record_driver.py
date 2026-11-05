@@ -88,7 +88,7 @@ from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.shadow import shadow_record
 from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import TORQUE_OFF, SupervisorConfig
-from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.evidence.canonical import canonical_json_bytes, canonical_json_line, sha256_hex
 from kedalion.exit_criteria import exit_record_path, load_exit_record
 from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
@@ -343,7 +343,7 @@ def main(argv=None) -> int:
         slot_ns=NS_PER_S // recording.fps,
     )
     tap = policy = None
-    authorization = None
+    authorization = shadow_execution = None
     if args.mode == "shadow":  # the policy process loads its checkpoint before connect
         predict, policy = _policy_predictor(
             args.policy_path, args.train_repo_id, args.train_root, args.task
@@ -353,7 +353,10 @@ def main(argv=None) -> int:
                 raise ValueError("SHADOW requires --hw-session for hardware provenance")
             authorization = json.loads(args.hw_session.read_bytes())
             validate_authorization(
-                authorization, args.supervising_human, policy.info["checkpoint_sha256"]
+                authorization,
+                args.supervising_human,
+                policy.info["checkpoint_sha256"],
+                task=args.task,
             )
         except (OSError, ValueError):
             policy.close()
@@ -424,14 +427,21 @@ def main(argv=None) -> int:
         lock_file = canonical_json_bytes({"session_id": args.session_id, "locks": session_locks})
         (session / "photometric_lock.json").write_bytes(lock_file + b"\n")
         if authorization is not None:
-            write_session_provenance(
+            packet = write_session_provenance(
                 root,
                 session,
                 args.session_id,
                 authorization,
                 args.supervising_human,
                 policy.info["checkpoint_sha256"],
+                task=args.task,
             )
+            shadow_execution = {
+                "session_id": args.session_id,
+                "task": args.task,
+                "captured_at_utc": packet["captured_at_utc"],
+                "provenance_sha256": sha256_hex(canonical_json_line(packet)),
+            }
         if dataset:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()
@@ -568,7 +578,9 @@ def main(argv=None) -> int:
         print(session_counts(ledger))
     if tap is not None:
         horizons = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").shadow.horizons
-        record = shadow_record(tap, horizons, policy.info["checkpoint_sha256"])  # as loaded
+        record = shadow_record(
+            tap, horizons, policy.info["checkpoint_sha256"], execution=shadow_execution
+        )  # checkpoint as loaded; execution binding retained from capture before streaming
         (session / "shadow.json").write_bytes(canonical_json_bytes(record) + b"\n")
         divergence = record["divergence"].items()
         print({h: {k: v["p99"] for k, v in keys.items()} for h, keys in divergence})

@@ -242,6 +242,7 @@ def test_adapter_provenance_requires_live_matching_authorization(tmp_path, monke
     )
     assert json.loads((session / "provenance.json").read_bytes()) == packet
     assert packet["env"]["torch"] == "fixture-version"
+    assert packet["captured_at_utc"] == "2026-01-01T12:00:00Z"
     for change in (
         {"expires_at": "2026-01-01T01:00:00Z"},
         {"checkpoint_digest": "d" * 64},
@@ -251,3 +252,17 @@ def test_adapter_provenance_requires_live_matching_authorization(tmp_path, monke
             provenance.write_session_provenance(
                 tmp_path, session, "sess-1", auth | change, "R. Roe", "c" * 64
             )
+
+
+def test_shadow_authorization_refuses_another_task_before_capture(tmp_path, monkeypatch, hw_packet):
+    from kedalion.lerobot_adapters import provenance
+
+    monkeypatch.setattr(provenance, "utc_now", lambda: "2026-01-01T12:00:00Z")
+    auth = hw_packet["authorization"]
+    with pytest.raises(ValueError, match="HW_SESSION.*task"):
+        provenance.validate_authorization(auth, "R. Roe", "c" * 64, task="other-task")
+    with pytest.raises(ValueError, match="HW_SESSION.*task"):
+        provenance.write_session_provenance(
+            tmp_path, tmp_path, "sess-1", auth, "R. Roe", "c" * 64, task="other-task"
+        )
+    assert not (tmp_path / "provenance.json").exists()

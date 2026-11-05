@@ -45,11 +45,17 @@ def checkpoint_sha256(pretrained_dir: Path) -> str:
     return sha256_hex((Path(pretrained_dir) / "model.safetensors").read_bytes())
 
 
-def shadow_record(tap: Any, horizons: Sequence[int], checkpoint: str) -> dict[str, Any]:
+def shadow_record(
+    tap: Any,
+    horizons: Sequence[int],
+    checkpoint: str,
+    *,
+    execution: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """The SHADOW session record (shadow.json) of a ShadowTap after join()."""
     chunks = [(c["tick"], c["chunk"]) for c in tap.chunks]
     report = shadow_divergence(chunks, tap.human, horizons)
-    return {
+    record = {
         "schema_version": 1,
         "checkpoint_sha256": checkpoint,
         "horizons": list(horizons),
@@ -58,3 +64,6 @@ def shadow_record(tap: Any, horizons: Sequence[int], checkpoint: str) -> dict[st
         "human": list(tap.human),
         "divergence": {str(h): v for h, v in report.items()},
     }
+    if execution is not None:
+        record["execution"] = dict(execution)
+    return record

@@ -1,5 +1,6 @@
 import hashlib
 import threading
+from types import SimpleNamespace
 
 from kedalion.bringup.shadow import checkpoint_sha256, shadow_divergence, shadow_record
 from kedalion.lerobot_adapters.shadow_tap import ShadowTap
@@ -47,3 +48,15 @@ def test_shadow_record_binds_the_checkpoint_weights(tmp_path, fake_bimanual):
     assert record["checkpoint_sha256"] == digest and record["horizons"] == [0, 10]
     assert [t["tick"] for t in record["ticks"]] == [0]
     assert record["divergence"]["0"]["left_shoulder_pan.pos"]["p99"] == 0.0
+
+
+def test_shadow_record_retains_the_execution_binding_captured_before_streaming():
+    tap = SimpleNamespace(chunks=[], human=[], ticks=[])
+    execution = {
+        "session_id": "sess-1",
+        "task": "task1-portafilter-replica",
+        "captured_at_utc": "2026-01-01T12:00:00Z",
+        "provenance_sha256": "a" * 64,
+    }
+    record = shadow_record(tap, (0, 10), "c" * 64, execution=execution)
+    assert record["execution"] == execution

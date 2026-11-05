@@ -31,6 +31,7 @@ REPO = Path(__file__).resolve().parents[3]
 THRESHOLDS = Gate2Thresholds.from_yaml(REPO / DEFAULT_THRESHOLDS_PATH)
 CKPT = "c" * 64
 ACTION = {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0}
+CAPTURED = "2026-01-01T12:00:00Z"
 
 
 def small_record():
@@ -63,6 +64,7 @@ def root(tmp_path, hw_packet):
     for rel in ("tools/verify_bundle.py", str(DEFAULT_THRESHOLDS_PATH)):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
+    hw_packet["captured_at_utc"] = CAPTURED
     (tmp_path / "provenance_fixture.json").write_text(json.dumps(hw_packet))
     return tmp_path
 
@@ -159,7 +161,16 @@ def shadow_file(tmp_path, fake_bimanual, step_clock, predicted=ACTION):
     path = tmp_path / "session" / "shadow.json"
     path.parent.mkdir(exist_ok=True)
     shutil.copy(tmp_path / "provenance_fixture.json", path.parent / "provenance.json")
-    path.write_bytes(canonical_json_bytes(shadow_record(tap, (0, 10, 30), CKPT)) + b"\n")
+    record = shadow_record(tap, (0, 10, 30), CKPT)
+    record["execution"] = {
+        "session_id": "sess-1",
+        "task": "task1-portafilter-replica",
+        "captured_at_utc": CAPTURED,
+        "provenance_sha256": hashlib.sha256(
+            (path.parent / "provenance.json").read_bytes()
+        ).hexdigest(),
+    }
+    path.write_bytes(canonical_json_bytes(record) + b"\n")
     return path
 
 
@@ -206,9 +217,75 @@ def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
         "provenance",
     ]
     assert steps[1]["inputs"] == INPUTS  # the envelope check's inputs are chained
+    assert steps[0]["execution"]["session_id"] == "sess-1"
+    assert (
+        steps[0]["execution"]["provenance_sha256"]
+        == hashlib.sha256((tmp_path / "session/provenance.json").read_bytes()).hexdigest()
+    )
     assert _promotion_verdict(root, bundle, {"checkpoints": [{"sha256": CKPT}]}, CKPT) == "PROVEN"
     other = {"checkpoints": [{"sha256": "d" * 64}]}
     assert _promotion_verdict(root, bundle, other, CKPT) == "INVALID_EVIDENCE"
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["missing", "session", "task", "time", "other-packet", "other-authorization", "expired"],
+)
+def test_promotion_refuses_unbound_or_mixed_shadow_before_mkdir(root, change):
+    session = root / "session"
+    session.mkdir()
+    packet = json.loads((root / "provenance_fixture.json").read_bytes())
+    raw = canonical_json_bytes(packet) + b"\n"
+    record = small_record().model_dump(mode="json")
+    record["execution"] = {
+        "session_id": "sess-1",
+        "task": "task1-portafilter-replica",
+        "captured_at_utc": CAPTURED,
+        "provenance_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+    if change == "missing":
+        record.pop("execution")
+    elif change == "session":
+        record["execution"]["session_id"] = "other-session"
+    elif change == "task":
+        record["execution"]["task"] = "other-task"
+    elif change == "time":
+        record["execution"]["captured_at_utc"] = "2026-01-01T12:00:01Z"
+    else:
+        if change == "other-packet":
+            packet["session_id"] = "other-session"
+        elif change == "other-authorization":
+            packet["authorization"]["operator"] = "Other operator"  # same checkpoint and session
+        else:
+            packet["authorization"]["expires_at"] = CAPTURED
+        raw = canonical_json_bytes(packet) + b"\n"
+        if change == "expired":  # correct digest, but permission expired at capture time
+            record["execution"]["provenance_sha256"] = hashlib.sha256(raw).hexdigest()
+    (session / "provenance.json").write_bytes(raw)
+    shadow = session / "shadow.json"
+    shadow.write_bytes(canonical_json_bytes(record) + b"\n")
+    with pytest.raises(ValueError, match="SHADOW provenance"):
+        write_promotion_bundle(
+            root / "refused",
+            shadow,
+            lambda frame: [],
+            [],
+            root=root,
+            session_dir=session,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "refused").exists()
+
+
+def test_promotion_uses_captured_time_not_assembly_time(root, tmp_path, fake_bimanual, step_clock):
+    packet_path = root / "provenance_fixture.json"
+    packet = json.loads(packet_path.read_bytes())
+    packet["authorization"]["expires_at"] = "2026-01-02T00:00:00Z"
+    packet_path.write_bytes(canonical_json_bytes(packet) + b"\n")
+    _, verdict = build(root, tmp_path, fake_bimanual, step_clock)
+    assert verdict["verdict"] == "PROVEN"
 
 
 def test_a_divergent_prediction_caps_the_verdict_at_conditional(

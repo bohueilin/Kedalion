@@ -1,4 +1,4 @@
-Next item: Run 3 P1-3 review follow-up (final provenance binding), then P2 checks.
+Next blocker: owner-run Week-0 receipt and bench evidence; all Run 3 local items complete, hardware procedures ready for the owner, not executed.
 
 # Implementation notes
 
@@ -2546,3 +2546,36 @@ Sources are appendix Table 1.15 and Table 8a S1/S14. Both are owner-to-complete 
 unverified, referenced by handoff preparation and row 01. They are worksheets, not completed
 wiring or acceptance evidence. Red/green is the artifact contract in P2-4 above; all four
 documentation contracts pass, scoped lint/format pass and public-text scan reports 0 problems.
+
+### P1-3 final review — bind SHADOW to its captured packet
+
+The driver now retains session/task/capture time and the exact provenance SHA-256 before
+streaming, then includes that binding in `shadow.json` after teardown. Promotion assembly
+requires it and validates the matching packet, checkpoint and HW_SESSION at capture time
+before creating the bundle. Same-checkpoint records from another session or authorization
+cannot be silently mixed. The binding is carried into the hash-chained shadow-record step.
+SHADOW validates its existing `--task` against HW_SESSION.task before connecting and again
+at capture; the handoff gives the same task to SHADOW and the ExperimentSpec. Pure diagnostic
+shadow records remain supported, but do not supply hardware promotion evidence. No Gate-2
+verdict rule changed.
+
+Red promotion/shadow/driver set → 15 failed, 23 passed; green → 38 passed in 1.04s.
+EVAL/rollout/core-provenance compatibility set → 37 passed in 4.87s. Named ruff check passed;
+format → 7 files already formatted. All review findings in this run are resolved in local
+code, tests or owner procedures; no hardware acceptance has been inferred from the fakes.
+
+### P2 group and final local verification
+
+`uv run --locked pytest -m "not hardware and not mps and not slow"`
+→ 1109 passed, 2 deselected in 17.48s.
+`uv run ruff check` → All checks passed!
+`uv run ruff format --check` → 321 files already formatted.
+`uv run python -m kedalion.public_text` → public text: 0 problem(s).
+
+The only new owner decision requested during Run 3 was the explicitly authorized narrow
+pre-EEM acceptance tier for calibration and payload acceptance. No additional owner choice
+was substituted. Owner STOPs remain the physical evidence/procedures, EEM sign-off and the
+four Table 2 protection values. The D-05 negotiated-format observer, D-06/payload acceptance,
+D-E inline disconnect and wiring/bench measurements remain unverified until performed by
+the owner with the supervising human. Phase-2 intrinsics/pose-contract work remains deferred.
+Outward actions remain unauthorized and out of this run; no remote or upload was performed.

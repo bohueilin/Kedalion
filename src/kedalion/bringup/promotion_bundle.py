@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,8 +42,9 @@ from kedalion.bringup.config import Block1Config
 from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.evidence.provenance import seal_hardware_bundle
+from kedalion.evidence.trust import HwSession
 from kedalion.exit_criteria import EXIT_DIR, load_exit_record, sha256sums_digest
-from kedalion.experiments.spec import Sha256
+from kedalion.experiments.spec import Sha256, UtcTimestamp
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.promotion import InjectionRecord, evaluate_promotion
 
@@ -67,6 +69,13 @@ class ShadowChunk(_Model):
     chunk: list[dict[str, float]]
 
 
+class ShadowExecution(_Model):
+    session_id: str = Field(min_length=1)
+    task: str = Field(min_length=1)
+    captured_at_utc: UtcTimestamp
+    provenance_sha256: Sha256
+
+
 class ShadowRecord(_Model):
     schema_version: Literal[1]
     checkpoint_sha256: Sha256
@@ -75,6 +84,7 @@ class ShadowRecord(_Model):
     chunks: list[ShadowChunk]
     human: list[dict[str, float]]
     divergence: dict[str, Any]
+    execution: ShadowExecution | None = None  # pure diagnostics may omit hardware provenance
 
 
 def divergence_flags(record: ShadowRecord, limit: float | None) -> list[bool]:
@@ -159,6 +169,33 @@ def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     path.write_bytes(b"".join(canonical_json_bytes(row) + b"\n" for row in rows))
 
 
+def _shadow_packet(record: ShadowRecord, session_dir: Path) -> dict:
+    """Require the exact execution packet captured with this SHADOW record."""
+    try:
+        execution = record.execution
+        if execution is None:
+            raise ValueError("execution binding missing")
+        raw = (Path(session_dir) / "provenance.json").read_bytes()
+        packet = json.loads(raw)
+        auth = HwSession.model_validate_json(json.dumps(packet["authorization"]))
+        captured = datetime.fromisoformat(execution.captured_at_utc)
+        matches = (
+            execution.provenance_sha256 == sha256_hex(raw)
+            and execution.session_id == packet["session_id"]
+            and execution.captured_at_utc == packet["captured_at_utc"]
+            and execution.task == auth.task
+            and record.checkpoint_sha256 == auth.checkpoint_digest
+            and datetime.fromisoformat(auth.issued_at)
+            <= captured
+            < datetime.fromisoformat(auth.expires_at)
+        )
+        if not matches:
+            raise ValueError("execution packet differs or permission did not cover capture")
+    except (OSError, TypeError, ValueError, KeyError) as error:
+        raise ValueError(f"SHADOW provenance: {error}") from error
+    return packet
+
+
 def write_promotion_bundle(
     bundle_dir: Path,
     shadow_path: Path,
@@ -174,6 +211,7 @@ def write_promotion_bundle(
     """Write and seal the bundle; returns the stored verdict (G3's evaluate_promotion)."""
     shadow_bytes = Path(shadow_path).read_bytes()
     record = ShadowRecord.model_validate_json(shadow_bytes)
+    packet = _shadow_packet(record, session_dir)
     injections, injection_steps = injection_rows(root, session_dir, injection_evidence)
     frames = envelope_rows(record, check)
     bundle_dir = Path(bundle_dir)
@@ -193,15 +231,13 @@ def write_promotion_bundle(
         "ticks": len(record.ticks),
         "chunks": len(record.chunks),
         "divergence_limit": divergence_limit,
+        "execution": record.execution.model_dump(mode="json"),
     }
     envelope_step = {
         "step": "envelope_check",
         "frames": len(frames),
         "inputs": dict(envelope_inputs),
     }
-    packet = json.loads((Path(session_dir) / "provenance.json").read_bytes())
-    if packet["authorization"]["checkpoint_digest"] != record.checkpoint_sha256:
-        raise ValueError("SHADOW authorization checkpoint differs from captured checkpoint")
     return seal_hardware_bundle(
         bundle_dir,
         lambda d: evaluate_promotion(d, thresholds).to_json_dict(),
