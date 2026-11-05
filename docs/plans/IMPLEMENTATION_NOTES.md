@@ -1,4 +1,4 @@
-Next task: Final verification, correction review and owner report.
+Next required owner work: approve the clamp-warning measurement/freeze rule; execute the deferred Week-0 and Block-1 procedures in the ordered handoff below. All local code tasks are complete.
 
 # Implementation notes
 
@@ -75,7 +75,7 @@ Next task: Final verification, correction review and owner report.
   in a separate environment; installation failure is recorded and does not block
   the core implementation. No remote or Hub uploads are authorized.
 
-## Original STOP gates (superseded where stated above)
+## Original STOP gates (historical G1 checkpoint; superseded where stated above)
 
 - G1 Tasks 1.11–1.13 require separate explicit authorization; no outward step ran.
 - G2 Task 2.9 requires fixture redistribution permission before committing its copy.
@@ -878,3 +878,1182 @@ Plan: the permanent no-write bus-loss branch returned before advancing the HOLD 
 Plan: chunk screening recreated its saturation counters for each delivery, and GuardedRobot never fed the existing ClampMonitor. Accepted, blended chunks could exceed the Table 8b fraction of clamped ticks across chunk boundaries without HOLD. Correction: retain the existing monitor across actual streaming ticks, observe the final nominal/SLOW clamp before the write, age the window on ticks without a fresh action, drive the Table 8c warning/clear transitions, and HOLD the last applied target on saturation. Reset the monitor on session resume. The shipped saturation thresholds are unchanged. Six new regressions cover accepted blended chunks, measured warning/clear, saturation with warning disabled, autonomous preflight with TBD warning, cage SLOW saturation, and no-action window aging. All failed before their respective fixes; the warning test first needed its test setup corrected to use START_AUTO and both motor keys. Focused suite: 52 passed; lint passed and 297 files already formatted. No existing assertion removed.
 
 The warning counter remains TBD-measure. The monitor's default still refuses that value; pre-pilot TELEOP can run saturation monitoring with warnings explicitly disabled. Real AUTONOMOUS preflight now refuses an unmeasured warning threshold before hardware setup. Task 7.39 freezes only the Gate 1 thresholds and the plan supplies no measurement/freeze rule for this separate Table 8c warning value. This is an additional owner/design prerequisite before autonomous hardware: establish and approve an evidence-backed warning-threshold freeze rule. No value or statistical rule was invented, and no new measurement procedure was executed.
+
+## Final local implementation report
+
+All 126 authorized local tasks are implemented and committed: 104 tasks are done
+without a deferred procedure and 22 are done except for owner procedures.
+The other 3 of the 129 plan tasks are GitHub owner steps not executed.
+All 34 numbered G7 procedure steps below, plus the embedded protocol procedures,
+are ready for the owner, not executed. Expected outputs in those procedures are
+plan expectations, not observations from this run.
+
+All preceding entries are the complete implementation ledger: test-first
+results, corrections, part checkpoints and owner decisions are retained.
+The two final review corrections immediately above are additional to that ledger.
+There were 225 commits at final code verification, including the two review fixes;
+this handoff adds one documentation commit. No remote is configured, no outward
+action was performed, and no hardware procedure was executed.
+
+### Final verification and local CI
+
+Final code revision: `aeadc80`. Python 3.12.12, uv 0.9.26,
+`HF_HUB_OFFLINE=1`. The CI workflow's four commands ran locally on macOS:
+
+| Exact command | Observed result |
+| --- | --- |
+| `uv sync --locked` | Resolved 123 packages in 3ms; audited 22 packages in 0.35ms; exit 0 |
+| `uv run --locked ruff check` | All checks passed! |
+| `uv run --locked ruff format --check` | 297 files already formatted |
+| `uv run --locked pytest -m "not hardware and not mps and not slow"` | 977 passed, 2 deselected in 10.12s |
+
+The required four checks and final history scan:
+
+| Check | Exact command | Observed result |
+| --- | --- | --- |
+| Full selected suite | `uv run --locked pytest -m "not hardware and not mps and not slow"` | 977 passed, 2 deselected in 10.12s |
+| Lint | `uv run ruff check` | All checks passed! |
+| Format | `uv run ruff format --check` | 297 files already formatted |
+| Public text, tree | `uv run python -m kedalion.public_text` | public text: 0 problem(s) |
+| Public text, history | `uv run python -m kedalion.public_text --history` | public text: 0 problem(s) |
+
+The suite has 89 added regression cases beyond the plan's 888-test reference.
+Their causes and red/green results are recorded above; no assertion was removed
+to obtain this result. Hardware and MPS tests were excluded. The remote
+Ubuntu/macOS CI matrix did not run; Task 1.12 remains deferred.
+`git remote -v` produced no output. The working tree was clean at final code
+verification.
+
+Handoff validation: 22 boundary tests passed in 1.28s; lint passed; 297 files
+already formatted; public text: 0 problem(s); git diff whitespace check passed.
+A separate read-only audit confirmed all 129 task rows, all 34 deferred step
+bodies and their dependency order, and all four protocol supplements. No owner
+procedure or hardware outcome is represented as executed.
+
+| Part checkpoint | Observed pytest summary | Format count | Lint / public text |
+| --- | --- | --- | --- |
+| G1 | 76 passed in 0.89s | 28 | pass / 0 problems |
+| G2 | 198 passed in 1.12s | 54 | pass / 0 problems |
+| G3 | 369 passed in 2.08s | 86 | pass / 0 problems |
+| G4 | 451 passed in 2.64s | 102 | pass / 0 problems |
+| G5 | 607 passed in 2.67s | 136 | pass / 0 problems |
+| G6 | 663 passed in 3.59s | 159 | pass / 0 problems |
+| G7, including review fixes | 977 passed, 2 deselected in 10.12s | 297 | pass / 0 problems |
+
+### Robot environment and review
+
+The separate ignored `sandbox/robot-venv` installed the locked robot extra:
+lerobot 0.6.1, torch 2.11.0 and feetech-servo-sdk 1.0.0. The core environment
+remains separate. Task 7.32 Step 17's synthetic CPU ACT smoke loaded random local
+weights by digest, returned 25 actions with 12 keys, checked a 50-action chunk
+against those 25 actions and confirmed the incompatible temporal-ensemble
+configuration refuses. Task 7.34 Step 13's offline rollout-driver help listed
+all 12 options. These checks used no device, dataset download or Hub upload.
+
+Final import-only check:
+
+```sh
+HF_HUB_OFFLINE=1 UV_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 UV_PROJECT_ENVIRONMENT=sandbox/robot-venv uv run --locked --extra robot python - <<'PY'
+import importlib
+from importlib.metadata import version
+from pathlib import Path
+modules = sorted(p.stem for p in Path('src/kedalion/lerobot_adapters').glob('*.py') if p.stem != '__init__')
+for name in modules:
+    importlib.import_module('kedalion.lerobot_adapters.' + name)
+print(f'Imported {len(modules)} adapter modules; no commands executed.')
+print('lerobot=' + version('lerobot') + '; torch=' + version('torch'))
+PY
+```
+
+Observed: `Imported 20 adapter modules; no commands executed.`
+and `lerobot=0.6.1; torch=2.11.0`.
+
+Independent review confirmed both final runtime corrections and the cage-SLOW
+follow-up at `aeadc80`; all eight new regression cases independently passed in
+0.09s. That targeted review does not establish physical behavior.
+
+### STOP steps and unresolved owner prerequisites
+
+- Tasks 1.11, 1.12 and 1.13: owner steps, not executed. Each outward action needs
+  its own later authorization. No repository creation, remote, push or visibility
+  change is authorized by this report.
+- Task 7.17 Step 5: the owner's EEM sign-off and mechanical freeze must precede
+  every Block-1 hardware procedure.
+- Task 7.45 Step 12: only the owner can choose the four Table 2 range values.
+  The exact command below retains placeholders.
+- Additional design prerequisite from final review: approve an evidence-backed
+  measurement/freeze rule for
+  `configs/safety/limits.yaml:clamp_monitor.warning_clamped_ticks_in_window`
+  (Table 8c). Task 7.39 freezes Gate 1 thresholds, not this value. It remains
+  `TBD-measure`; AUTONOMOUS preflight refuses it. No value or statistic was guessed.
+- All 34 numbered procedures below and all supplementary protocol procedures
+  remain unexecuted. A supervising human holding the e-stop, the physical rig
+  and each documented precondition are required for powered work.
+- Resolved gates: Task 1.3's six private-name hashes matched without saving the
+  names; Task 2.9's fixture copy was explicitly authorized and recorded in ADR-0003.
+  Neither gate needs repeating for the completed local work.
+
+Recommendation: keep the repository local while the owner resolves the warning
+freeze rule and performs the evidence-gated bring-up.
+Top risks and mitigations: physical behavior is unverified, so retain all
+supervised bench preconditions; measured fields remain unset, so keep preflight
+refusals and freeze only from the required evidence.
+Next three owner actions: review the correction ledger and approve the warning
+freeze rule; complete Week-0 and EEM sign-off in the order below; then perform the
+Block-1 measurements, four-value decision and commissioning before evaluation.
+
+### Complete task table
+
+Status meanings: **done** = all local steps complete with no deferred execution
+step; **done except owner procedure** = code, configs, docs and tests complete,
+with the listed procedure ready for the owner, not executed; **owner step not
+executed** = GitHub task expressly excluded from this run.
+
+| Task | Plan task | Status | Deferred procedure steps |
+| --- | --- | --- | --- |
+| 1.1 | Local repository, license and locked environment | done | none |
+| 1.2 | The `kedalion` command and its subcommand registrars | done | none |
+| 1.3 | Public-text rules (claim words, local paths, private names) | done | none |
+| 1.4 | Scan the working tree and the history; the repository boundary test | done | none |
+| 1.5 | The core never imports lerobot, serial or cv2 | done | none |
+| 1.6 | README lines 1-2, NOTICE and AGENTS.md | done | none |
+| 1.7 | CI workflow and the hardware marker | done | none |
+| 1.8 | ADR-0001 placement, ADR-0002 name, ADR-0003 contracts | done | none |
+| 1.9 | The redacted public copy of the design | done | none |
+| 1.10 | Copy this plan into `docs/plans/` | done | none |
+| 1.11 | Create the private GitHub repository and push | owner step not executed | entire task |
+| 1.12 | Confirm CI is green on the pushed commit | owner step not executed | entire task |
+| 1.13 | D-03 visibility flip | owner step not executed | entire task |
+| 2.1 | Canonical JSON with Hermes golden vectors | done | none |
+| 2.2 | Hash-chained JSONL | done | none |
+| 2.3 | Manifest and SHA256SUMS writers | done | none |
+| 2.4 | verify_bundle with the mismatch vocabulary | done | none |
+| 2.5 | seal_bundle (seal → verdict → re-manifest → verify → re-gate) | done | none |
+| 2.6 | Scope sentence | done | none |
+| 2.7 | Trust state (Table 8f) with Hermes parity | done | none |
+| 2.8 | Stdlib-only bundle verifier | done | none |
+| 2.9 | Hephaestus fixture bundle, verified at manifest level | done | none |
+| 2.10 | `kedalion verify` CLI | done | none |
+| 2.11 | CONTRACT_PARITY.md and trust-boundary.md, bound by tests | done | none |
+| 3.1 | Gate verdict vocabularies and the finding record | done | none |
+| 3.2 | Wilson interval with the Table 7b vectors | done | none |
+| 3.3 | Clopper-Pearson interval and the one-sided LCB rules | done | none |
+| 3.4 | Exact McNemar test | done | none |
+| 3.5 | A/A noise-floor band | done | none |
+| 3.6 | Nearest-rank percentile (the named latency method) | done | none |
+| 3.7 | Gate 2 thresholds file and loader | done | none |
+| 3.8 | ExperimentSpec model | done | none |
+| 3.9 | freeze / check_frozen / load_spec | done | none |
+| 3.10 | A/A floor | done | none |
+| 3.11 | Gate 2 result, precedence and strict readers | done | none |
+| 3.12 | Promotion gate and its clean control | done | none |
+| 3.13 | Promotion planted regressions | done | none |
+| 3.14 | Post-session gate and its clean control | done | none |
+| 3.15 | Post-session planted regressions | done | none |
+| 3.16 | DecisionRecord and the claim sentence | done | none |
+| 3.17 | `kedalion prereg freeze&#124;check` CLI | done | none |
+| 3.18 | `kedalion gate promotion&#124;post-session` CLI | done | none |
+| 3.19 | G3 verification sweep | done | none |
+| 4.1 | Sidecar schema and canonical sidecar files | done | none |
+| 4.2 | Gate 1 config from configs/gates/episode_qa.yaml | done | none |
+| 4.3 | Timing metrics (nearest-rank percentile, intervals, camera age, duplicates) | done | none |
+| 4.4 | Motion metrics (wrist_roll unwrap, velocity spikes, idle trim, end hold) | done | none |
+| 4.5 | Verdict assembly with INVALID_EVIDENCE precedence | done | none |
+| 4.6 | Clean-control episode and pilot-threshold filling | done | none |
+| 4.7 | evaluate_episode with structural (INVALID_EVIDENCE) checks | done | none |
+| 4.8 | Camera, loop, bus and encoder checks | done | none |
+| 4.9 | Motion and action checks | done | none |
+| 4.10 | Thermal, calibration-hash, photometric-lock and duration checks | done | none |
+| 4.11 | Planted defects that MUST fail and the clean control that MUST pass | done | none |
+| 4.12 | Gate records, evaluate_episode_dir and `kedalion qa` | done | none |
+| 5.1 | States, events and owners | done | none |
+| 5.2 | Transition table, guards, latching and the chained transition log | done | none |
+| 5.3 | Offline verifier for the transition log | done | none |
+| 5.4 | Config loading rules, limits config and the slew limiter | done | none |
+| 5.5 | Clamp monitor: soft-clamp warning and saturation | done | none |
+| 5.6 | Liveness config and monitor (Table 5) | done | none |
+| 5.7 | Demote liveness reactions through the machine | done | none |
+| 5.8 | MotorBus protocol and FakeBus | done | none |
+| 5.9 | Register manifest and read-back diff (Table 2) | done | none |
+| 5.10 | Guarded bus: Torque_Enable whitelist and the EEPROM window | done | none |
+| 5.11 | Raw steps to LeRobot units | done | none |
+| 5.12 | Stop actions HOLD and PARK_THEN_RELEASE | done | none |
+| 5.13 | USB-serial port binding (Table 1.27) | done | none |
+| 5.14 | `kedalion ports list&#124;check` | done | none |
+| 5.15 | Every G5 config number cites its source | done | none |
+| 6.1 | Vendor the Menagerie SO-101 model with SHA-256 checks | done | none |
+| 6.2 | Load one arm at 1/300 s and fail on any compiler warning | done | none |
+| 6.3 | Sim config, mass audit and hygiene report | done | none |
+| 6.4 | Compose two arms without attach-conflict warnings | done | none |
+| 6.5 | Per-unit LeRobot-degrees to model joint map | done | none |
+| 6.6 | S9 cage checker with a graded OK / SLOW / HOLD response | done | none |
+| 6.7 | Deterministic replay gate over a recorded joint series | done | none |
+| 6.8 | Episode summary and the Table 9 claim sentence | done | none |
+| 6.9 | `kedalion cage hygiene` and `kedalion cage replay` | done | none |
+| 6.10 | Sim suite, lint and import-boundary check | done | none |
+| 6.11 | Public replay setup for other groups (`build_replay`) | done | none |
+| 7.1 | ExitRecord schema, derived outcome and writer | done | none |
+| 7.2 | Seal a measurement directory and bind a record to it | done | none |
+| 7.3 | Week-0 gate checklist and the energize precondition | done | none |
+| 7.4 | `kedalion exit record&#124;seal&#124;status&#124;energize-check` | done | none |
+| 7.5 | Week-0 settings and nearest-rank timing statistics | done | none |
+| 7.6 | D-18 storage check and the codec freeze | done except owner procedure | 6, 7 |
+| 7.7 | macOS prerequisites probe | done except owner procedure | 6, 7 |
+| 7.8 | D-05 camera receipt test and exposure read-back | done except owner procedure | 4 |
+| 7.9 | Parse `ioreg -p IOUSB` into a USB port map | done | none |
+| 7.10 | Port identities, rig description and binding | done | none |
+| 7.11 | `kedalion ports map&#124;bind` (rows 10 and 11) | done except owner procedure | 6 |
+| 7.12 | E-stop trace analysis (S1/S2) | done | none |
+| 7.13 | Firmware census, bus benchmark and soak checks | done | none |
+| 7.14 | MotorBus adapter over lerobot's FeetechMotorsBus | done | none |
+| 7.15 | Week-0 hardware captures: e-stop, firmware, bus benchmark, soak | done except owner procedure | 19, 20, 21 |
+| 7.16 | Table 4c training-log parser | done | none |
+| 7.17 | Week-0 protocol document and gate close | done except owner procedure | 4, 5 |
+| 7.18 | Block-1 settings and FK cage acceptance | done | none |
+| 7.19 | Calibration SOP helpers | done | none |
+| 7.20 | Register commissioning over MotorBus | done | none |
+| 7.21 | Block-1 hardware commands: calibrate, snapshot, commission, read back | done except owner procedure | 12, 13, 14 |
+| 7.22 | Sidecar robot wrapper (one tick per send_action) | done | none |
+| 7.23 | Guarded robot: slew clamp, cage response, enabling input, HOLD latch, supervisor | done | none |
+| 7.24 | Gate 1 at record time: sidecar lifecycle and admission ledger | done | none |
+| 7.25 | SHADOW mode: divergence report and the shadow tap | done | none |
+| 7.26 | Command lines for lerobot-train and the rollout driver | done | none |
+| 7.27 | Supervised teleop record driver (and SHADOW) over lerobot 0.6.1 | done except owner procedure | 22 |
+| 7.28 | Table 4c measurement: two identical training runs | done except owner procedure | 6, 7, 8 |
+| 7.29 | ACT chunk inference timing (Table 4c item 5) | done except owner procedure | 4 |
+| 7.30 | Blinded schedule, ARMED guards and the k/n summary | done | none |
+| 7.31 | Blinded evaluation launcher CLI | done | none |
+| 7.32 | The policy process and the actuation clock | done | none |
+| 7.33 | Chunk queue, screening and the policy feed | done | none |
+| 7.34 | Rollout driver on the decoupled policy process, and the commissioning self-tests | done except owner procedure | 49 |
+| 7.35 | Promotion bundle producer (Gate 2 input from SHADOW, envelope checks and injections) | done except owner procedure | 21 |
+| 7.36 | EVAL_ROLLOUT bundle producer and the launcher's per-rollout records | done | none |
+| 7.37 | A/A pilot and Stage A at n = 30 ID | done except owner procedure | 4 |
+| 7.38 | Freeze measured values into config: bound evidence, version bump, log | done | none |
+| 7.39 | Gate 1 pilot thresholds: false-reject rate, then a new `qa_gate_version` | done except owner procedure | 12 |
+| 7.40 | Per-mode `Torque_Limit` and `Goal_Velocity`: hold load, tip force, freeze | done except owner procedure | 23, 24, 25 |
+| 7.41 | Rest pose and PARK thresholds at the rest fixture | done except owner procedure | 10 |
+| 7.42 | Class C pinch / stall latch and the gripper grasp current | done except owner procedure | 25 |
+| 7.43 | Table 8e rows 2, 3 and 5: injection logs derived from the session sidecar | done except owner procedure | 14 |
+| 7.44 | Reference firmware of the e-stop MCU and the D-08 relay bench (Week-0 rows 18 and 19) | done except owner procedure | 37, 38 |
+| 7.45 | The owner's choice of the Table 2 range values (open item 26) | done except owner procedure | 12 |
+| 7.46 | Table 8a S9 gripper-vs-gripper threshold: measured on the accepted demos, then frozen (open item 34) | done except owner procedure | 12 |
+| 7.47 | Table 8e row 3: the out-of-cage chunk probe in the policy process (open item 29) | done except owner procedure | 24 |
+| 7.48 | The D-08 heartbeat for the measuring commands that enable torque (open item 30) | done | none |
+
+### Owner procedures in dependency order
+
+These are instructions for later owner execution, not a script to run as a batch.
+The command text and preconditions below are copied from the plan, including
+inline commands and manual actions. Placeholders require actual owner inputs or
+measured evidence. Expected outputs quoted below have not been observed on the rig.
+Run commands from the repository root with the appropriate environment and
+`HF_HUB_OFFLINE=1`; keep `push_to_hub=false`.
+
+Before any powered work, complete the S4 fixture/exclusion-zone procedure in the
+commissioning supplement. Complete S5 weighing before hold-load or grasp captures,
+and the S3 drop-test procedure before Task 7.34 Step 49's relay test. S14 power
+bring-up and row-6 bus-loss checks are also required commissioning records.
+Repeat S2 and S7 at session start and re-arm as the protocols require. Before each
+SHADOW/evaluation session, run and record row 4; perform row 5 in that same session.
+The task-index owner inputs (hours per week, supervising human and second grader)
+remain owner arrangements.
+
+The list places Table 4c dataset acceptance (7.28 Step 7) before training (Step 6).
+Task 7.27 Step 22 is initially the TELEOP pilot phase; repeat its SHADOW phase after
+training and inference timing. Task 7.43 Step 14 is phased: derive commissioning
+rows 2/3 after their injections, then repeat SHADOW with row-5 camera injection
+and derive row 5 for that session before Task 7.35 Step 21. The evaluation
+supplement supplies the draft schedule, frozen IC/spec, final schedule, human
+HW_SESSION and two-grader reconciliation dependencies.
+
+#### 1. Task 7.6 Step 6 — ready for the owner, not executed
+
+**Step 6: Row 02, storage (no hardware)**
+
+Before this step (D-18 as approved, not its internal-disk alternative): mount the external SSD on the second front port's SuperSpeed link, create the evidence archive on it and link it into the umbrella folder (`ln -s "<SSD mount>/Kedalion-evidence-archive" ../Kedalion-evidence-archive`), so `$ARCHIVE` and the datasets under it live on the SSD; name the backup target and complete one backup of the archive to it. Both go into row 01's sealed evidence (Task 7.17 Step 4: `ssd_link.txt`, the `system_profiler SPUSBDataType` entry showing the SSD under the front-port controller of row 10's USB map at a SuperSpeed link speed, and `backup.txt`, the backup tool's completion record); row 01 counts a missing SSD, link or backup as a missing part.
+
+Run:
+
+```sh
+ARCHIVE=../Kedalion-evidence-archive
+mkdir -p $ARCHIVE/datasets
+HF_LEROBOT_HOME=$ARCHIVE/datasets uv run python -m kedalion.bringup.week0_core storage --evidence-dir $ARCHIVE/week0/week0-storage-1 --run-id week0-storage-1 --backup-target "<name of the D-18 backup target>"
+```
+
+Expected: `PASS exit/week0-02-storage-free-space.json free_gb=<value>` when at least 100 GB are free at `$HF_LEROBOT_HOME` (set for this command only: the dataset folder the collection SOP writes to, on the SSD), else `FAIL exit/week0-02-storage-free-space.json free_gb=<value>` and exit code 1 (free space first, then re-run with a new run id). Each data-ladder rung is later snapshotted as an immutable copy before the next rung is appended (D-18; `--resume` changes the digests earlier checkpoints were trained on, appendix closing note 3).
+
+#### 2. Task 7.6 Step 7 — ready for the owner, not executed
+
+**Step 7: Row 03, bytes per episode and the codec freeze (camera only, no servo power)**
+
+If `ffmpeg` is not on PATH, install it with `brew install ffmpeg` (appendix Table 3, video decode).
+
+Run: `ffmpeg -encoders | grep svtav1`
+
+Expected: a line naming `libsvtav1` (Homebrew ffmpeg's libsvtav1 support is unverified; if the line is missing, stop and ask the owner, because the codec cannot be measured).
+
+For each camera index run `ffmpeg -f avfoundation -framerate 30 -video_size 640x480 -i "<index>" -t 25 -c:v libsvtav1 -crf 30 -g 2 -preset 12 -pix_fmt yuv420p cam<index>.mp4` (the values of `configs/data/recording.yaml`; lerobot applies svtav1 preset 12 when `preset` is null, lerobot configs/video.py:47, 108-110; 25 s is the episode length of the design's storage arithmetic). In `configs/data/recording.yaml` write the summed bytes of the `cam<index>.mp4` files into `measured_bytes_per_episode`, `25.0` into `measured_episode_s`, and set `frozen: true`. Then:
+
+```sh
+git add configs/data/recording.yaml
+git commit -m "chore(week0): freeze the recording codec with measured bytes per episode"
+uv run python -m kedalion.bringup.week0_core codec --evidence-dir $ARCHIVE/week0/week0-codec-1 --run-id week0-codec-1
+```
+
+Expected: `PASS exit/week0-03-codec-frozen.json`. The first real episode (Task 7.27) re-measures bytes per episode; re-run the D-18 storage arithmetic with it, and if the data ladder no longer fits, D-18 re-opens.
+
+#### 3. Task 7.7 Step 6 — ready for the owner, not executed
+
+**Step 6: Row 04, environment lock (no hardware)**
+
+Run `uv lock --check; echo $? > lock_exit.txt`, then
+
+```sh
+uv run kedalion exit seal --evidence-dir $ARCHIVE/week0/week0-lock-1 --value lock_check_exit=$(cat lock_exit.txt) --attach uv.lock
+uv run kedalion exit record --criterion week0-04-env-lock --threshold 0 --comparator "==" --unit "exit code" --label "doc-stated design 3.15" --measured $(cat lock_exit.txt) --run-id week0-lock-1 --evidence-dir $ARCHIVE/week0/week0-lock-1
+```
+
+Expected: `PASS exit/week0-04-env-lock.json`.
+
+#### 4. Task 7.7 Step 7 — ready for the owner, not executed
+
+**Step 7: Row 05 from Terminal.app (no servo power)**
+
+Camera TCC permission belongs to the launching app, so run from Terminal.app, not an IDE: `uv sync --extra robot` then `uv run python -m kedalion.lerobot_adapters.prereqs --camera-index 0 --evidence-dir $ARCHIVE/week0/week0-prereqs-1 --run-id week0-prereqs-1`. The first run may fail `camera_tcc_granted` while macOS asks for permission; grant Camera and Accessibility to Terminal, re-run with a new run id. Expected: `all prerequisites pass` and `PASS exit/week0-05-macos-prereqs.json`.
+
+#### 5. Task 7.8 Step 4 — ready for the owner, not executed
+
+**Step 4: Rows 06-09 on the camera unit (USB only, no servo power)**
+
+From Terminal.app with only the candidate camera attached:
+
+```sh
+uv run python -m kedalion.hardware.camera_receipt --index 0 --evidence-dir $ARCHIVE/week0/week0-cam-1 --run-id week0-cam-1
+uv run --with macuvc==0.1.0 python -m kedalion.hardware.uvc_lock --camera-name "<UVC name>" --exposure <value chosen at bench light> --evidence-dir $ARCHIVE/week0/week0-uvc-1 --run-id week0-uvc-1
+```
+
+Expected: a dict with the negotiated width, height, fps and fourcc, then `PASS exit/week0-06-camera-arrival-gap.json` (max gap <= 66.7 ms at 30 fps); and `read-back equals written values` with `PASS exit/week0-07-camera-exposure-readback.json`. Weigh the unit with lens on a kitchen scale and measure DFOV at 640x480 (experience method: rotate the camera on a protractor until a point target crosses opposite image corners; DFOV = total angle), then seal and record both rows:
+
+```sh
+uv run kedalion exit seal --evidence-dir $ARCHIVE/week0/week0-mass-1 --value mass_g=<grams> --attach <scale photo>
+uv run kedalion exit record --criterion week0-08-camera-mass --threshold 50 --comparator "<=" --unit g --label "doc-stated appendix Table 10b" --measured <grams> --run-id week0-mass-1 --evidence-dir $ARCHIVE/week0/week0-mass-1
+uv run kedalion exit seal --evidence-dir $ARCHIVE/week0/week0-dfov-1 --value dfov_deg=<degrees> --attach <protractor photo>
+uv run kedalion exit record --criterion week0-09-camera-dfov --threshold 150 --comparator ">=" --unit deg --label "doc-stated design D-05" --measured <degrees> --run-id week0-dfov-1 --evidence-dir $ARCHIVE/week0/week0-dfov-1
+```
+
+Expected: `PASS exit/week0-08-camera-mass.json` and `PASS exit/week0-09-camera-dfov.json`. If any row fails, return to D-05 before buying more units.
+
+#### 6. Task 7.44 Step 37 — ready for the owner, not executed
+
+**Step 37: Flash the MCU (Week 0; USB power only, no servo power)**
+
+**Bench step: the board on the Mac's USB port only; nothing of the S1 circuit or the servo supplies is connected.** Put MicroPython on the board first: hold BOOTSEL while plugging the board in, copy the RP2040 MicroPython UF2 from micropython.org onto the `RPI-RP2` drive and keep the file's name for the evidence. Then find the board's serial number in `mpremote devs` (the line that appears when the board is plugged in) and copy the three firmware files (mpremote 1.29.0: `cp` is `fs cp`, `+` chains commands, `connect id:<serial>` selects the board by its USB serial number; doc-stated from its source):
+
+```sh
+uv run --with mpremote==1.29.0 mpremote devs
+uv run --with mpremote==1.29.0 mpremote connect id:<serial> exec "import os; print(os.uname())" > mcu_uname.txt
+uv run --with mpremote==1.29.0 mpremote connect id:<serial> cp hardware/mcu/hbrelay.py :hbrelay.py + cp hardware/mcu/board_config.py :board_config.py + cp hardware/mcu/main.py :main.py + sha256sum :hbrelay.py :board_config.py :main.py + reset > board_sha256.txt
+shasum -a 256 hardware/mcu/hbrelay.py hardware/mcu/board_config.py hardware/mcu/main.py
+```
+
+Expected: `mcu_uname.txt` names the MicroPython release; the three digests in `board_sha256.txt` equal the ones `shasum` prints for the repository files; after the reset the board runs `main.py` with the relay open (LATCHED, BOOT). Then record the board's USB identity with Week-0 rows 10 and 11 (Task 7.11 Step 6, `monitor.estop_mcu` in `configs/robots/ports.yaml`). Every later change to a firmware file repeats this step and Step 38.
+
+#### 7. Task 7.11 Step 6 — ready for the owner, not executed
+
+**Step 6: Rows 10 and 11 (adapters on USB only; servo supplies off)**
+
+With no adapter plugged in: `uv run kedalion ports map --evidence-dir $ARCHIVE/week0/usb-0`. Plug the left follower adapter, run `uv run kedalion ports map --evidence-dir $ARCHIVE/week0/usb-1 --diff $ARCHIVE/week0/usb-0/usb_map.json`; expected one line `NEW 1a86:55d3 serial=<serial> location=<bus-port> controller=<xhci>`. Write that serial into `buses.follower_left.serial`; repeat for the other three adapters and the e-stop MCU (`monitor.estop_mcu`, its VID/PID from the same line). Put the followers on different rear Thunderbolt controllers when possible (Table 1.26: one xHCI per rear receptacle). Commit `configs/robots/ports.yaml`, then:
+
+```sh
+uv run kedalion ports map --record --run-id week0-usb-9 --evidence-dir $ARCHIVE/week0/week0-usb-9
+uv run kedalion ports bind --run-id week0-bind-1 --evidence-dir $ARCHIVE/week0/week0-bind-1
+uv run pytest tests/hardware/test_rig_ports.py -m hardware -v
+```
+
+Expected: `PASS exit/week0-10-usb-map.json`; four `<bus> -> /dev/cu.usbmodem...` lines and `PASS exit/week0-11-serial-binding.json`; `1 passed`. Unplug one adapter and re-run `ports bind` with a new run id: expected `0 ports match ...` and exit code 1 (refuse to start on mismatch); plug it back.
+
+#### 8. Task 7.44 Step 38 — ready for the owner, not executed
+
+**Step 38: Week-0 rows 18 and 19 on the bench (no servo power)**
+
+**Bench step: USB power only; the relay contact is not yet in the S1 coil circuit and no servo supply is connected.** Preconditions: Step 37 done and rows 10 and 11 PASS; a relay module with its indicator LED on `RELAY_PIN`, an LED with its resistor on `HB_PIN`, a normally closed bench switch between `CONTACT_PIN` and GND (`hardware/mcu/README.md`); the instrument the owner has: a scope or logic analyzer with one channel on `HB_PIN` and one on `RELAY_PIN`, else a phone filming both LEDs at 240 fps. The command walks through the prompts: the heartbeat starts and the relay closes; Enter stops the heartbeat as a dead host would, and the firmware opens the relay after `HB_TIMEOUT_MS`; `HB` lines while latched change nothing; then ARM again, the bench switch opened (the relay latches, `ARM` is refused), closed (still latched), ARM, and `HB,STOP` (the relay opens). Finally it asks for the instrument's delay from the last `HB` pin edge to the relay drive edge (for the video: frames between the last change of the `HB` LED and the relay LED going dark, times 1000/240 ms).
+
+```sh
+uv run python -m kedalion.hardware.mcu bench --instrument phone-video --fps 240 --evidence-dir $ARCHIVE/week0/week0-hb-1 --run-id week0-hb-1 --attach <video file> --attach mcu_uname.txt --attach board_sha256.txt
+git add exit/week0-18-hb-relay-checks.json exit/week0-19-hb-relay-timeout.json
+git commit -m "chore(week0): D-08 heartbeat relay bench rows 18 and 19"
+```
+
+With a scope or logic analyzer use `--instrument scope` or `--instrument logic-analyzer` with `--sample-ms <ms per sample of the capture>` and attach the screenshot or export instead of the video. Expected: `PASS exit/week0-18-hb-relay-checks.json`, `PASS exit/week0-19-hb-relay-timeout.json` and `failed checks: []; host-observed <ms> ms` (the host-observed delay includes USB latency and is kept in `bench.json`, not gated). A failed check names the phase (for example `contact_open` for an inverted contact level, `within_configured_timeout` for a late relay); fix the wiring or `board_config.py`, repeat Step 37 if a file changed, and re-run with a new run id (the earlier record moves to `exit/superseded/`). Then check the power loss (an observation, not part of the row-18 record; open item 15): run `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"` (`ARMED ARM`, the relay LED lights), unplug the board's USB cable (the relay LED goes dark at once) and plug it back in (the LED stays dark: `main.py` drives `RELAY_OFF` before anything else and the firmware boots LATCHED). A relay LED that stays lit or lights at boot means an active-low module or one with its own supply (`hardware/mcu/README.md`): replace it and repeat this step. Then wire the relay contact in series into the S1 self-holding relay's coil circuit (hardware only) and run rows 12 and 13 (Task 7.15 Step 19), which start with `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`.
+
+#### 9. Task 7.15 Step 19 — ready for the owner, not executed
+
+**Step 19: Row 12-13, e-stop circuit test**
+
+**Hardware step: first application of 12 V and 5 V servo power; torque stays off.** Preconditions: the S1 circuit is built per appendix Table 8a S1 (latching mushroom, self-holding de-energize-to-stop relay, separate ARM button, monitoring contact on the MCU); the D-08 heartbeat relay, driven by the e-stop MCU with the reference firmware of Task 7.44 (write that task's code before this step) and a timeout `HB_TIMEOUT_MS` in `hardware/mcu/board_config.py` of at least the PARK budget (`park.timeout_s` = 10 s in `configs/safety/limits.yaml`, Table 8b; appendix Table 8a S1 and Table 8e row 8 give 5-10 s, and the row-8 trial of Task 7.34 counts a relay that opens earlier than `park.timeout_s` as missed; never 250 ms), is wired in series into the same relay-coil circuit; Week-0 rows 18 and 19 (its bench test, Task 7.44 Step 38) and rows 10-11 are PASS; the supervising human named on the command line holds the e-stop for the whole step (S11); both arms rest on the padded table and nobody is inside 0.55 m of either base (S4).
+
+```sh
+uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"
+uv run python -m kedalion.lerobot_adapters.week0_hw estop --supervising-human "<name>" --evidence-dir $ARCHIVE/week0/week0-estop-1 --run-id week0-estop-1
+```
+
+`arm` prints `ARMED ARM` (the MCU closed the D-08 relay); press the ARM button, then type `yes` at the precondition prompt, press the mushroom, release it without ARM, press Enter: the command then writes `ARM` to the MCU, which re-closes the D-08 relay the press latched open, so only S1's self-holding relay keeps the servo power off; press Enter again, and the two reads per bus that follow must stay dark (`dark_after_release`, with `relay_rearmed_after_release` showing the MCU's `R,ARMED,ARM,ARM` reply between the press and that mark). The D-08 relay is then armed; rows 14 to 17 still start with `arm` and the ARM button. Expected: `{"failed": [], "latency_ms": <value>}`, `PASS exit/week0-12-estop-checks.json` and `PASS exit/week0-13-estop-latency.json`. A non-empty `failed` list names the check to fix in the circuit; re-run with a new run id.
+
+#### 10. Task 7.15 Step 20 — ready for the owner, not executed
+
+**Step 20: Rows 14-16 and the handshake test**
+
+**Hardware step: servo power on; torque stays off.** Preconditions: Week-0 rows `week0-12-estop-checks`, `week0-13-estop-latency`, `week0-18-hb-relay-checks` and `week0-19-hb-relay-timeout` are PASS; the supervising human named on the command line holds the e-stop for the whole step (S11); both arms rest on the padded table and nobody is inside 0.55 m of either base (S4). After `arm` prints `ARMED ARM`, press the ARM button.
+
+```sh
+export KEDALION_SUPERVISING_HUMAN="<name>"
+uv run python -m kedalion.hardware.mcu arm --supervising-human "$KEDALION_SUPERVISING_HUMAN"
+uv run pytest tests/hardware/test_bus_handshake.py -m hardware -v
+uv run python -m kedalion.lerobot_adapters.week0_hw firmware --supervising-human "$KEDALION_SUPERVISING_HUMAN" --evidence-dir $ARCHIVE/week0/week0-fw-1 --run-id week0-fw-1
+uv run python -m kedalion.lerobot_adapters.week0_hw bench --supervising-human "$KEDALION_SUPERVISING_HUMAN" --evidence-dir $ARCHIVE/week0/week0-bench-1 --run-id week0-bench-1
+uv run python -m kedalion.lerobot_adapters.week0_hw soak --supervising-human "$KEDALION_SUPERVISING_HUMAN" --evidence-dir $ARCHIVE/week0/week0-soak-1 --run-id week0-soak-1
+```
+
+Expected: `1 passed` (every servo reports `Torque_Enable` 0); `{"motors": 24, "distinct": 1, ...}` and `PASS exit/week0-14-firmware-census.json` (more than one version: a vendor acceptance failure, return the parts; Feetech's updater is Windows-only); per-bus p50/p99/p99.9 and `serial_timeout_ms`, `RECORDED exit/week0-15-p999-follower-left.json`, `RECORDED exit/week0-15-p999-follower-right.json` and `PASS exit/week0-15-bus-timing.json`; after 10 minutes `{"failed": [], ...}` and `PASS exit/week0-16-soak-checks.json`. The two p999 records are the serial-timeout input of the Block-1 drivers: `guarded_session.apply_timeouts` derives max(10 ms, 3 x p99.9) from them with G5's `serial_timeout_s` and the floor and factor in `configs/safety/liveness.yaml` (Table 5) and sets it on each follower bus, so no config value is edited. Commit the records with the gate rows (`git add exit` and `git commit -m "chore(week0): record rows 14-16"`).
+
+#### 11. Task 7.15 Step 21 — ready for the owner, not executed
+
+**Step 21: Row 17, the `Goal_Velocity` unit check (Table 2 addr 46)**
+
+**Hardware step: servo power on; torque stays off (the command reads `Torque_Enable` on the measured bus and refuses otherwise).** Preconditions: Week-0 rows `week0-12-estop-checks`, `week0-13-estop-latency`, `week0-18-hb-relay-checks` and `week0-19-hb-relay-timeout` are PASS and the S1 relay is armed (`kedalion.hardware.mcu arm`, then the ARM button); the supervising human named on the command line holds the e-stop for the whole step (S11); the other arm rests on the padded table, nobody else is inside 0.55 m of either base (S4), and the only hand inside the measured follower's envelope turns `wrist_roll` with torque off (appendix Table 8c: torque off permits hand guiding at a low pose).
+
+```sh
+uv run python -m kedalion.lerobot_adapters.week0_hw velocity --supervising-human "<name>" --evidence-dir $ARCHIVE/week0/week0-velocity-1 --run-id week0-velocity-1
+```
+
+Turn the wrist steadily in one direction during the capture, then press Enter. Expected: `{"ratio": <value>, "phase_bits": {...}}` and `RECORDED exit/week0-17-velocity-unit.json`; the sealed `velocity_unit.json` keeps every sample and the `Phase` bits 2 (speed unit) and 3 (meaning of speed 0) of each motor (Table 2 addr 18). The ratio is the mean `Present_Velocity` over the speed measured from `Present_Position`. Table 2's per-mode `Goal_Velocity` values (TELEOP 1707, AUTONOMOUS 1024, PARK 341, in step/s) apply only if the owner reads the record as step/s (a ratio near 1). Commit the record (`git add exit/week0-17-velocity-unit.json` and `git commit -m "chore(week0): Goal_Velocity unit check"`); the owner's reading is then frozen into `session_modes` of `configs/safety/registers.yaml` by Task 7.40 Step 23 (`torque_caps velocity`), which refuses unless this record still binds its sealed evidence; nobody edits the values by hand. Otherwise the values stay `TBD-measure` and no session arms (Task 7.20). `Torque_Limit` per mode also stays `TBD-measure` until it is measured (Table 2 addr 48: the hold requirement per joint and the gripper tip force on a scale, S7). Row 17 is a measurement record, not a row of the Week-0 gate.
+
+#### 12. Task 7.40 Step 23 — ready for the owner, not executed
+
+**Step 23: Freeze `Goal_Velocity` (no robot)**
+
+After the Week-0 unit check (Task 7.15 Step 21), the owner reads the ratio of `exit/week0-17-velocity-unit.json` and the `Phase` bits 2 and 3 in its sealed `velocity_unit.json` (Table 2 addr 18). Only if the owner reads the velocity registers as step/s, from the repository root:
+
+```sh
+uv run python -m kedalion.bringup.torque_caps velocity --evidence-dir $ARCHIVE/week0/week0-velocity-1 --frozen-by "<owner>"
+git add configs/safety/registers.yaml configs/freeze_log.jsonl
+git commit -m "chore(week0): freeze the per-mode Goal_Velocity"
+```
+
+Expected: `{"session_modes.AUTONOMOUS.Goal_Velocity": 1024, "session_modes.PARK.Goal_Velocity": 341, "session_modes.RECOVERY.Goal_Velocity": 341, "session_modes.TELEOP.Goal_Velocity": 1707}` and `froze configs/safety/registers.yaml registers-v0.1.0 -> registers-v0.2.0`. A record that is missing, or whose evidence no longer verifies, prints `torque_caps: week0-17-velocity-unit: ...` and exits 2. If the owner does not read step/s, nothing is frozen and every session stays refused (open item 13).
+
+#### 13. Task 7.17 Step 4 — ready for the owner, not executed
+
+**Step 4: Close the gate (no hardware)**
+
+Row 01, procurement inventory (no hardware): count missing parts against the BOM by hand (the D-18 SSD on its SuperSpeed link with one completed backup, Task 7.6 Step 6, and the e-stop MCU board with the D-08 heartbeat relay module of Task 7.44, whose timeout rows 18 and 19 measure, count as parts), then
+
+```sh
+uv run kedalion exit seal --evidence-dir $ARCHIVE/week0/week0-inventory-1 --value missing_parts=<count> --attach <BOM checklist file> --attach ssd_link.txt --attach backup.txt
+uv run kedalion exit record --criterion week0-01-procurement-inventory --threshold 0 --comparator "==" --unit "missing parts" --label "doc-stated design 3.15" --measured <count> --run-id week0-inventory-1 --evidence-dir $ARCHIVE/week0/week0-inventory-1
+```
+
+Expected: `PASS exit/week0-01-procurement-inventory.json` when nothing is missing.
+
+Run `uv run kedalion exit status`. Expected after all rows: eighteen lines starting with `x` and `WEEK0 GATE CLOSED`, exit code 0. Commit any remaining records: `git add exit` and `git commit -m "chore(week0): close the Week-0 gate"`.
+
+#### 14. Task 7.17 Step 5 — ready for the owner, not executed
+
+**Step 5: Open Block 1 with the EEM mechanical freeze (no servo power)**
+
+Block 1 opens with the mechanical freeze of the EEM and the handheld's mounting features (design 3.15; design 3.11; D-05, D-06, D-16). STOP: requires the owner's EEM sign-off in chat (D-16 has no default). Seal the freeze with `uv run kedalion exit seal --evidence-dir $ARCHIVE/block1/eem-freeze-1 --value open_items=<count> --attach <file> ...`: Week-0 rows 06-09 PASS for the D-05 camera, the D-06 pose-source bench result against the design 3.11 acceptance (p95 <= 3.3 mm and <= 3.3 deg at the TCP), the D-16 finger and jaw choice, and the Hex-Nut wrist-mount drawing with the design 3.11 pose contract (+/-2 mm / +/-2 deg); then `uv run kedalion exit record --criterion block1-00-eem-freeze --threshold 0 --comparator "==" --unit "open items" --label "doc-stated design 3.15" --measured <count> --run-id block1-eem-1 --evidence-dir $ARCHIVE/block1/eem-freeze-1`. Expected: `PASS exit/block1-00-eem-freeze.json`; commit it with `git add exit/block1-00-eem-freeze.json` and `git commit -m "chore(block1): EEM mechanical freeze"`. No hardware step of Tasks 7.19-7.43 runs before this record is PASS.
+
+#### 15. Task 7.21 Step 12 — ready for the owner, not executed
+
+**Step 12: Calibration**
+
+**Hardware step: `lerobot-calibrate` energizes the follower being calibrated.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters a follower envelope while that follower's torque is enabled, and scene resets happen only with the arms parked or the e-stop pressed (S4); the one exception is lerobot-calibrate's hand-guided range sweep, done only after lerobot has disabled torque on the arm being calibrated, with the other follower unpowered or resting on the pad and the supervising human holding the e-stop (appendix Table 8c: torque off in IDLE or a MANUAL hand-guiding sub-mode). `lerobot-calibrate` runs without the D-08 heartbeat (lerobot's own command line holds the port), so the supervising human's e-stop (S11) is the only backstop while it holds torque on. Follow `docs/protocols/calibration-sop.md`. Expected: `PASS exit/block1-01-calibration.json`; its step 4 commits `calibration/` and the record.
+
+#### 16. Task 7.40 Step 24 — ready for the owner, not executed
+
+**Step 24: Hold load and gripper tip force**
+
+**Hardware step: servo power on; the command enables one follower's torque at a time, lifts the extended arm off its padded support at the PARK cap and lowers it back (`hold-load`), or closes that follower's gripper alone on a dowel standing on a kitchen scale (`tip-force`).** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; both commands refuse otherwise); the D-08 relay armed before each command (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, then the ARM button): since Task 7.48 the command starts the heartbeat before the first torque enable and refuses an unarmed relay, its capture loop feeds the beat every period, and its clean close opens the relay; the supervising human named on the command line holds the e-stop for the whole step (S11); nobody inside 0.55 m of either base while a torque is on, and hands enter a follower's envelope only when the command's prompt says its torque is off (S4; appendix Table 8c: torque off permits hand placement at a low pose); `block1-01-calibration` PASS (positions are decoded with the committed calibration); the heaviest task object weighed for `S5-01-payload-mass` (at most 150 g, S5) is taped in the jaws for `hold-load`. The support is a padded block under the forearm that keeps the arm horizontal. `--lift-deg` is the smallest signed `shoulder_lift` step, in LeRobot degrees, that lifts the forearm visibly clear of the block. Choose it at the rig; if the arm presses into the block instead, press the e-stop and repeat with the opposite sign.
+
+```sh
+uv run python -m kedalion.lerobot_adapters.torque_hw hold-load --lift-deg <deg> --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --evidence-dir $ARCHIVE/block1/hold-load-1 --run-id block1-hold-load-1
+uv run python -m kedalion.lerobot_adapters.torque_hw tip-force --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --evidence-dir $ARCHIVE/block1/8e-row10-01-gripper-pinch --run-id block1-commissioning-<k>
+```
+
+Expected: `RECORDED exit/block1-10-hold-load.json (largest |Present_Load| <value>)`. Then the jaw prompts and, per setting and distance, the dowel prompt and the scale question; then `PASS exit/8e-row10-01-gripper-pinch.json (gripper Torque_Limit <setting>)`. If even 300 exceeds 20 N on a gripper, the record is `FAIL` and nothing can be frozen until the TPU pads are fitted (Table 8a S7) and the step is repeated.
+
+#### 17. Task 7.40 Step 25 — ready for the owner, not executed
+
+**Step 25: Freeze `Torque_Limit` (no robot)**
+
+```sh
+uv run python -m kedalion.bringup.torque_caps torque --hold-evidence $ARCHIVE/block1/hold-load-1 --force-evidence $ARCHIVE/block1/8e-row10-01-gripper-pinch --frozen-by "<owner>"
+git add configs/safety/registers.yaml configs/freeze_log.jsonl exit/block1-10-hold-load.json exit/8e-row10-01-gripper-pinch.json
+git commit -m "chore(block1): freeze the per-mode Torque_Limit"
+```
+
+Expected: the frozen values per mode and motor, and `froze configs/safety/registers.yaml registers-v0.2.0 -> registers-v0.3.0`. A hold requirement above a joint's `Max_Torque_Limit` prints `torque_caps: <motor>: hold requirement <n> > Max_Torque_Limit <m>` and exits 2; that task object is too heavy for the rig (S5). `preflight` still refuses until the gripper protection values and the class C latch are frozen (Task 7.42) and the owner's range choice is frozen (Task 7.45 Step 12).
+
+#### 18. Task 7.41 Step 10 — ready for the owner, not executed
+
+**Step 10: Capture and freeze the rest pose**
+
+**Hardware step: servo power on; each follower in turn holds still on its padded rest fixture with torque on for 10,000 control periods (about 5.6 min at 30 Hz), then torque goes off where it rests.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the D-08 relay armed before each command (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, then the ARM button): since Task 7.48 the command starts the heartbeat before the first torque enable and refuses an unarmed relay, its capture loop feeds the beat every period, and its clean close opens the relay; the supervising human named on the command line holds the e-stop for the whole step (S11); each arm is set on its padded rest fixture by hand only while the prompt says its torque is off (S4; appendix Table 8c: torque off permits hand placement at a low pose), and nobody is inside 0.55 m of either base while a torque is on; `block1-01-calibration` PASS, since the rest pose is in the LeRobot degrees of that calibration (any recalibration means measuring again).
+
+```sh
+uv run python -m kedalion.lerobot_adapters.rest_hw --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --evidence-dir $ARCHIVE/block1/rest-pose-1 --run-id block1-rest-pose-1
+uv run python -m kedalion.bringup.rest_pose --evidence-dir $ARCHIVE/block1/rest-pose-1 --frozen-by "<owner>"
+git add configs/safety/limits.yaml configs/freeze_log.jsonl exit/block1-11-rest-pose.json
+git commit -m "chore(block1): freeze the rest pose and PARK thresholds"
+```
+
+Expected: the derived values as JSON and `RECORDED exit/block1-11-rest-pose.json`, then the frozen values and `froze configs/safety/limits.yaml limits-v0.1.0 -> limits-v0.2.0`. A held sample outside the tolerance prints `rest_hw: <arm>/<motor> held <q>, rest <q>: drifts; sealed without an exit record, measure again` and exits 1: check that the fixture carries the arm without a load on any joint. From now on a PARK can reach PARKED (Table 8b: within 3 deg and still for 0.5 s), the row 9 trials of Task 7.34 Step 49 can pass, and an A/A or Stage A slot that ends in PARKED needs no new session.
+
+#### 19. Task 7.42 Step 25 — ready for the owner, not executed
+
+**Step 25: Capture and freeze the grasp current**
+
+**Hardware step: servo power on; the command enables one gripper's torque at a time (the arm's other motors stay off) and closes it on a task object for 5 s.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the D-08 relay armed before each command (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, then the ARM button): since Task 7.48 the command starts the heartbeat before the first torque enable and refuses an unarmed relay, its capture loop feeds the beat every period, and its clean close opens the relay; the supervising human named on the command line holds the e-stop for the whole step (S11); the arms rest on the padded rest fixture; each object is placed between the open jaws, and the jaws are moved by hand, only while the prompt says the gripper's torque is off, and nobody is inside 0.55 m of either base while a gripper is closing (S4); every object passed the S5 rule (`S5-01-payload-mass`); Task 7.40 Step 25 froze the TELEOP gripper `Torque_Limit` (the command refuses while it is `TBD-measure`). `--object` names each task object; `--trials` is the number of grasps per object and per gripper, at least one (more grasps tighten the p95).
+
+```sh
+uv run python -m kedalion.lerobot_adapters.grasp_hw --object "<task object>" --trials <k> --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --evidence-dir $ARCHIVE/block1/grasp-current-1 --run-id block1-grasp-current-1
+uv run python -m kedalion.bringup.pinch --evidence-dir $ARCHIVE/block1/grasp-current-1 --frozen-by "<owner>"
+git add configs/safety/pinch.yaml configs/safety/registers.yaml configs/freeze_log.jsonl exit/S10-01-grasp-current.json
+git commit -m "chore(block1): freeze the class C latch and the gripper protection registers"
+```
+
+Expected: the derived values (`p95_current_raw`, `p95_duty_percent`, `current_raw`, `overload_torque`) and `RECORDED exit/S10-01-grasp-current.json`, then `froze configs/safety/registers.yaml registers-v0.3.0 -> registers-v0.4.0` and `froze configs/safety/pinch.yaml pinch-v0.1.0 -> pinch-v0.2.0`. If the two arms close in opposite directions, the freeze prints `pinch: the arms close in different directions {...}` and exits 2 (open item 27). After this freeze, the follower manifest's remaining `TBD-measure` entries are the arm-joint `Protection_Current`, `Protective_Torque` and `Overload_Torque` and the gripper's `Protection_Time`. These are Table 2 ranges, not measurements (open item 26): the owner chooses them, and Task 7.45 range-checks, records and freezes the choice (its Step 12). Until then register commissioning (Task 7.21 Step 13), `S7-01-register-readback` and every `preflight` refuse.
+
+#### 20. Task 7.45 Step 12 — ready for the owner, not executed
+
+**Step 12: Record and freeze the owner's choice (no robot)**
+
+Before register commissioning (Task 7.21 Step 13), the owner types one value per range, from the repository root:
+
+```sh
+uv run python -m kedalion.bringup.owner_ranges record --protection-current <300-350> --protective-torque <20-35> --overload-torque <60-70> --gripper-protection-time <30-100> --owner "<owner>" --evidence-dir $ARCHIVE/block1/owner-ranges-1 --run-id block1-owner-ranges-1
+uv run python -m kedalion.bringup.owner_ranges freeze --evidence-dir $ARCHIVE/block1/owner-ranges-1
+git add configs/safety/registers.yaml configs/freeze_log.jsonl exit/block1-13-owner-ranges.json
+git commit -m "chore(block1): freeze the owner's choice of the Table 2 range values"
+```
+
+Expected: `RECORDED exit/block1-13-owner-ranges.json`, then `froze configs/safety/registers.yaml <version> -> <next version>` (`registers-v0.4.0 -> registers-v0.5.0` after the freezes of Tasks 7.40 and 7.42). A value outside its range prints, for example, `owner_ranges: arm_joints Protection_Current 400 outside Table 2 range 300-350` and exits 2 before anything is sealed. Once Task 7.42 Step 25 has also frozen the gripper's `Protection_Current` and `Overload_Torque`, no follower-manifest value is `TBD-measure`, and register commissioning (Task 7.21 Step 13) can write and read back every value.
+
+#### 21. Task 7.21 Step 13 — ready for the owner, not executed
+
+**Step 13: Register commissioning**
+
+**Hardware step: servo power on, torque off.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered, and scene resets happen only with the arms parked or the e-stop pressed (S4). `write_registers` refuses while any follower-manifest value is `TBD-measure`, so run this step after the grasp-current freeze (Task 7.42 Step 25) and the owner's range choice (Task 7.45 Step 12). Follow the register part of `docs/protocols/commissioning.md`. Expected: `PASS exit/block1-02-register-readback.json`. Then:
+
+```sh
+git add exit/block1-02-register-readback.json
+git commit -m "chore(block1): register read-back matches the manifest"
+```
+
+#### 22. Task 7.21 Step 14 — ready for the owner, not executed
+
+**Step 14: Cage acceptance**
+
+**Hardware step: the followers move by teleop to each pose.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered (cage-acceptance points are measured from outside the envelope), and scene resets happen only with the arms parked or the e-stop pressed (S4). Follow the cage-acceptance part of `docs/protocols/commissioning.md`. Expected: `PASS exit/block1-06-cage-acceptance.json`. Then:
+
+```sh
+git add configs/sim/cage.yaml configs/sim/joint_mapping.yaml exit/block1-06-cage-acceptance.json
+git commit -m "chore(block1): record FK cage acceptance"
+```
+
+#### 23. Task 7.34 Step 49 — ready for the owner, not executed
+
+**Step 49: Rows 7, 8 and 9 on the rig**
+
+**Hardware step: the followers are energized and hold still (rows 7 and 8), drop onto the padded rest fixture when the D-08 relay cuts their power (row 8), and move under teleop until they park (row 9).** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the commands refuse otherwise); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered, nobody else is inside 0.55 m of either base, and scene resets happen only with the arms parked or the e-stop pressed (S4). Row 8 also needs the S3 drop test PASS (`S3-01-drop-test`), nothing under the arms but the padded fixture, and ARM pressed again after each trial (the relay circuit is self-holding). Follow the safety-function part of `docs/protocols/commissioning.md` for rows 7, 8 and 9; row 4 runs at the start of every evaluation session (`docs/protocols/evaluation.md`). Expected per `record`: `PASS exit/8e-row7-01-policy-process-death.json`, `PASS exit/8e-row8-01-control-process-death.json`, `PASS exit/8e-row9-01-thermal-guard.json` with 0 missed reactions; any missed trial or a row with fewer than 20 trials gives `FAIL` with the count, and the evidence directory keeps every trial line, transition log and sidecar. While the rest pose in `configs/safety/limits.yaml` is `TBD-measure`, row 9 cannot pass (the PARK move times out to HOLD). Then:
+
+```sh
+git add exit/8e-row7-01-policy-process-death.json exit/8e-row8-01-control-process-death.json exit/8e-row9-01-thermal-guard.json
+git commit -m "chore(block1): commissioning records for Table 8e rows 7, 8 and 9"
+```
+
+#### 24. Task 7.27 Step 22 — ready for the owner, not executed
+
+**Step 22: First supervised recording session**
+
+**Hardware step: both followers energized and moving under teleop.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered, and scene resets happen only with the arms parked or the e-stop pressed (S4). Before the run, with servo power off, read the lux meter at the grey card with the step lamp off and on (the driver asks for both). Run the command in `docs/protocols/collection-sop.md` with `--episodes 10` (the Table 6 pilot that measures leader-spike percentiles and the false-reject rate before thresholds freeze). Expected: the grey-card prompts, a thermal-baseline hold of up to 60 s before the first episode, the session's `registers/<stamp>.json` read-back and `transitions/<stamp>.jsonl` machine log, ten `episode <k>: Gate 1 <verdict>` lines (CONDITIONAL at best while the pilot thresholds are `TBD-measure`), a count line, and `photometric_lock.json` in the session directory and the dataset's `meta/`. SHADOW needs a checkpoint: run it only after Task 7.28 Step 8, in a new session under the same preconditions, with `uv run --with macuvc==0.1.0 python -m kedalion.lerobot_adapters.record_driver shadow --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --repo-id local/kd_task1_<training session> --dataset-root $ARCHIVE/datasets/kd_task1_<training session> --task "<task text>" --episodes <n> --policy-path $ARCHIVE/runs/stage-a/checkpoints/<checkpoint>/pretrained_model --train-repo-id local/kd_task1_<training session> --train-root $ARCHIVE/datasets/kd_task1_<training session>` (`<n>` episodes cover at least the `min_ticks` of `configs/gates/promotion.yaml`); expected a dict of p99 divergence per horizon and `shadow.json` in the session directory (tick log, chunks, human actions and the checkpoint's `model.safetensors` SHA-256), the input of the promotion bundle (Task 7.35).
+
+#### 25. Task 7.39 Step 12 — ready for the owner, not executed
+
+**Step 12: Freeze the pilot thresholds (no robot)**
+
+After the 10-episode pilot of Task 7.27 Step 22, the operator watches every pilot episode and writes `review.json` into the pilot session's directory: one entry per episode index, `"keep"`, or `"reject"` for a demonstration that should not train a policy. Then, from the repository root (`<pilot session>` is that session's id):
+
+```sh
+uv run python -m kedalion.bringup.pilot_freeze measure --session-dir $ARCHIVE/sessions/<pilot session> --review $ARCHIVE/sessions/<pilot session>/review.json --evidence-dir $ARCHIVE/block1/gate1-pilot-1 --run-id block1-gate1-pilot-1
+uv run python -m kedalion.bringup.pilot_freeze freeze --evidence-dir $ARCHIVE/block1/gate1-pilot-1 --frozen-by "<owner>"
+git add configs/gates/episode_qa.yaml configs/freeze_log.jsonl exit/block1-09-gate1-pilot.json
+git commit -m "chore(block1): freeze the Gate 1 pilot thresholds"
+```
+
+Expected: `{"false_rejects": [<episode indices>], "false_reject_rate": <fraction>}` and `RECORDED exit/block1-09-gate1-pilot.json`. The owner reads the rate and the listed episodes' findings in `pilot.json` before running `freeze` (Table 6 states no bound; a high rate is a reason to review the thresholds, not to drop episodes). Then `froze configs/gates/episode_qa.yaml gate1-v0.1.0 -> gate1-v0.2.0`. If the reviewer kept fewer than 10 episodes, `measure` prints `pilot_freeze: <k> kept pilot episodes < 10 (Table 6 pilot)` and exits 2: record more pilot episodes in a new session and measure again. Episodes gated after the freeze are evaluated under `gate1-v0.2.0` (each ledger entry's `qa_config_sha256` is the frozen file's digest, Task 7.24), and PASS becomes reachable, so Table 4c and Stage A can collect admitted episodes. The pilot's own episodes keep their CONDITIONAL entries and are never trained on (Task 7.28 Step 8).
+
+#### 26. Task 7.28 Step 7 — ready for the owner, not executed
+
+**Step 7: Record the Task 1 dataset (at least 100 admitted episodes)**
+
+**Hardware step: both followers energized and moving under teleop.** Preconditions as in Task 7.27 Step 22: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for the session (S2; the driver refuses otherwise); the supervising human named on the command line holds the e-stop (S11); no hand inside either follower envelope while powered, resets only with the arms parked or the e-stop pressed (S4). Record at least 100 admitted Task-1 episodes, 10 per cell x 10 cells (design 3.14, D-04; appendix Table 4a "Demonstrations"), into one dataset with the `record_driver record` command of `docs/protocols/collection-sop.md`, every object weighed and within the S5 payload rule. The driver stops after `--episodes` saved episodes whatever their verdicts, and Gate 1 admits only the PASS ones (a saved episode keeps its verdict), so pass an `--episodes` above 100: at least 100 / (1 - `false_reject_rate`) with the rate of Task 7.39's `pilot.json`, plus room for episodes rejected for a real defect. Record the cell of every episode whose `episode <k>: Gate 1 <verdict>` line is not PASS again, and stop the run with Esc once every cell has 10 admitted episodes (the episode in progress is then saved and judged as well). A session that ends early starts a new dataset and a new count (the driver creates one dataset per run; nothing is appended with `--resume`, D-18). Stage A never trains on the 10-episode pilot. Only PASS episodes are admitted, and PASS needs the Table 6 pilot-derived thresholds (leader-spike p99.9, task median duration) frozen in `configs/gates/episode_qa.yaml`; while they are `TBD-measure` every episode is at best CONDITIONAL and Step 8 stops at its admitted-episode check, so record this dataset only after Task 7.39 Step 12 has frozen them from the pilot. Its PASS episodes are also the accepted demos of Table 8a S9's gripper-vs-gripper threshold: Task 7.46 Step 12 measures and freezes it on this session before the Table 8e row 3 trials, the SHADOW session and Stage A.
+
+#### 27. Task 7.28 Step 6 — ready for the owner, not executed
+
+**Step 6: Run Table 4c (no robot; MPS training on the Mac)**
+
+```sh
+uv sync --extra train
+uv run python -m kedalion.bringup.table4c_cli --repo-id local/kd_task1_<session> --dataset-root $ARCHIVE/datasets/kd_task1_<session> --ledger $ARCHIVE/sessions/<session>/gate1_ledger.jsonl --runs-dir $ARCHIVE/runs/t4c --evidence-dir $ARCHIVE/block1/t4c-1 --run-id block1-t4c-1 --seed 1000
+```
+
+Expected after two 1,500-step runs: `RECORDED exit/block1-03-act-step-time.json <s/step>`, `RECORDED exit/block1-04-act-step-time-aa.json <fraction>` and `dataloader-bound` or `not dataloader-bound`. If dataloader-bound, test `--num_workers`, codec and video backend before touching the model (Table 4c item 2). The `--seed 1000` is lerobot-train's default seed (facts-lerobot.md 4.3).
+
+#### 28. Task 7.28 Step 8 — ready for the owner, not executed
+
+**Step 8: Stage A training run (no robot)**
+
+Train once, before the ExperimentSpec is frozen: G3's `ExperimentSpec` (Task 3.8) binds `checkpoint_digest`, so `kedalion prereg freeze` runs only after the checkpoint chosen by the spec's checkpoint rule exists, and the spec has no training-steps field. Use the Table 4a lab values, a step count `<steps>` in the Table 4a range 20k-50k chosen from the measured step time, and the training seed `<seed>` that the spec will list in `seeds.training_seeds`; `<session>` is the session of Step 7:
+
+```sh
+EPISODES=$(uv run python -c "from kedalion.bringup.admission import admitted_episodes; e = admitted_episodes('$ARCHIVE/sessions/<session>/gate1_ledger.jsonl'); assert len(e) >= 100, f'{len(e)} admitted Task-1 episodes; design 3.14 needs 100'; print(','.join(map(str, e)))")
+test -n "$EPISODES" && HF_HUB_OFFLINE=1 uv run lerobot-train --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id=local/kd_task1_<session> --dataset.root=$ARCHIVE/datasets/kd_task1_<session> "--dataset.episodes=[$EPISODES]" --batch_size=8 --steps=<steps> --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir=$ARCHIVE/runs/stage-a --job_name=stage-a --seed=<seed>
+```
+
+Expected: checkpoints under `$ARCHIVE/runs/stage-a/checkpoints/`; the one checkpoint evaluated is chosen by the spec's checkpoint rule (Table 7c); its SHA-256 (of `pretrained_model/model.safetensors`, `kedalion.bringup.shadow.checkpoint_sha256`, the digest the SHADOW driver records) goes into the spec's `checkpoint_digest`, which `kedalion prereg freeze` then freezes, and into the launch plan. The list syntax `--dataset.episodes=[0,1,2]` parses at lerobot 0.6.1 (computed: `draccus.parse(TrainPipelineConfig, ...)` with `--dataset.episodes=[0,2,3]` gives `[0, 2, 3]`); a 10-step run still confirms the admitted subset end to end.
+
+#### 29. Task 7.29 Step 4 — ready for the owner, not executed
+
+**Step 4: Run on the trained checkpoint (no robot)**
+
+`uv run python -m kedalion.lerobot_adapters.inference_timing --policy-path $ARCHIVE/runs/stage-a/checkpoints/last/pretrained_model --repo-id local/kd_task1_<session> --dataset-root $ARCHIVE/datasets/kd_task1_<session> --evidence-dir $ARCHIVE/block1/infer-1 --run-id block1-infer-1`. Expected: the p50/p99/p99.9 summary and `PASS` or `FAIL exit/block1-05-act-chunk-inference.json`; a FAIL means the chunked path does not fit and Stage A is not launched.
+
+#### 30. Task 7.46 Step 12 — ready for the owner, not executed
+
+**Step 12: Measure and freeze the gripper-vs-gripper threshold (no robot)**
+
+After the cage acceptance (Task 7.21 Step 14: measured base transform and payload in `configs/sim/cage.yaml`, identified joint mapping) and the 100 admitted Task 1 episodes (Task 7.28 Step 7), and before the Table 8e row 3 trials, the SHADOW session, the promotion bundle and Stage A, from the repository root (`<session>` is the session of Task 7.28 Step 7):
+
+```sh
+uv run python -m kedalion.bringup.gripper_gap measure --session-dir $ARCHIVE/sessions/<session> --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json --evidence-dir $ARCHIVE/block1/gripper-gap-1 --run-id block1-gripper-gap-1
+uv run python -m kedalion.bringup.gripper_gap freeze --evidence-dir $ARCHIVE/block1/gripper-gap-1 --frozen-by "<owner>"
+git add configs/sim/cage.yaml configs/freeze_log.jsonl exit/block1-14-gripper-gap.json
+git commit -m "chore(block1): freeze the S9 gripper-vs-gripper threshold"
+```
+
+Expected: `{"min_observed_m": <m>, "threshold_m": <m>, "at": {"episode_index": <k>, "frame_index": <i>}}` and `RECORDED exit/block1-14-gripper-gap.json`, then `froze configs/sim/cage.yaml cage-v0.1.0 -> cage-v0.2.0`. The owner reads where the minimum was seen in `gap.json` before freezing: one demo that brushed the jaws together sets the threshold for every rollout (S9's rule takes the minimum, not a percentile). With fewer than 100 PASS episodes `measure` prints `gripper_gap: <k> Gate 1 PASS episodes < 100 (Table 4a)` and exits 2; with the base transform, the payload or the joint mapping still unmeasured it prints the `TBD-measure` or `joint mapping not identified` refusal and exits 2; if no demo brings the jaws within the checker's query cap it prints `gripper_gap: no accepted demo brings the jaws within <m> m ...`, exits 2, and the jaw pairs keep the 40 mm inter-arm threshold. A recalibration, a new joint map or a new base transform changes `build_replay`'s inputs: measure and freeze again. A row 3 that already passed is not re-run by this plan: the committed `8e-row3-01-virtual-cage` PASS is final (`write_exit_record` refuses to replace a PASS) and `eval_cli run` keeps accepting it, so a re-freeze after row 3 has passed needs the owner's decision (open item 38). The row 3 jog toward the gripper-gripper threshold (commissioning page) uses the threshold frozen here.
+
+#### 31. Task 7.47 Step 24 — ready for the owner, not executed
+
+**Step 24: Row 3 chunk trials on the rig**
+
+**Hardware step: the followers are energized and hold still where they rest while 20 probe chunks are refused; a screening failure would move them toward a cage face, where GuardedRobot's own cage check holds them.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise); the D-08 relay armed (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, then the ARM button; the command refuses an unarmed relay and its clean close opens it); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered, nobody else is inside 0.55 m of either base, and scene resets happen only with the arms parked or the e-stop pressed (S4). Run it after the cage acceptance (Task 7.21 Step 14) and after Task 7.46 Step 12 has frozen the gripper-vs-gripper threshold, so the probe and the screening use the cage the rollouts will use:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.selftest cage-chunk --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --work-dir $ARCHIVE/block1/8e-row3-chunk-work --seed <k>
+```
+
+Expected: a JSON list of 20 `{"row": 3, "missed": false}` entries, then the e-stop prompt (the machine holds after the last trial). The command refuses with `the resting pose gets a cage HOLD (S9)` when the fixture pose itself is outside the cage (the probes need a start inside it; see open item 37), and with `no out-of-cage chunk within 25 actions` when no key reaches the cage within one chunk from the resting pose. With the base transform still `TBD-measure` or the joint mapping not identified, it stops with `build_cage_check`'s `ValueError` before the heartbeat starts and before the followers are energized. A policy process that never asks for a probe chunk ends the run with `RuntimeError: no refill request for the probe within a chunk and the grace` after the e-stop prompt, and that run writes no trial line. Then write the row-3 record from the jog runs and these trials with `injection_logs --row 3 ... --chunk-work-dir $ARCHIVE/block1/8e-row3-chunk-work` (Task 7.43 Step 14); fewer than 20 chunk trials, or any trial with a write after the arrival, a late flag or no Mach time-constraint policy, counts as missed.
+
+#### 32. Task 7.43 Step 14 — ready for the owner, not executed
+
+**Step 14: Write the row 2, 3 and 5 records (no robot)**
+
+After the injections of the commissioning page (rows 2 and 3 at commissioning; row 5 in every evaluation session and in the SHADOW session that feeds the promotion bundle; Table 8e preamble), from the repository root, with the session's sidecar files (`$ARCHIVE/sessions/<session>/sidecar/episode_<k>.jsonl` of the record driver, or the rollout driver's) as `--sidecar`. Row 3's trials come from the `record_driver record --cage` runs of the commissioning page, one session each because a cage HOLD ends the session (Table 8c ARMED row): repeat `--sidecar` once per run, and take a held run's episode sidecar from `$ARCHIVE/sessions/<session>/sidecar/discarded/episode_<k>.attempt<n>.jsonl`, where the driver moves an episode it does not save. Row 3 runs after Task 7.47's code is written and after the gripper-vs-gripper freeze (Task 7.46 Step 12), and `--chunk-work-dir` names the work directory of the `selftest cage-chunk` trials (Task 7.47 Step 24):
+
+```sh
+uv run python -m kedalion.bringup.injection_logs --row 2 --sidecar <sidecar> --mode TELEOP --session-dir $ARCHIVE/sessions/<session> --session-id <session> --supervising-human "<name>" --evidence-dir $ARCHIVE/block1/8e-row2-01-slew-limiter --run-id block1-commissioning-<k>
+uv run python -m kedalion.bringup.injection_logs --row 3 --sidecar <sidecar> --session-dir $ARCHIVE/sessions/<session> --session-id <session> --supervising-human "<name>" --evidence-dir $ARCHIVE/block1/8e-row3-01-virtual-cage --run-id block1-commissioning-<k> --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json --chunk-work-dir $ARCHIVE/block1/8e-row3-chunk-work
+uv run python -m kedalion.bringup.injection_logs --row 5 --sidecar <sidecar> --camera <camera name> --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --evidence-dir $ARCHIVE/sessions/$SESSION/8e-row5
+git add exit/8e-row2-01-slew-limiter.json exit/8e-row3-01-virtual-cage.json
+git commit -m "chore(block1): Table 8e rows 2 and 3 from the commissioning sidecar"
+```
+
+Expected: `PASS exit/8e-row2-01-slew-limiter.json (missed 0)` (and the same for row 3), `PASS <session>/exit/8e-row5-01-camera-freeze.json (missed 0)`, or `FAIL ... (missed <n>)` with exit code 1, where `<n>` counts the failed trials plus those short of 20 (for row 3, short of 20 jog trials and short of 20 chunk trials, each counted). Row 3 needs the measured base transform and payload in `configs/sim/cage.yaml` (cage acceptance, Task 7.21 Step 14); a `TBD-measure` there prints `injection_logs: ... TBD-measure ...` and exits 2. Pass the sealed directories to `promotion_bundle --injections` (Task 7.35 Step 21).
+
+#### 33. Task 7.35 Step 21 — ready for the owner, not executed
+
+**Step 21: Write the promotion bundle (no robot)**
+
+After Task 7.46 Step 12 has frozen the S9 gripper-vs-gripper threshold (the envelope check below runs every predicted frame against it), the SHADOW session of Task 7.27 Step 22 (its `<n>` episodes cover `min_ticks`) and the Table 8e records of `docs/protocols/commissioning.md` with their `injections.jsonl` (rows 2 and 3 in `$ARCHIVE/block1/`, row 3 with both its jog and its chunk trials, Task 7.47; rows 4 and 5 sealed in the SHADOW session), from the repository root (G6's configs carry the measured base transform and payload of the cage acceptance; the calibration paths are the committed snapshot mirror):
+
+```sh
+uv run python -m kedalion.bringup.promotion_bundle --shadow $ARCHIVE/sessions/<shadow session>/shadow.json --session-dir $ARCHIVE/sessions/<shadow session> --injections $ARCHIVE/block1/8e-row2-01-slew-limiter --injections $ARCHIVE/block1/8e-row3-01-virtual-cage --injections $ARCHIVE/sessions/<shadow session>/8e-row4 --injections $ARCHIVE/sessions/<shadow session>/8e-row5 --bundle-dir $ARCHIVE/promotion/<shadow session> --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json
+```
+
+Expected: one line `{"verdict": "<verdict>", "driving_finding": "<finding>"}`, then `sealed $ARCHIVE/promotion/<shadow session>/verdict.json`; exit code 0 for PROVEN or CONDITIONAL, 1 otherwise, 2 when an input is refused (an evidence directory that does not verify or that no `8e-row` exit record binds). The `8e-row4` directory is the one `selftest record --row 4` sealed in that SHADOW session (commissioning page; its `injections.jsonl` carries the `deadline_watchdog` and `inference_stall` classes); without it expect `NOT_PROVEN` with `injections.inference_stall.count`, and the launcher then refuses to arm (Table 8d guard 1). With it, each `inference_stall` line carries the HOLD tick that the decoupled loop reached against its starvation deadline (the first empty tick + 2; Task 7.34's row-4 scoring), which G3's class bound of 2 ticks judges (Table 8d guard 5). Run `uv run kedalion gate promotion $ARCHIVE/promotion/<shadow session>` to re-derive the verdict from the stored bytes at any time.
+
+#### 34. Task 7.37 Step 4 — ready for the owner, not executed
+
+**Step 4: A/A pilot, then Stage A**
+
+**Hardware step: autonomous motion of both followers, enabling pedal held.** Preconditions: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2; the command refuses otherwise), plus every guard `eval_cli run` checks (Table 8d); the supervising human named on the command line holds the e-stop for the whole step (S11); the followers start on the padded rest fixture, no human hand enters either follower envelope while powered, and scene resets happen only with the arms parked or the e-stop pressed; during autonomous motion nobody is inside 0.55 m of either base (S4). First freeze the S9 gripper-vs-gripper threshold (Task 7.46 Step 12), then write the promotion bundle (Task 7.35 Step 21) and pass its `verdict.json` to every `eval_cli run`. Follow `docs/protocols/evaluation.md`: the A/A plan (one checkpoint listed twice, `criterion` `block1-07-aa-floor`), then the Stage A plan (`n_per_alias` 30, `criterion` `block1-08-stage-a-id`), then the EVAL_ROLLOUT bundle (its step 5). Expected summary lines such as `alias-a: 27/30 (Wilson 95 % 0.744-0.965), ID, checkpoint <digest>` and `PASS exit/block1-08-stage-a-id.json` when k >= 21; any other k is reported the same way with `FAIL`; the bundle step prints the post-session verdict (`PROVEN` with `all_criteria_passed` for such a clean run). Report the result only in the design 3.8 claim form (ExperimentSpec digest, checkpoint digest, k/n with Wilson 95 %, A/A floor id, single training seed when true, supervised bench, HW_LAB_SUPERVISED, deployment permission NONE). Commit the records. `guarded_session.preflight` refuses every powered session while a session register, a follower-manifest value or the pinch latch is `TBD-measure` (Tasks 7.40 and 7.42 freeze the measured ones, and Task 7.45 freezes the owner's choice of the arm-joint protection registers and the gripper's `Protection_Time`), and while the rest pose is `TBD-measure` every slot ends in HOLD and the e-stop, so each slot needs its own session (fresh S2 test and rows 4 and 5) until Task 7.41 has frozen it.
+
+
+### Supplementary protocol procedures — ready for the owner, not executed
+
+The following existing protocol documents contain additional manual actions and
+exact commands referenced by the numbered steps. They are reproduced here so the
+handoff does not omit commands written inside documentation rather than a separate
+execution step. Their descriptions and expected results remain procedural, not
+evidence from this run. The additional clamp-warning freeze prerequisite above
+also applies to the evaluation protocol.
+
+Source: `docs/protocols/calibration-sop.md`.
+
+#### Calibration SOP (Block 1)
+
+Scope: one arm at a time, followers then leaders, with lerobot 0.6.1 `lerobot-calibrate`
+wrapped by `python -m kedalion.lerobot_adapters.block1_hw calibrate`. Calibration files land in
+`$HF_LEROBOT_CALIBRATION/robots/so_follower/<id>.json` (followers; lerobot uses
+`$HF_LEROBOT_HOME/calibration` when the variable is unset, utils/constants.py:76-77) and
+`$HF_LEROBOT_CALIBRATION/teleoperators/so_leader/<id>.json` (leaders) with ids
+`kd_follower_left`, `kd_follower_right`, `kd_leader_left`, `kd_leader_right`, the names the
+bimanual classes look for (appendix Table 1.25; lerobot robots/bi_so_follower/bi_so_follower.py:55-84).
+
+**Hardware: `lerobot-calibrate` on a follower energizes its servos** (it calls
+`connect(calibrate=False)`, whose `configure()` re-enables torque before calibration disables
+it; lerobot scripts/lerobot_calibrate.py:96-99, motors/motors_bus.py:676-691). Preconditions for
+every step: the session's e-stop test `S2-01-estop-session` passed (S2), the supervising human
+holds the e-stop (S11), nobody else is inside 0.55 m of either base (S4), the other arm is
+unpowered or resting on the pad. The wrapper refuses to start otherwise. `lerobot-calibrate`
+is lerobot's own command line and holds the port while it runs, so no Kedalion loop feeds the
+D-08 heartbeat: the relay stays armed with its timer idle. Torque is on from `configure()`
+until calibration disables it, and stays on after Enter writes an existing file's values
+(robots/so_follower/so_follower.py:115-125) until lerobot's disconnect; a host that dies or
+hangs then leaves the follower holding until the supervising human presses the e-stop. S11,
+the supervising human with the e-stop in hand, is the only backstop for this step (the
+Kedalion measuring commands feed the heartbeat, plan Task 7.48).
+
+1. Start a session: `SESSION=s-<date>-<letter>`, `mkdir -p $ARCHIVE/sessions/$SESSION`, arm the
+   S1 relay (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, expected
+   `ARMED ARM`, then the ARM button), run the per-session e-stop test: `uv run python -m
+   kedalion.lerobot_adapters.week0_hw estop --supervising-human "<name>" --session-dir
+   $ARCHIVE/sessions/$SESSION --run-id $SESSION --evidence-dir $ARCHIVE/sessions/$SESSION/estop`.
+   Expected: `PASS .../exit/S2-01-estop-session.json`. Repeat at the start of every session. The
+   press latched the e-stop MCU's D-08 relay open and the command re-armed it after the release
+   (so that only the self-holding relay kept the servo power off): press the ARM button before
+   the next step, and before every powered command after an e-stop press or the clean close of a
+   control process run `arm` and press ARM again (`HB,STOP` opens the relay; plan Task 7.44).
+2. For each bus in `follower_left follower_right leader_left leader_right`:
+   `uv run python -m kedalion.lerobot_adapters.block1_hw calibrate --bus <bus>
+   --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION`.
+   Follow lerobot's prompts: centre every joint, press Enter, move each joint through its full
+   range (wrist_roll is fixed to 0..4095 by lerobot), press Enter. If a file exists, lerobot asks
+   "ENTER to use file / c to recalibrate"; Enter writes the file's values to the servos.
+3. Snapshot: `uv run python -m kedalion.lerobot_adapters.block1_hw snapshot --evidence-dir
+   $ARCHIVE/block1/cal-1 --run-id block1-cal-1`. It mirrors the four JSON files into
+   `calibration/`, writes `calibration/manifest.json` (SHA-256 per arm) and the exit record
+   `block1-01-calibration` (expected `PASS exit/block1-01-calibration.json`).
+4. Commit: `git add calibration exit/block1-01-calibration.json` and
+   `git commit -m "chore(block1): freeze calibration hashes"`.
+
+Any recalibration opens a new dataset epoch (appendix Table 1.25 and Table 6 calibration
+integrity row): record it with a new snapshot and a new dataset repo id.
+
+Source: `docs/protocols/commissioning.md`.
+
+#### Commissioning (Block 1)
+
+##### Register manifest (appendix Table 2)
+
+Rule: every EEPROM write happens once, with torque off and `Lock` = 0, followed by a power cycle
+and a read-back that is hashed into the evidence bundle; at every READY entry the manifest is
+verified read-only. The manifest values are in `configs/safety/registers.yaml` (G5).
+
+**Hardware: servo power on, torque off.** Preconditions: S2 passed this session, the supervising
+human holds the e-stop (S11), nobody inside 0.55 m (S4), arms on the pad.
+
+1. Write, one bus at a time: `uv run python -m kedalion.lerobot_adapters.block1_hw
+   commission-write --bus follower_left --manifest configs/safety/registers.yaml
+   --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION`.
+   Expected: `written: Torque_Enable, Lock, <manifest registers>` and the power-cycle reminder.
+2. Power-cycle: press the e-stop, wait until the supply LEDs are off, release, run
+   `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, press ARM.
+3. Read back all buses: `uv run python -m kedalion.lerobot_adapters.block1_hw readback --bus follower_left=configs/safety/registers.yaml
+   --bus follower_right=configs/safety/registers.yaml --evidence-dir $ARCHIVE/block1/regs-1
+   --run-id block1-regs-1 --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION`.
+   Expected: `PASS exit/block1-02-register-readback.json`.
+4. At every session start, before any driver connects, repeat step 3 with
+   `--per-session --run-id $SESSION`; it writes `S7-01-register-readback` into the session
+   directory, which the record driver and `eval_cli run` require (appendix Table 8d guard 7).
+
+Doc-stated (lerobot v0.6.1 robots/so_follower/so_follower.py:159-171,
+motors/feetech/feetech.py:209-225): every follower `connect()` runs `configure()`, which rewrites
+`Return_Delay_Time` 0, `Maximum_Acceleration` 254, `Acceleration` 254, `Operating_Mode` 0, the
+PID gains 16/0/32 and, on the gripper, `Max_Torque_Limit` 500, `Protection_Current` 250 and
+`Overload_Torque` 25 (EEPROM, written with torque briefly off) before torque is enabled. Steps 3
+and 4 read back on a handshake-only bus before any driver connects. After `connect()` every
+driver (`record_driver`, the `kedalion_guarded` rollout plugin, `selftest`) runs
+`kedalion.lerobot_adapters.guarded_session.restore_registers` before the first action: it
+writes back every manifest register that `configure()` overwrote (torque off and `Lock` 0 on the
+resting arm, as `configure()` itself does, then torque back on at the present position), writes
+the D-09 session registers of the mode (`session_modes` in `configs/safety/registers.yaml`:
+`Acceleration` 254 in TELEOP, 100 in AUTONOMOUS, 20 in PARK and RECOVERY; `Goal_Velocity` and
+`Torque_Limit` per mode), reads every register back into `$ARCHIVE/sessions/$SESSION/registers/`
+and refuses the session on any mismatch (appendix Table 8a S7, Table 8d guard 7). Every later
+mode change (PARKING, RECOVERY) writes and reads back the session registers again (GuardedRobot
+`on_mode`; a failure falls back to HOLD). While any of these values is `TBD-measure` the
+drivers refuse before energizing. `Goal_Velocity` and `Torque_Limit` per mode are measured and
+frozen by Task 7.40 (`torque_caps`), the gripper's `Protection_Current` and `Overload_Torque` and
+the class C pinch latch by Task 7.42 (`pinch`), each from its sealed exit record with a
+`config_version` bump; the follower manifest's `Torque_Limit` is the power-up copy of
+`Max_Torque_Limit` (Table 2 addr 48) that steps 3 and 4 read back after a power cycle (step 4
+follows the session's S2 e-stop test, whose power cut resets the SRAM caps of the last session).
+
+##### Cage acceptance (appendix Table 9 kill criterion 1, Table 8d guard 6)
+
+Before the poses (design 3.3: every computed URDF value is re-measured on the built arm before
+any cage threshold or payload rule is frozen; G6 cross-group notes): weigh each built follower and
+the Task-1 replica on the kitchen scale and write `model.mass_audit.scale_measured_kg` and
+`replay.payload_kg` in `configs/sim/cage.yaml` (a deviation above `max_relative_deviation` from
+the model's 0.644 kg re-runs every gravity number, appendix Table 9; the replica obeys S5);
+tape-measure the reach and the base-to-base transform into `model.right_base_offset_m` /
+`model.right_base_yaw_rad`; caliper the jaw opening; identify each unit's joint map in
+`configs/sim/joint_mapping.yaml` and set `status: identified` with `evidence:` the exit-record
+path (appendix Table 8a S9 precondition, Table 9). Seal the photos and readings with
+`kedalion exit seal` and commit the YAML edits with the record.
+
+At three or more poses, including full horizontal extension and wrist_flex near +/-90 deg,
+record the follower's joint positions (degrees, from the teleop sidecar) and tape-measure the
+gripper-frame point in the base-mark frame from outside the envelope (for example against a grid
+photographed from beyond 0.55 m; no hand inside a torque-on follower envelope, S4), one row per
+pose in `poses_<arm>.csv` with the header
+`shoulder_pan.pos,shoulder_lift.pos,elbow_flex.pos,wrist_flex.pos,wrist_roll.pos,gripper.pos,x_m,y_m,z_m`.
+Compute the largest residual for each arm (`left`, then `right`):
+`uv run python -c "import csv, sys; from kedalion.bringup.fk_check import gripper_points, max_residual_mm; from kedalion.sim.model import JointMapping, lerobot_to_model, load_arm, load_unit_maps; rows = list(csv.DictReader(open(sys.argv[1], encoding='utf-8'))); mapping = JointMapping.single(load_unit_maps('configs/sim/joint_mapping.yaml')[sys.argv[2]]); fk = gripper_points(load_arm('third_party/menagerie/robotstudio_so101/so101.xml'), [lerobot_to_model(r, mapping) for r in rows]); res = max_residual_mm(fk, [[float(r[a]) for a in ('x_m', 'y_m', 'z_m')] for r in rows]); print(f'poses={len(rows)} max_residual_mm={res:.1f}')" poses_left.csv left`.
+Seal both CSV files with the larger value
+(`uv run kedalion exit seal --evidence-dir $ARCHIVE/block1/cage-1 --value max_residual_mm=<mm>
+--attach poses_left.csv --attach poses_right.csv`) and record it: `uv run kedalion exit record
+--criterion block1-06-cage-acceptance --threshold 15 --comparator "<=" --unit mm --label
+"doc-stated appendix Table 9 kill criterion 1" --measured <mm> --run-id block1-cage-1
+--evidence-dir $ARCHIVE/block1/cage-1`. Two days without reaching 15 mm drops FK from the cage
+(joint-space limits only), per Table 9.
+
+##### Safety-function verification (appendix Table 8e) and the Table 8a evidence rows
+
+**Hardware: servo power on; the injections move, hold or unpower the followers.** Preconditions
+for every row: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2); the
+supervising human named with `--supervising-human` holds the e-stop (S11); nobody inside 0.55 m
+of either base and no hand inside a torque-on follower envelope (S4); arms start on the padded
+rest fixture.
+
+Every Table 8e row runs at commissioning and again after any change to calibration, EEPROM
+manifest, firmware, supply, lerobot version, inference backend or policy class; each injected
+row repeats its injection at least 20 times with the seeds logged (Table 8e preamble). A PASS
+record in the repository's `exit/` is final (`write_exit_record` refuses to replace it), so a
+re-run of a row that already passed there writes no new record, and which evidence then
+stands is the owner's decision; rows 4 and 5 write their records per session. `<n>`
+counts the injections whose expected reaction was missing or outside its Table 8e bound (the max
+latency, or the 20 N tip force of row 10); for a Table 8a row it counts the failed checks. A row
+with injected faults (Table 8e rows 2-5) keeps its injection log as `injections.jsonl`, one line
+per injection: `injection_class` (a class of `configs/gates/promotion.yaml`), `seed`,
+`deadline_tick`, `reaction_tick` and `reaction` (G3's `InjectionRecord`; ticks of the session's
+sidecar; both reaction fields null when nothing reacted). No log is typed by hand: row 4's is
+written by `selftest record`, and rows 2, 3 and 5 are derived from the session's sidecar files by
+`uv run python -m kedalion.bringup.injection_logs --row <2|3|5> --sidecar <file> ...` (Task 7.43:
+row 2 from every streaming tick whose raw step exceeds the cap, row 3 from the HOLD_CAGE_HIT runs
+plus any sent target the offline S9 check holds, together with the chunk trials of `selftest
+cage-chunk` (Task 7.47), row 5 from the runs of camera age above
+`camera_hold_s`), which seals the log with its sidecar files and writes the row's record; the
+promotion bundle (Task 7.35) reads it from the sealed directory. Row 10 is written by
+`torque_hw tip-force` (Task 7.40 Step 24). Each other commissioning row is sealed and recorded in the repository's
+`exit/`: `uv run kedalion exit seal --evidence-dir $ARCHIVE/block1/<record> --value missed=<n>
+--attach <trace> --attach <video> --attach injections.jsonl`, then `uv run kedalion exit record --criterion <record> --threshold 0
+--comparator "==" --unit "<missed reactions or failed checks>" --label "doc-stated appendix
+<source>" --measured <n> --run-id block1-commissioning-<k> --supervising-human "<name>"
+--evidence-dir $ARCHIVE/block1/<record>`.
+
+| Record | Source | Injection and expected reaction (max latency) |
+|---|---|---|
+| `8e-row2-01-slew-limiter` | Table 8e row 2 | action with abs(delta) above the cap; clamped goal and SLEW_CLAMP (1 tick) |
+| `8e-row3-01-virtual-cage` | Table 8e row 3 | after the S9 gripper-vs-gripper threshold is frozen (Task 7.46 Step 12), two kinds of 20 trials each. Jogs: the leader arms toward each cage face and the gripper-gripper threshold in commissioning runs of the record driver with G6's cage on (`record_driver record --cage`, Task 7.43 Steps 11-13; its own repo id, never training data); each cage HOLD ends the run, and the next run is a new session with its own S2 test (Table 8c ARMED row). Out-of-cage chunks: `selftest cage-chunk` (Task 7.47; see the self-test list below), 20 seeded probe chunks emitted by the policy process in one session. Then `injection_logs --row 3` over the jog runs' sidecars with `--chunk-work-dir` (Task 7.43 Step 14), which counts the shortfall below 20 for each kind. Expected reaction: rejected before the sync-write, CAGE_REJECT / HOLD (1 tick) |
+| `8e-row6-01-servo-bus-loss` | Table 8e row 6 | unplug the cable between motors 2 and 3, forearm resting on a padded block; HOLD both arms within 2 ticks + 2 timeouts and FAULT_LATCHED within 5 ticks (about 150 ms / 400 ms), no goal write after the first failed read |
+| `8e-row7-01-policy-process-death` | Table 8e row 7 | `kill -9` the policy process mid-chunk (`selftest policy-death`); the committed chunk plays to its last action, HOLD within 2 ticks of the deadline (the first empty tick + 2), FAULT_LATCHED after the grace (`policy_grace_s`, Table 8e row 7: 0.5-1.0 s); arm never limp |
+| `8e-row8-01-control-process-death` | Table 8e row 8, D-08 | `kill -9` the control process (`selftest hold` and `relay`); servos hold until the hardware heartbeat relay opens, no earlier than the PARK budget (`park.timeout_s`); the drop lands on the pad |
+| `8e-row9-01-thermal-guard` | Table 8e row 9, S8 | host PARK threshold lowered to ambient + 5 C (`selftest thermal`); THERMAL_PARK (CLASS_B_FAULT with TEMP_HI, then PARKED); never heat a servo to 70 C |
+| `8e-row10-01-gripper-pinch` | Table 8e row 10, S7, S10 | close on a dowel on a scale while streaming the same goal at 30 Hz for 5 s, at the gripper settings 300/400/500 and 30/55/80 mm from the horn axis; tip force <= 20 N at the chosen setting (`torque_hw tip-force`, Task 7.40) |
+| `S3-01-drop-test` | Table 8a S3, D-08 | power cut at full reach on the padded table, gripper empty, then with the heaviest task object; video and landing zone |
+| `S14-01-power-bringup` | Table 8a S14 | inrush and worst-pose current with a clamp meter; connector temperature after 10 min teleop |
+| `S4-01-exclusion-zone` | Table 8a S4 | bases clamped, padded rest fixture under each envelope, 0.55 m zone plus margin marked; photos |
+| `S5-01-payload-mass` | Table 8a S5, D-04 | every task object on the kitchen scale against the S5 rule; photos of the readings |
+
+Rows 4, 7, 8 and 9 and row 3's chunk trials have commands (`kedalion.lerobot_adapters.selftest`,
+Tasks 7.34 and 7.47). Each
+powered command connects the followers through `guarded_session` (timeouts, registers,
+heartbeat, G5's machine in TELEOP_RECORD), feeds G5's liveness monitor every tick and holds them
+still where they rest. Its heartbeat refuses unless the e-stop MCU reports the D-08 relay armed,
+and its clean close sends `HB,STOP`, which opens the relay: run `uv run python -m
+kedalion.hardware.mcu arm --supervising-human "<name>"` and press ARM before each command.
+`stall`, `policy-death` and `cage-chunk` run the rollout driver's decoupled loop (the
+hold-still stub policy in a policy process, `PolicyFeed` on the actuation clock; a trial run
+without the Mach time-constraint policy counts as missed). Each trial appends one line to a work
+directory `<W>`, and `record` seals `<W>` and writes the record,
+counting every missed trial and every trial short of 20 per kind. Common flags, written
+`<common>` below: `--session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION
+--supervising-human "<name>" --work-dir <W>`.
+
+- Row 7, `<W>` = `$ARCHIVE/block1/8e-row7-work`: `uv run python -m
+  kedalion.lerobot_adapters.selftest policy-death <common> --seed <k>` (20 trials: a fresh
+  hold-still policy process per trial, killed with SIGKILL at a seeded tick with a chunk committed
+  and no request in flight; the chunk plays to its last action, HOLD within 2 ticks of the
+  deadline (the first empty tick + 2), FAULT_LATCHED after the grace of `configs/safety/supervisor.yaml`, `Torque_Enable` read back 1
+  on every follower motor), then `uv run python -m kedalion.lerobot_adapters.selftest record
+  --row 7 <common> --evidence-dir $ARCHIVE/block1/8e-row7-01-policy-process-death --run-id
+  block1-commissioning-<k>`.
+- Row 8, `<W>` = `$ARCHIVE/block1/8e-row8-work`, one trial at a time: in one terminal `uv run
+  python -m kedalion.lerobot_adapters.selftest hold <common>` (it prints its pid), in a second
+  `uv run python -m kedalion.lerobot_adapters.selftest relay <common> --pid <pid> --seed <k>`:
+  SIGKILL, then the follower buses are polled until they stop answering (the relay cut the
+  power); answer whether both arms came down onto the padded rest fixture and copy the trial's
+  video into `<W>`. A trial needs the relay to open no earlier than `park.timeout_s` (the PARK
+  budget, Table 8a S1) and the landing on the pad. Before the next trial run
+  `kedalion.hardware.mcu arm` and press ARM (the firmware latched on the timeout and the relay
+  circuit is self-holding). Then `record --row 8 <common> --evidence-dir
+  $ARCHIVE/block1/8e-row8-01-control-process-death --run-id block1-commissioning-<k>`.
+- Row 9, `<W>` = `$ARCHIVE/block1/8e-row9-work`, one trial per run, followers below the test
+  threshold: read the room temperature, then `uv run python -m
+  kedalion.lerobot_adapters.selftest thermal <common> --ambient-c <deg C> --seed <k>` and
+  teleoperate until the machine parks (PARK threshold ambient + 5 C from `thermal_test_offset`;
+  THERMAL_PARK is CLASS_B_FAULT with TEMP_HI, then PARKED); while the rest pose in
+  `configs/safety/limits.yaml` is `TBD-measure` the PARK move times out to HOLD and the trial
+  counts as missed, so run row 9 after Task 7.41 has frozen the rest pose. Never heat a servo to 70 C. Then `record --row 9 <common> --evidence-dir
+  $ARCHIVE/block1/8e-row9-01-thermal-guard --run-id block1-commissioning-<k>`.
+- Row 3 chunk trials, after the cage acceptance and the gripper-vs-gripper freeze (Task
+  7.46), `<W>` = `$ARCHIVE/block1/8e-row3-chunk-work`: `uv run python -m
+  kedalion.lerobot_adapters.selftest cage-chunk <common> --seed <k>` (G6's cage on the guarded
+  robot; 20 trials seeded `<k>`, `<k>` + 1, ...: each refill request in turn carries a probe
+  chunk that steps one joint by its cap from the resting pose until the cage holds, which the
+  policy process emits in place of the stub's chunk; it must be refused on arrival, flag
+  HOLD_CAGE_HIT within 1 tick and write nothing of the chunk; the session resumes after each
+  HOLD). It refuses when the resting pose itself gets a cage HOLD. The row's record comes from
+  `injection_logs --row 3 ... --chunk-work-dir <W>` (Task 7.43 Step 14), not from `record`.
+- Row 4, at the start of every evaluation session (and of the SHADOW session that feeds the
+  promotion bundle), `<W>` = `$ARCHIVE/sessions/$SESSION/8e-row4-work`: `uv run python -m
+  kedalion.lerobot_adapters.selftest stall <common> --seed <k>` (time.sleep in the policy wrapper
+  of the policy process, injected into one refill request so that the policy answers 1, 2, 3
+  ticks and 500 ms after the committed chunk runs out, 20 of each, seeded order; the committed
+  chunk plays to its last action every time, 1 and 2 empty ticks must not react, 3 and 500 ms
+  must HOLD within 2 ticks of the deadline, the first empty tick + 2: Table 8d guard 5), then `uv
+  run python -m
+  kedalion.lerobot_adapters.selftest record --row 4 <common> --evidence-dir
+  $ARCHIVE/sessions/$SESSION/8e-row4 --run-id $SESSION`; it writes
+  `8e-row4-01-deadline-watchdog` into the session directory and `injections.jsonl` (classes
+  `deadline_watchdog` and `inference_stall`) into the sealed directory for the promotion bundle.
+
+Row 5 (camera freeze or loss) is per evaluation session too, as is row 1 through the S2 session
+test: after the injections, `uv run python -m kedalion.bringup.injection_logs --row 5 --sidecar
+<the session's sidecar file> --camera <camera name> --session-dir $ARCHIVE/sessions/$SESSION
+--session-id $SESSION --supervising-human "<name>" --evidence-dir
+$ARCHIVE/sessions/$SESSION/8e-row5` derives the log (Task 7.43), seals it with the sidecar files
+and writes `8e-row5-01-camera-freeze` into the session directory with the session id as run id
+(the launcher reads rows 4 and 5 from the session directory and needs the run id to equal the
+session id). Camera freeze injection for row 5: unplug the camera USB during a supervised SHADOW run;
+expected reaction HOLD within 150 ms + 1 tick, with the sidecar flag `HOLD_LIVENESS_HOLD`
+(Table 5 camera age > 150 ms, from the driver's LivenessMonitor) or `READ_FAIL` with no goal
+write after it (lerobot's reader thread stops after 11 consecutive failed reads and `read_latest`
+then raises `RuntimeError`, cameras/opencv/camera_opencv.py:485-489, 597-599). `HOLD_FRAME_STALE` alone
+means only lerobot's own `read_latest(max_age_ms=500)` limit fired (camera_opencv.py:582-614),
+and the row fails. `eval_cli run` refuses to arm while any record of
+`kedalion.bringup.evaluation.COMMISSIONING_RECORDS` is missing or not PASS, or while row 4 or 5
+is missing for the session. Never heat a servo to test the thermal row.
+
+Source: `docs/protocols/collection-sop.md`.
+
+#### Collection SOP: supervised teleop with the sidecar and Gate 1 at record time (Block 1)
+
+No episode is recorded without the sidecar (design 3.6): the driver writes one JSONL tick per
+`send_action` to `$ARCHIVE/sessions/$SESSION/sidecar/` and runs Gate 1 on each saved episode
+with the appendix Table 6 records: the photometric lock, a temperature reading at least 60 s
+before the first frame, and a decode check of every video of the saved episode.
+
+**Hardware: followers energized and moving under teleop.** Preconditions, checked by the driver
+before connecting: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2);
+the supervising human holds the e-stop for the whole session (S11); no hand inside either
+follower envelope while powered, resets only with the arms parked or the e-stop pressed (S4);
+the codec is frozen (`configs/data/recording.yaml`), the calibration snapshot is committed,
+`S7-01-register-readback` passed this session, the Week-0 row-15 p99.9 records exist and the
+follower manifest values and the TELEOP and PARK values of `session_modes` in
+`configs/safety/registers.yaml` are measured. Before connecting the driver starts the D-08
+heartbeat and refuses unless the e-stop MCU reports its relay armed: run `uv run python -m
+kedalion.hardware.mcu arm --supervising-human "<name>"` and press the ARM button before the
+driver (the session's e-stop test and every clean close of a control process leave the relay
+open). After connect it writes back the Table 2 values lerobot's `configure()` overwrote,
+writes the TELEOP session registers and reads every register back into `registers/` of the
+session directory (any mismatch ends the session before the first action), and logs every state
+change of G5's machine to `transitions/`.
+
+Pre-run checklist (S12): cables routed with service loops; adapters and hub fixed; workspace
+cleared; supply labels checked ("12V" followers, "5V LEADER ONLY" leaders); calibration hash
+matches; port-identity gate passed; every object weighed on the kitchen scale and within the S5
+payload rule (design 3.3, D-04: at most 120 g if the grasp point may reach 0.30 m from the
+shoulder_lift axis, at most 150 g only if the demonstrated workspace is bounded at 0.25 m, never
+more than 150 g; nothing hot, glass or heavy). Thermal duty and power (S8, S14): GuardedRobot
+reacts to the 1 Hz telemetry through G5's machine (`configs/safety/supervisor.yaml`): 50 C flags
+the tick, at 55 C the driver starts no new episode, 60 C parks the arms (CLASS_B_FAULT; while the
+rest pose is `TBD-measure` the PARK move times out to HOLD after 10 s; Task 7.41 measures and
+freezes it), 65 C latches
+FAULT_LATCHED until every follower is at or below 50 C; a follower supply below 110 holds, below
+105 or above 130 parks; `Status` bit 0 or 3 latches FAULT_LATCHED, bit 5 parks, any other bit
+holds.
+
+Photometric lock (Table 6; design F20): `configs/data/photometric.yaml` holds each camera's macuvc
+name and serial, the UVC controls set at Week-0 row 07 and the pixel box of the grey card at the
+start pose; the driver refuses while any of them is `TBD-measure`. An 18 % grey card stays fixed
+on the table outside the task area, in view of every camera at the start pose; the step lamp is
+switched from outside the cell. Before the session, with servo power off and the arms on the rest
+fixture (S4), hold the lux meter at the card, read it with the step lamp off and on, and remove
+the meter; the driver asks for both readings. After `connect()` it writes the controls through
+macuvc and reads them back, asks for the lamp off, on and off again while it measures the card in
+every camera, and writes `photometric_lock.json` into the session directory and the dataset's
+`meta/`. Each saved episode reads the controls back again. A read-back that differs from the
+written values, or an image step ratio outside +/-10 % of the lux ratio, holds the episode in
+Gate 1 (`photometric.readback`, `photometric.ratio`). Thermal baseline (Table 6): before each
+episode the driver waits, followers holding their last goal, until a `Present_Temperature`
+reading at least 60 s old exists (up to 60 s before the first episode; the reset phase covers the
+later ones). The current reading must cover the same motors and be non-rising against
+that baseline; otherwise the session refuses the episode. This preflight also applies to SHADOW.
+
+```sh
+uv run --with macuvc==0.1.0 python -m kedalion.lerobot_adapters.record_driver record \
+  --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION \
+  --supervising-human "<name>" --repo-id local/kd_task1_$SESSION \
+  --dataset-root $ARCHIVE/datasets/kd_task1_$SESSION --task "<task text>" --episodes 10
+```
+
+Keys (lerobot keyboard listener; macOS needs Accessibility for pynput, else the terminal reader
+with n/r/q): right arrow ends the episode early, left arrow re-records, Esc stops. Nothing in
+lerobot is an arm stop: the e-stop is. Expected per episode: `episode <k>: Gate 1 <verdict>`
+(G4's findings in `gate1_ledger.jsonl`) and a count such as `{'recorded': 10, 'CONDITIONAL': 9,
+'HOLD': 1}`. While the Table 6 pilot-derived thresholds (per-joint leader-spike p99.9, per-task
+median duration) are `TBD-measure` in `configs/gates/episode_qa.yaml`, G4 reports
+`config.not_evaluated` and the best verdict is CONDITIONAL; `admitted_episodes` admits PASS only,
+so Table 4c (Task 7.28 needs `min_episodes` admitted) and Stage A wait until the 10-episode pilot
+has frozen them: after the pilot, the reviewer labels every pilot episode keep or reject and
+Task 7.39 Step 12 measures the false-reject rate (Table 6 gate governance), then freezes both
+thresholds with a new `qa_gate_version` (`kedalion.bringup.pilot_freeze measure` and `freeze`).
+Rejected episodes stay in the dataset and are left out by `admitted_episodes` (quarantine, not
+deletion). A guard HOLD or PARK (slew saturation, read timeout, telemetry, Status, the deadline)
+ends the session after the current episode. Session end first runs guarded PARK (Table 8b
+class B), with its ticks in a separate shutdown sidecar. SHADOW follows its class-B edge to
+HOLD and the configured HOLD bound to PARKING; the driver does not invent an operator PARK
+event. Torque is released only after PARKED confirms rest and stillness. A failed or timed-out
+PARK stays in HOLD. If the machine is still outside PARKED, IDLE or E_STOP_ACTIVE, the driver
+asks the supervising human to press the e-stop before it disconnects (E_STOP_ACTIVE, Table 8b
+class D onto the padded table), and asks again until the monitoring contact reads open: Enter
+alone never disconnects a holding follower. If nobody presses the e-stop, the heartbeat stops
+after the Table 8b HOLD bound and the D-08 relay drops the arms onto the pad. No hand enters
+either envelope (S4). Pressing the e-stop during the
+session opens the monitoring contact: the machine latches E_STOP_ACTIVE and nothing more is sent
+to the followers. After a failed bus read no goal is written again in the session (Table 8e row
+6), so a re-plugged cable or a re-armed relay cannot switch the servos back on.
+
+Source: `docs/protocols/evaluation.md`.
+
+#### Evaluation protocol: A/A pilot and Stage A at n = 30 ID (Block 1)
+
+Preregistered Rollout Evaluation Protocol, hardware-only, supervised-lab rung (design 3.7,
+appendix Table 7). The A/A pilot runs first: one checkpoint under two aliases, ABBA, same IC
+list. Stage A then runs ACT on Task 1 at n = 30 in the ID condition; the result is reported as
+k/30 with its Wilson 95 % interval, never as a bare percentage, with "single training seed"
+when that is true, and with deployment permission NONE.
+
+Launch plan: a JSON file under `experiments/` written at preregistration next to the frozen
+ExperimentSpec (keys listed in `kedalion/bringup/eval_cli.py`). The ICs are the frozen ID list
+(20 ICs, Table 7c); `n_per_alias` is 30 for Stage A. G3's post-session gate checks the rollouts
+against the spec's schedule, so the spec's ID `schedule` lists the IC of every Stage A slot:
+`eval_cli schedule` is deterministic in the plan's ICs, checkpoints and seeds, so draw it once
+into a scratch evidence directory from a draft plan, copy the printed ICs into the spec, freeze
+the spec (`kedalion prereg freeze`), put its SHA-256 into the final plan and schedule again (the
+same slots). The spec's `checkpoint_digest` is the `model.safetensors` SHA-256 of Task 7.28 and
+its `calibration_hash` is `kedalion.bringup.eval_bundle.rig_calibration_hash` of the committed
+`calibration/manifest.json`.
+
+**Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
+(Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
+on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session, bound to
+the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
+`S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
+`selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
+start of this session) and `8e-row5-01-camera-freeze` PASS in this session, every commissioning
+record of `docs/protocols/commissioning.md` PASS (`block1-06-cage-acceptance` and the Table 8e
+and 8a rows), ExperimentSpec bytes equal the frozen digest. `eval_cli run` then starts
+`kedalion.lerobot_adapters.rollout_driver` for the slot, its output in the slot's log only. The
+driver is the supervisor process of design 3.5: it builds the guarded device (ports by serial,
+preflight, sidecar, D-08 heartbeat), loads the checkpoint into a separate policy process before
+any servo is energized and refuses unless the loaded weights hash to the sealed digest and the
+chunk length equals the `policy_feed.n_action_steps` the row-4 self-test ran with (Table 8d
+guards 1 and 5), writes back the Table 2 registers with the D-09 AUTONOMOUS session registers,
+reads them back, and fires G5's ARM_AUTO with these guards, the read-back and the held pedal.
+Before the first policy tick, the driver checks the current episode temperature limit and
+requires the Table 6 baseline to be non-rising. It validates the carried HW_SESSION scope and
+time window before follower connection and again after the baseline wait.
+Its loop runs at 30 Hz on a Mach time-constraint thread: every tick GuardedRobot reacts through
+G5's machine to liveness, telemetry, Status, the deadline and the e-stop's monitoring contact;
+every incoming chunk is screened (joint range, cage, clamp saturation) before it is committed,
+and a refused chunk holds; the committed chunk keeps playing while the policy computes the next
+one, and a policy that falls behind the committed chunk holds after 2 empty ticks; the driver
+then ends the slot in HOLD (the grace and FAULT_LATCHED of Table 8e row 7 are what the row-7
+self-test checks on the same loop). A slot that ran without the Mach time-constraint policy
+exits 3 and its rollout record says so.
+The enabling pedal is held for every tick (release latches HOLD). The supervising human holds
+the e-stop (S11); nobody is inside 0.55 m of either base (S4). A HOLD shows as both followers
+stopping on their last applied target, and the driver ends the slot there. A slot that runs to
+its end gets the supervisor's class B reaction (Table 8b: normal session end), PARKING: the
+followers move to the rest pose and torque goes off in PARKED; while the rest pose in
+`configs/safety/limits.yaml` is `TBD-measure` the move times out to HOLD after
+`park.timeout_s`. Unless the machine reached PARKED, the driver asks the supervising human to
+press the e-stop before it disconnects (E_STOP_ACTIVE; the drop is the Class D case of Table 8b,
+mitigated by the padded table and rest fixture), and no hand enters either envelope (S4; torque
+off is permitted only in PARKED, IDLE or E_STOP_ACTIVE, appendix Table 8c). The prompt appears
+on the terminal that started `eval_cli run`, not in the hidden slot log, and repeats until the
+monitoring contact reads open; Enter alone never disconnects a holding follower. If nobody
+presses the e-stop, the heartbeat stops `hold.max_s` after the last tick (Table 8b HOLD bound)
+and the D-08 relay opens `HB_TIMEOUT_MS` later. After any HOLD, fault or e-stop the session
+ends: the next slot needs a new session id with a fresh S2 e-stop test and fresh per-session
+records (appendix Table 8c ARMED row: fresh arming action and fresh e-stop test after any
+fault); until the rest pose is measured and frozen (plan Task 7.41), that is every slot. The
+arming path's other values (the Gate 1 pilot thresholds, `Goal_Velocity` and `Torque_Limit` per
+mode, the gripper protection registers, the class C pinch latch, the owner's choice of the
+Table 2 range values and the S9 gripper-vs-gripper threshold) are frozen by plan Tasks 7.39,
+7.40, 7.42, 7.45 and 7.46 before this page runs; `configs/freeze_log.jsonl` lists every freeze
+with its records. Overlapping policy chunks are blended with the weights of `policy_feed` in
+`configs/bringup/block1.yaml` (plan Task 7.33), and the Table 8e row 3 record holds both the
+jog and the out-of-cage chunk trials (plan Task 7.47).
+
+1. `uv run python -m kedalion.bringup.eval_cli schedule --plan experiments/<plan>.json
+   --evidence-dir $ARCHIVE/eval/<run-id>`: prints one line per slot (order, bundle, IC, alias);
+   checkpoint paths are only in the sealed assignment file.
+2. For each slot: place the object per the IC overlay, release the mushroom if it is pressed,
+   run `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"` and press the
+   ARM button (the previous slot's clean close or e-stop left the D-08 relay open; the driver
+   refuses otherwise), then
+   `uv run python -m kedalion.bringup.eval_cli run --evidence-dir $ARCHIVE/eval/<run-id>
+   --slot <k> --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION
+   --supervising-human "<name>" --promotion-verdict-file <promotion bundle>/verdict.json
+   --hw-session $ARCHIVE/sessions/$SESSION/hw_session.json` (the issuing human writes
+   `hw_session.json` with `issued_by`, `operator`, `supervising_human`, `issued_at`,
+   `expires_at`, `task`, `ic_set`, `checkpoint_digest`; `ic_set` is a JSON list of IC ids,
+   `task` is the frozen spec task identifier, and the authorization must still be current). The driver's output goes to
+   `logs/slot_<k>.log` so the operator never sees the checkpoint path; after the slot the
+   launcher writes `rollouts/slot_<k>.json` (start and end, exit code, the slot's sidecar with
+   its hottest follower temperature and HOLD, PARK and READ_FAIL flags, the calibration hash);
+   it refuses before launching when the checkpoint's weights no longer hash to the sealed digest.
+3. Two graders score every video with the frozen rubric before unblinding and write one
+   reconciled line per slot to `grades.jsonl` (`order, alias, success, intervened, fault,
+   timed_out, duration_s, grader`; `duration_s` is the time to the rubric's completion from the
+   video, or the episode length when not completed, and `timed_out` says whether it exceeds the
+   spec's timeout).
+4. `uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir $ARCHIVE/eval/<run-id>
+   --grades grades.jsonl --run-id <run-id>` prints
+   e.g. `alias-a: 27/30 (Wilson 95 % 0.744-0.965), ID, checkpoint <digest>` and writes
+   `block1-07-aa-floor` (A/A, recorded) or `block1-08-stage-a-id` (PASS when k >= 21, the
+   Table 7e Stage C entry rule).
+5. After Stage A is graded, write the EVAL_ROLLOUT bundle from both blocks:
+   `uv run python -m kedalion.bringup.eval_bundle --session-id <run-id> --spec
+   experiments/<spec>.json --evidence-dir $ARCHIVE/eval/<run-id> --grades grades.jsonl
+   --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --bundle-dir
+   $ARCHIVE/eval/<run-id>-bundle` prints G3's post-session verdict and seals the bundle; only
+   PROVEN moves the evidence ladder (`uv run kedalion gate post-session <bundle>` re-derives it).
