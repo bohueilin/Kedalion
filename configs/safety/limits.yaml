@@ -1,0 +1,49 @@
+# Supervisor motion limits (plan group G5). Units are LeRobot units: degrees for the arm
+# joints, 0-100 of the calibrated range for the gripper. Every number cites its appendix
+# row or is TBD-measure; code raises NotMeasuredError when it needs a TBD-measure value.
+schema_version: 1
+loop_hz: 30  # Table 5 design rule: fps = 30 end to end
+modes:  # max step per tick against the last SENT target (Table 8a S6; values labelled experience)
+  TELEOP:
+    arm: 5.0  # Table 8a S6: TELEOP 5 deg/tick (150 deg/s)
+    gripper: 5.0  # Table 8a S6: gripper 5 units/tick
+  AUTONOMOUS:
+    arm: 3.0  # Table 8a S6: AUTONOMOUS 3 deg/tick (90 deg/s)
+    gripper: 5.0  # Table 8a S6: gripper 5 units/tick
+  PARK:
+    arm: 1.0  # Table 8a S6: PARK 1 deg/tick; Table 8b PARK_THEN_RELEASE 0.5-1 deg/tick
+    gripper: 5.0  # Table 8a S6: gripper 5 units/tick
+  RECOVERY:
+    arm: 1.0  # Table 8a S6: RECOVERY 1 deg/tick (operator jog step 0.5 deg/tick, Table 8c)
+    gripper: 5.0  # Table 8a S6: gripper 5 units/tick
+clamp_monitor:
+  saturation_consecutive_ticks: 10  # Table 8b class A: >= 10 consecutive clamped ticks
+  saturation_window_s: 1.0  # Table 8b class A: > 50 % of ticks in 1 s
+  saturation_window_fraction: 0.5  # Table 8b class A: > 50 % of ticks in 1 s
+  warning_clamped_ticks_in_window: TBD-measure  # Table 8c SOFT_CLAMP_WARNING; set from the pilot
+hold:
+  max_s: 60.0  # Table 8b HOLD: time-bounded (<= 60 s) then PARK
+park:
+  rest_tolerance_arm_deg: 3.0  # Table 8b: every joint within 3 deg of rest
+  rest_tolerance_gripper: TBD-measure  # Table 8b states degrees only; the gripper is in 0-100 units
+  still_s: 0.5  # Table 8b: still for 0.5 s before torque off
+  still_max_step_arm_deg: TBD-measure  # Table 8b "abs(velocity) ~ 0"; noise at rest, Block 1
+  still_max_step_gripper: TBD-measure  # Table 8b, gripper units, Block 1
+  timeout_s: 10.0  # Table 8b and Table 8c: TIMEOUT_10s, then HOLD
+  rest_pose:  # Table 8b documented low-energy rest pose, per unit, LeRobot degrees, Block 1
+    follower_left:
+      shoulder_pan: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      shoulder_lift: TBD-measure  # Table 8b; model value -0.25 rad needs the per-unit mapping
+      elbow_flex: TBD-measure  # Table 8b; model value -1.29 rad needs the per-unit mapping
+      wrist_flex: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      wrist_roll: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      gripper: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+    follower_right:
+      shoulder_pan: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      shoulder_lift: TBD-measure  # Table 8b; model value -0.25 rad needs the per-unit mapping
+      elbow_flex: TBD-measure  # Table 8b; model value -1.29 rad needs the per-unit mapping
+      wrist_flex: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      wrist_roll: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+      gripper: TBD-measure  # Table 8b; read at the rest fixture in Block 1
+# Version string of the measured values; every freeze bumps it (plan Task 7.38).
+config_version: "limits-v0.1.0"
