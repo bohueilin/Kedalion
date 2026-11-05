@@ -1,4 +1,4 @@
-Next task: G7 Task 7.42 Step 8.
+Next task: G7 Task 7.42 Step 13.
 
 # Implementation notes
 
@@ -764,3 +764,7 @@ public text: 0 problem(s).
 ## G7 Task 7.42 Steps 1–7
 
 Copied the latch, grasp rules, config and tests as planned. Observed the missing-module collection error, then 3 passed; lint passed and 2 files already formatted. No hardware executed.
+
+## G7 Task 7.42 Steps 8–12 — complete grasp coverage and prevalidation
+
+Plan: pool every grasp record and require only one distinct closing sign, then freeze registers before validating the latch. The planned positive fixture contained only the left follower. Copied the planned implementation and confirmed the missing-function error followed by 5 passed, lint and format. Correction: require both followers with nonempty samples and matching object/trial coverage, and both measured signs; validate the candidate latch before either freeze. Added the matching right-arm fixture record without changing expected values or assertions. Seven regressions first failed (including a changed manifest/log after invalid signs); all 12 tests then passed, lint passed and 2 files already formatted. This prevents incomplete bimanual evidence and partial updates on invalid latch input; no additional object list or trial count was invented.

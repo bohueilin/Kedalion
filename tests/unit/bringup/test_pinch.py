@@ -1,10 +1,21 @@
+import shutil
 from pathlib import Path
 
 import pytest
 
-from kedalion.bringup.freeze import RULES
-from kedalion.bringup.pinch import PINCH, PinchConfig, PinchLatch, grasp_values
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.freeze import RULES, FreezeRefused
+from kedalion.bringup.pinch import (
+    CRITERION,
+    PINCH,
+    REGISTERS,
+    PinchConfig,
+    PinchLatch,
+    freeze_grasp,
+    grasp_values,
+)
 from kedalion.safety.config import load_yaml
+from kedalion.safety.registers import RegisterManifest
 
 REPO = Path(__file__).resolve().parents[3]
 SHIPPED = PinchConfig.from_yaml(REPO / PINCH)
@@ -78,3 +89,99 @@ def test_grasp_values_follow_table_2_addr_28_and_36():
     assert (low, high) == (140, 415)  # Table 2 addr 28: bounded [140, 415]
     with pytest.raises(ValueError, match="Overload_Torque 117"):
         grasp_values(samples([100] * 20, [-900] * 20), rules)
+
+
+@pytest.fixture
+def root(tmp_path):
+    for rel in ("tools/verify_bundle.py", PINCH, REGISTERS, RULES):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, tmp_path / rel)
+    return tmp_path
+
+
+def sealed_grasp(root, signs, mutate=None):
+    ramp = range(1, 201)
+    grasp = {
+        "closing_sign": signs,
+        "grasps": [
+            {
+                "arm": arm,
+                "object": "replica",
+                "trial": 0,
+                "samples": samples(ramp, [-2 * k for k in ramp]),
+            }
+            for arm in ("follower_left", "follower_right")
+        ],
+    }
+    if mutate is not None:
+        mutate(grasp)
+    evidence = root / "archive" / "grasp"
+    seal_measurement(evidence, {"grasp.json": grasp})
+    record_measurement(
+        root,
+        evidence,
+        criterion=CRITERION,
+        threshold="TBD-measure",
+        comparator="record",
+        unit="6.5 mA steps",
+        label="TBD-measure synthetic test record",
+        measured_value=190.0,
+        run_id="test-1",
+        supervising_human="R. Roe",
+    )
+    return evidence
+
+
+def test_freeze_grasp_fills_the_latch_and_the_gripper_registers(root):
+    evidence = sealed_grasp(root, {"follower_left": -1, "follower_right": -1})
+    entries = freeze_grasp(root, evidence, "R. Roe")
+    assert [entry["config"] for entry in entries] == [REGISTERS, PINCH]
+    cfg = PinchConfig.from_yaml(root / PINCH)
+    assert (cfg.measured(), cfg.config_version) == ((247, -1), "pinch-v0.2.0")
+    gripper = RegisterManifest.from_yaml(root / REGISTERS, "follower").expected["gripper"]
+    assert (gripper["Protection_Current"], gripper["Overload_Torque"]) == (247, 50)
+
+
+def test_freeze_grasp_refuses_arms_that_close_in_different_directions(root):
+    evidence = sealed_grasp(root, {"follower_left": -1, "follower_right": 1})
+    with pytest.raises(FreezeRefused, match="different directions"):
+        freeze_grasp(root, evidence, "R. Roe")
+    assert PinchConfig.from_yaml(root / PINCH).current_raw == "TBD-measure"
+
+
+def freeze_outputs(root):
+    paths = (PINCH, REGISTERS, "configs/freeze_log.jsonl")
+    return {rel: (root / rel).read_bytes() if (root / rel).exists() else None for rel in paths}
+
+
+@pytest.mark.parametrize("gap", ["missing_arm", "object", "trial", "empty_samples"])
+def test_freeze_grasp_refuses_incomplete_bimanual_coverage_without_changes(root, gap):
+    def mutate(grasp):
+        if gap == "missing_arm":
+            grasp["grasps"].pop()
+        elif gap == "empty_samples":
+            grasp["grasps"][1]["samples"] = []
+        else:
+            grasp["grasps"][1][gap] = "different" if gap == "object" else 1
+
+    evidence = sealed_grasp(root, {"follower_left": -1, "follower_right": -1}, mutate)
+    before = freeze_outputs(root)
+    with pytest.raises(FreezeRefused, match="coverage"):
+        freeze_grasp(root, evidence, "R. Roe")
+    assert freeze_outputs(root) == before
+
+
+@pytest.mark.parametrize(
+    "signs",
+    [
+        {"follower_left": 0, "follower_right": 0},
+        {"follower_left": -1},
+        {"follower_left": -1, "follower_right": -1, "leader_left": -1},
+    ],
+)
+def test_freeze_grasp_refuses_invalid_signs_before_either_config_changes(root, signs):
+    evidence = sealed_grasp(root, signs)
+    before = freeze_outputs(root)
+    with pytest.raises(FreezeRefused, match="closing_sign"):
+        freeze_grasp(root, evidence, "R. Roe")
+    assert freeze_outputs(root) == before

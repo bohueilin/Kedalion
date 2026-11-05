@@ -20,14 +20,18 @@ into configs/safety/pinch.yaml and the follower manifest from the sealed S10-01-
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import Field, PositiveFloat, PositiveInt
 
+from kedalion.bringup.freeze import RULES, FreezeRefused, bound_record, freeze
 from kedalion.bringup.measure import ceil_times
 from kedalion.safety.config import TBD, FrozenModel, load_yaml
+from kedalion.safety.registers import RegisterManifest
 from kedalion.stats import percentile_nearest_rank
 
 PINCH = "configs/safety/pinch.yaml"
@@ -113,3 +117,82 @@ def grasp_values(samples: Sequence[Mapping[str, Mapping[str, int]]], rules: Mapp
         "current_raw": min(max(ceil_times(rules["margin"], p95_current), low), high),
         "overload_torque": overload,
     }
+
+
+def freeze_grasp(root: Path, evidence_dir: Path, frozen_by: str) -> list[dict[str, Any]]:
+    """The latch threshold and closing sign into pinch.yaml, the gripper's Protection_Current
+    and Overload_Torque into the follower manifest, from the sealed grasp capture."""
+    record = bound_record(root, CRITERION, evidence_dir)
+    grasp = json.loads((Path(evidence_dir) / "grasp.json").read_bytes())
+    followers = {f"follower_{side}" for side in SIDES}
+    closing_sign = grasp["closing_sign"]
+    if set(closing_sign) != followers or any(sign not in (-1, 1) for sign in closing_sign.values()):
+        raise FreezeRefused("closing_sign must name both followers with measured signs +1 or -1")
+    signs = set(closing_sign.values())
+    if len(signs) != 1:
+        raise FreezeRefused(f"the arms close in different directions {grasp['closing_sign']}")
+    coverage = {arm: set() for arm in followers}
+    for item in grasp["grasps"]:
+        if item["arm"] not in followers or not item["samples"]:
+            raise FreezeRefused("grasp coverage needs nonempty samples from both followers")
+        coverage[item["arm"]].add((item["object"], item["trial"]))
+    if not all(coverage.values()) or coverage["follower_left"] != coverage["follower_right"]:
+        raise FreezeRefused("grasp coverage must match objects and trials across both followers")
+    rules = load_yaml(Path(root) / RULES)["grasp"]
+    samples = [sample for g in grasp["grasps"] for sample in g["samples"]]
+    try:
+        values = grasp_values(samples, rules)
+    except (ValueError, KeyError) as error:
+        raise FreezeRefused(str(error)) from error
+    gripper = ("roles", "follower", "per_motor", "gripper")
+    records = {CRITERION: record}
+    latch = {("current_raw",): values["current_raw"], ("closing_sign",): signs.pop()}
+    try:
+        candidate = load_yaml(Path(root) / PINCH) | {key[0]: value for key, value in latch.items()}
+        PinchConfig.model_validate(candidate).measured()
+    except ValueError as error:
+        raise FreezeRefused(str(error)) from error
+    manifest = {
+        (*gripper, "Protection_Current"): values["current_raw"],
+        (*gripper, "Overload_Torque"): values["overload_torque"],
+    }
+    return [
+        freeze(
+            root,
+            REGISTERS,
+            "config_version",
+            manifest,
+            records,
+            check=lambda p: RegisterManifest.from_yaml(p, "follower"),
+            frozen_by=frozen_by,
+        ),
+        freeze(
+            root,
+            PINCH,
+            "config_version",
+            latch,
+            records,
+            check=PinchConfig.from_yaml,
+            frozen_by=frozen_by,
+        ),
+    ]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="pinch")
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--frozen-by", required=True)
+    parser.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        entries = freeze_grasp(args.root, args.evidence_dir, args.frozen_by)
+    except (OSError, ValueError, KeyError, FreezeRefused) as error:
+        print(f"pinch: {error}")
+        return 2
+    for entry in entries:
+        print(f"froze {entry['config']} {entry['version'][0]} -> {entry['version'][1]}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
