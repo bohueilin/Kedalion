@@ -97,3 +97,25 @@ roles:
       Unloading_Condition: 45  # Table 2 addr 19: leaders 45
       Operating_Mode: 0  # Table 2 addr 33: 0 (position)
     per_motor: {}
+
+# Session registers per mode (plan group G7; design D-09; appendix Table 2 addr 41/46/48): SRAM
+# values written after every connect() and on every mode change, then read back. Modes are G5's
+# limits.yaml modes (TELEOP_RECORD and SHADOW use TELEOP); HOLD writes nothing (Table 8b: do not
+# touch Acceleration). A value may be one number for every motor or a per-motor mapping.
+session_modes:
+  TELEOP:
+    Acceleration: 254  # Table 2 addr 41 and D-09: TELEOP_RECORD 254 (keeps teleop tracking)
+    Goal_Velocity: TBD-measure  # Table 2 addr 46: TELEOP 1707 if the Week-0 unit check shows step/s
+    Torque_Limit: TBD-measure  # Table 2 addr 48: TELEOP session cap 800; gripper 300-400 on a scale
+  AUTONOMOUS:
+    Acceleration: 100  # Table 2 addr 41 and D-09: AUTONOMOUS 100 (879 deg/s^2)
+    Goal_Velocity: TBD-measure  # Table 2 addr 46: AUTONOMOUS 1024 if the unit check shows step/s
+    Torque_Limit: TBD-measure  # Table 2 addr 48: AUTONOMOUS 600, shoulder/elbow never below ~650
+  PARK:
+    Acceleration: 20  # Table 2 addr 41 and D-09: PARK/RECOVERY 10-20, upper end (never below 10)
+    Goal_Velocity: TBD-measure  # Table 2 addr 46: PARK 341 if the unit check shows step/s
+    Torque_Limit: TBD-measure  # Table 8a S8: Torque_Limit 500 hold in the rest pose; Table 2 addr 48
+  RECOVERY:
+    Acceleration: 20  # Table 2 addr 41 and D-09: PARK/RECOVERY 10-20, upper end (never below 10)
+    Goal_Velocity: TBD-measure  # Table 2 addr 46: PARK 341 (RECOVERY jogs slower, Table 8c)
+    Torque_Limit: TBD-measure  # Table 2 addr 48: RECOVERY >= 500 shoulder/elbow (1.5 x measured hold)

@@ -1,4 +1,4 @@
-Next task: G7 Task 7.20 Step 6.
+Next task: G7 Task 7.20 Step 11.
 
 # Implementation notes
 
@@ -347,3 +347,5 @@ public text: 0 problem(s).
 - Task 7.19: expected missing-module error observed; then 2 passed; lint and format passed. Command construction was tested without invoking calibration.
 
 - Task 7.20 Steps 1–5: expected missing-module error observed; then 3 fake-bus commissioning tests passed; lint and format passed.
+
+- Task 7.20 Steps 6–10: expected missing-module error observed; then 22 session-register, citation and manifest tests passed; lint and format passed. Mode values requiring measurement remain TBD-measure.
