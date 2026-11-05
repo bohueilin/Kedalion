@@ -1,0 +1,32 @@
+# Week-0 procurement and bring-up gate (design section 3.15: "the clock does not start until
+# every box is checked"). Each id names exit/<id>.json written by `kedalion exit record`.
+# accept lists the outcomes that close the row (RECORDED only for measurement-only rows).
+schema_version: 1
+required:
+  - {id: week0-01-procurement-inventory, accept: [PASS]}
+  - {id: week0-02-storage-free-space, accept: [PASS]}
+  - {id: week0-03-codec-frozen, accept: [PASS]}
+  - {id: week0-04-env-lock, accept: [PASS]}
+  - {id: week0-05-macos-prereqs, accept: [PASS]}
+  - {id: week0-06-camera-arrival-gap, accept: [PASS]}
+  - {id: week0-07-camera-exposure-readback, accept: [PASS]}
+  - {id: week0-08-camera-mass, accept: [PASS]}
+  - {id: week0-09-camera-dfov, accept: [PASS]}
+  - {id: week0-10-usb-map, accept: [PASS]}
+  - {id: week0-11-serial-binding, accept: [PASS]}
+  - {id: week0-12-estop-checks, accept: [PASS]}
+  - {id: week0-13-estop-latency, accept: [PASS]}
+  - {id: week0-14-firmware-census, accept: [PASS]}
+  - {id: week0-15-bus-timing, accept: [PASS]}
+  - {id: week0-16-soak-checks, accept: [PASS]}
+  - {id: week0-18-hb-relay-checks, accept: [PASS]}
+  - {id: week0-19-hb-relay-timeout, accept: [PASS]}
+# Servo power with torque may be applied only after both e-stop rows and both D-08 heartbeat
+# relay rows pass (plan rule 4; appendix Table 8a S1).
+energize:
+  requires:
+    - week0-12-estop-checks
+    - week0-13-estop-latency
+    - week0-18-hb-relay-checks
+    - week0-19-hb-relay-timeout
+  session_record: S2-01-estop-session

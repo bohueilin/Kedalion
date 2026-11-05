@@ -1,4 +1,4 @@
-Next task: G7 Task 7.3 Step 1.
+Next task: G7 Task 7.4 Step 1.
 
 # Implementation notes
 
@@ -246,3 +246,4 @@ public text: 0 problem(s).
 - Task 7.1: expected missing-module collection error observed; then 7 passed;
   lint and format passed.
 - Task 7.2: expected missing-package collection error observed; then 4 passed with the real stdlib verifier; lint and format passed.
+- Task 7.3: expected missing-module collection error observed; then 5 passed; lint and format passed.
