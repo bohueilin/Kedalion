@@ -1,4 +1,4 @@
-Next task: G7 Task 7.35 Step 6.
+Next task: G7 Task 7.35 Step 11.
 
 # Implementation notes
 
@@ -655,4 +655,12 @@ public text: 0 problem(s).
 
 - Task 7.35 Steps 1–5: expected missing-promotion_bundle module error observed;
   then 1 passed; lint and format passed.
+
+
+- Task 7.35 Steps 6–10: expected missing-envelope_rows error observed; planned
+  2 tests passed. Correction: injection_rows accepted a sealed log bound to a
+  non-passing commissioning exit record, contrary to Table 8d guard 5 and
+  Table 8e commissioning. Require the re-derived outcome to be PASS before
+  importing its rows. FAIL, RECORDED and INVALID_EVIDENCE cases first failed
+  to refuse, then all 5 tests passed; lint and format passed.
 

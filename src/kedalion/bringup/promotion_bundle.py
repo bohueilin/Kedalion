@@ -29,12 +29,16 @@ that limit is TBD-measure (null) any difference counts, and G3 caps the verdict 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from kedalion.evidence.bundle import verify_bundle
+from kedalion.exit_criteria import EXIT_DIR, load_exit_record, sha256sums_digest
 from kedalion.experiments.spec import Sha256
+from kedalion.gates.promotion import InjectionRecord
 
 NS_PER_MS = 1_000_000  # unit conversion
 FrameCheck = Callable[[Mapping[str, float]], Iterable[str]]
@@ -97,3 +101,49 @@ def tick_rows(record: ShadowRecord, limit: float | None) -> list[dict[str, Any]]
         }
         for i, t in enumerate(record.ticks)
     ]
+
+
+def envelope_rows(record: ShadowRecord, check: FrameCheck) -> list[dict[str, Any]]:
+    """G3 EnvelopeFrame rows: episode_ix = chunk index, frame = step within the chunk."""
+    return [
+        {"episode_ix": ix, "frame": step, "violations": sorted(check(action))}
+        for ix, chunk in enumerate(record.chunks)
+        for step, action in enumerate(chunk.chunk)
+    ]
+
+
+def injection_rows(
+    root: Path, session_dir: Path, evidence_dirs: Sequence[Path]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(G3 InjectionRecord rows, chain steps) from sealed evidence directories that a committed
+    8e-row exit record (session exit/ first, then the repository's) binds by SHA256SUMS."""
+    bound = {}
+    for folder in (Path(session_dir) / EXIT_DIR, Path(root) / EXIT_DIR):
+        for path in sorted(folder.glob("8e-row*.json")):
+            record = load_exit_record(path)
+            bound.setdefault(record.sha256sums_digest, record)
+    rows, steps = [], []
+    for evidence in map(Path, evidence_dirs):
+        problems = verify_bundle(evidence)
+        if problems:
+            raise ValueError(f"{evidence}: evidence does not verify: {problems}")
+        digest = sha256sums_digest(evidence)
+        record = bound.get(digest)
+        if record is None:
+            raise ValueError(f"{evidence}: no 8e-row exit record binds SHA256SUMS {digest}")
+        if record.outcome != "PASS":
+            raise ValueError(f"{evidence}: bound exit record must be PASS, got {record.outcome}")
+        lines = (evidence / "injections.jsonl").read_bytes().splitlines()
+        rows += [
+            InjectionRecord.model_validate_json(line).model_dump(mode="json") for line in lines
+        ]
+        steps.append(
+            {
+                "step": "injection_log",
+                "criterion": record.criterion,
+                "run_id": record.run_id,
+                "sha256sums_digest": digest,
+                "rows": len(lines),
+            }
+        )
+    return rows, steps
