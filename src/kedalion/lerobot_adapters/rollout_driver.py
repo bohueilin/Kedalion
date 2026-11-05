@@ -40,7 +40,7 @@ from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
 from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
 from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
-from kedalion.safety.states import Event, Owner, State
+from kedalion.lerobot_adapters.session_end import _park_on_exit
 
 ACT = "kedalion.lerobot_adapters.act_policy:act_chunks"
 
@@ -89,38 +89,38 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
 
     def run(stop) -> None:
         pacer = Pacer(NS_PER_S // loop_hz)
-        for _ in range(round(args.episode_time_s * args.fps)):
-            if stop.is_set() or robot.state not in STREAMING:
-                break
-            step = feed.step(robot)
-            frame = build_dataset_frame(dataset.features, step.observation, prefix=OBS_STR)
-            action = build_dataset_frame(dataset.features, robot.last_applied, prefix=ACTION)
-            dataset.add_frame({**frame, **action, "task": args.task})
-            pacer.wait()
-        if robot.state in STREAMING:  # Table 8b class B: normal session end -> PARK
-            k, folder = robot.rollout_index, Path(args.session_dir) / "sidecar"
-            robot.inner.close_sidecar()
-            robot.inner.open_sidecar(folder / f"park_{k:06d}.jsonl", "park", k)
-            robot.supervisor.machine.fire(
-                Event.CLASS_B_FAULT,
-                Owner.SUPERVISOR,
-                reason_code="normal session end",
-                reaction_class="B",
-            )
-        while robot.state is State.PARKING and not stop.is_set():
-            robot.get_observation()
-            robot.hold_tick()  # GuardedRobot streams G5's PARK step, or HOLD on timeout
-            pacer.wait()
-        if robot.state is State.PARKED:
-            robot.hold_tick()  # AT_REST changed the state; now release, without another goal.
+        k, folder = robot.rollout_index, Path(args.session_dir) / "sidecar"
+        with _park_on_exit(
+            robot, robot.inner, robot.supervisor, folder / f"park_{k:06d}.jsonl", 1.0 / loop_hz
+        ):
+            for _ in range(round(args.episode_time_s * args.fps)):
+                if stop.is_set() or robot.state not in STREAMING:
+                    break
+                step = feed.step(robot)
+                frame = build_dataset_frame(dataset.features, step.observation, prefix=OBS_STR)
+                action = build_dataset_frame(dataset.features, robot.last_applied, prefix=ACTION)
+                dataset.add_frame({**frame, **action, "task": args.task})
+                pacer.wait()
 
     return run
 
 
 def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
     """Stop the policy process; the e-stop unless PARKED; save; disconnect."""
-    if policy is not None:
-        policy.close()
+    try:
+        if policy is not None:
+            policy.close()
+    finally:
+        if robot.is_connected and robot.state not in TORQUE_OFF:
+            supervisor = robot.supervisor
+            period = 1.0 / supervisor.liveness.loop_hz if supervisor is not None else 0.0
+            path = (
+                Path(robot.config.session_dir)
+                / "sidecar"
+                / (f"shutdown_{robot.rollout_index:06d}.jsonl")
+            )
+            with _park_on_exit(robot, robot.inner, supervisor, path, period):
+                pass
     if robot.is_connected and robot.state not in TORQUE_OFF:  # None: never armed
         # Outside link.paused(): if nobody presses the e-stop, the beat stops hold.max_s after the
         # last tick (Table 8b HOLD bound) and the D-08 relay opens HB_TIMEOUT_MS later. stdout is

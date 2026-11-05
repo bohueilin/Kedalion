@@ -92,3 +92,8 @@ with the follower's last applied target. Until every difference is at most one
 TELEOP cap step, the followers hold, the operator aligns the leaders, and no
 action is sent. This also applies after saving or a thermal wait. TELEOP and
 SHADOW retain the Table 8b saturation-to-HOLD rule.
+
+A missing, incomplete or rising Table 6 thermal baseline ends the session through
+the normal PARK path. Rest the arms in PARKED with torque off before starting a
+new session. Session-end HOLD follows the existing 60 s bound into PARKING; a
+failed PARK retains the e-stop fallback. Bus loss never permits PARK goal writes.

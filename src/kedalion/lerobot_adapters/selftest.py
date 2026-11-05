@@ -59,6 +59,7 @@ from kedalion.bringup.selftest import (
 )
 from kedalion.bringup.supervision import TORQUE_OFF, Supervisor, ready_voltage, resume_session
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.lerobot_adapters.session_end import _park_at_end
 from kedalion.safety.states import State
 
 NS_PER_S = 1_000_000_000  # unit conversion
@@ -387,6 +388,11 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
 
 
 def _close(robot: Any, supervisor: Supervisor, link: Any, leader: Any) -> None:
+    if supervisor.state not in TORQUE_OFF:
+        try:
+            _park_at_end(robot, supervisor, 1.0 / supervisor.liveness.loop_hz)
+        except Exception as error:  # cleanup must reach the existing e-stop fallback
+            print(f"self-test PARK failed: {type(error).__name__}: {error}")
     if supervisor.state not in TORQUE_OFF:  # Table 8c: torque off only in PARKED/IDLE/E_STOP
         while link.monitor_closed is not False and link.armed:  # the e-stop, or the D-08 drop
             input("Followers hold: supervising human, press the e-stop, then press Enter: ")

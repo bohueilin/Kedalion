@@ -59,7 +59,6 @@ import argparse
 import os
 import time
 from collections.abc import Mapping
-from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -87,7 +86,7 @@ from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.shadow import shadow_record
 from kedalion.bringup.storage import load_recording_config
-from kedalion.bringup.supervision import TORQUE_OFF, Level, SupervisorConfig
+from kedalion.bringup.supervision import TORQUE_OFF, SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.exit_criteria import exit_record_path, load_exit_record
 from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
@@ -105,6 +104,7 @@ from kedalion.lerobot_adapters.guarded_session import (
 )
 from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
+from kedalion.lerobot_adapters.session_end import _park_on_exit
 from kedalion.lerobot_adapters.shadow_tap import ShadowTap
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
@@ -178,17 +178,27 @@ def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, **kwargs)
     return record_loop(robot=robot, teleop=teleop, **kwargs)
 
 
+class ThermalBaselineRefusal(ValueError):
+    """Table 6 refusal: end the session through PARK before resting and restarting."""
+
+
 def _thermal_baseline(sidecar, period_s: float) -> None:
     """Table 6 thermal: a Present_Temperature reading at least 60 s before the first frame; the
     followers hold their last goal while the driver waits. Refuse a rising or incomplete
     baseline before any episode starts (design F14, appendix Table 6 thermal)."""
     current = sidecar.read_telemetry()
+    first = current.get(TEMPERATURE)
+    if not isinstance(first, Mapping) or not first:
+        raise ThermalBaselineRefusal("thermal baseline missing (Table 6)")
     wait = baseline_wait_s(sidecar.telemetry_log, time.perf_counter_ns())
     if wait > 0:
         print(f"thermal baseline: holding {wait:.0f} s before the episode (Table 6)")
     while wait > 0:
         time.sleep(min(period_s, wait))
         current = sidecar.read_telemetry()
+        temperatures = current.get(TEMPERATURE)
+        if not isinstance(temperatures, Mapping) or set(temperatures) != set(first):
+            raise ThermalBaselineRefusal("thermal baseline incomplete (Table 6)")
         wait = baseline_wait_s(sidecar.telemetry_log, time.perf_counter_ns())
     now = time.perf_counter_ns()
     before = [
@@ -198,12 +208,12 @@ def _thermal_baseline(sidecar, period_s: float) -> None:
     ]
     temperatures = current.get(TEMPERATURE)
     if not before or not isinstance(temperatures, Mapping) or not temperatures:
-        raise ValueError("thermal baseline missing (Table 6)")
+        raise ThermalBaselineRefusal("thermal baseline missing (Table 6)")
     baseline = before[-1]
     if set(temperatures) != set(baseline):
-        raise ValueError("thermal baseline covers different motors (Table 6)")
+        raise ThermalBaselineRefusal("thermal baseline covers different motors (Table 6)")
     if any(temperatures[motor] > baseline[motor] for motor in temperatures):
-        raise ValueError("thermal baseline is rising (Table 6)")
+        raise ThermalBaselineRefusal("thermal baseline is rising (Table 6)")
 
 
 def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, task: str):
@@ -230,52 +240,6 @@ def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, tas
         return link.call(build_dataset_frame(meta.features, obs, prefix=OBS_STR)) or []
 
     return predict, link
-
-
-def _park_at_end(robot, supervisor, period_s: float) -> None:
-    """Normal end is class B (Table 8b). SHADOW first enters HOLD, whose existing
-    configured bound enters PARKING. A failed PARK stays in HOLD for the e-stop fallback.
-    Release only after the guarded PARK has observed rest and stillness."""
-    if supervisor is None:
-        return
-    robot.check_estop()
-    if robot.bus_lost:
-        return  # no PARK may write after bus loss; the caller proceeds to the e-stop prompt
-    supervisor.react(Level.PARK, "SESSION_END", robot.ticks)
-    robot.idle()
-    parking = robot.state is State.PARKING
-    while robot.state in {State.HOLD, State.PARKING}:
-        robot.get_observation()
-        robot.hold_tick()
-        if robot.bus_lost or (parking and robot.state is State.HOLD):
-            break
-        parking = parking or robot.state is State.PARKING
-        time.sleep(period_s)
-    if robot.state is State.PARKED:
-        robot.hold_tick()  # AT_REST was observed in the preceding tick; now release once.
-
-
-@contextmanager
-def _park_on_exit(robot, sidecar, supervisor, path: Path, period_s: float):
-    """Run the existing PARK even if dataset finalization or shutdown logging fails.
-    Preserve any finalization exception; PARK failures still reach the e-stop fallback."""
-    try:
-        yield
-    finally:
-        if supervisor is not None:
-            try:
-                try:
-                    sidecar.open_sidecar(path, "shutdown", None)
-                except Exception as error:  # noqa: BLE001 (logging must not bypass PARK)
-                    print(f"shutdown log unavailable: {type(error).__name__}: {error}")
-                _park_at_end(robot, supervisor, period_s)
-            except Exception as error:  # noqa: BLE001 (failed PARK uses the e-stop fallback)
-                print(f"session-end PARK failed: {type(error).__name__}: {error}")
-            finally:
-                try:
-                    sidecar.close_sidecar()
-                except Exception as error:  # noqa: BLE001 (cleanup must reach the e-stop fallback)
-                    print(f"shutdown log close failed: {type(error).__name__}: {error}")
 
 
 def main(argv=None) -> int:
@@ -445,8 +409,12 @@ def main(argv=None) -> int:
             while saved < args.episodes and not events["stop_recording"]:
                 k = dataset.num_episodes if dataset else saved
                 path = attempt_path(session, "episode", k, attempt)
-                with link.paused():
-                    _thermal_baseline(sidecar, telemetry_period_s)
+                try:
+                    with link.paused():
+                        _thermal_baseline(sidecar, telemetry_period_s)
+                except ThermalBaselineRefusal as error:
+                    print(f"no new episode: {error}; PARK and rest before a new session")
+                    break
                 refusal = robot.episode_start_refusal(sidecar.read_telemetry())
                 if refusal:
                     print(f"no new episode: {refusal}; let the followers cool, then a new session")

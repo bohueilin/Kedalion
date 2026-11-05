@@ -38,9 +38,7 @@ def driver(monkeypatch):
     return module
 
 
-def test_slot_releases_after_parked_without_any_later_goal(
-    driver, monkeypatch, tmp_path, fake_bimanual
-):
+def parked_robot(driver, monkeypatch, tmp_path, fake_bimanual):
     limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
     limits = limits.model_copy(
         update={
@@ -73,6 +71,19 @@ def test_slot_releases_after_parked_without_any_later_goal(
     )
     robot.rollout_index = 0
     monkeypatch.setattr(driver, "Pacer", lambda *args: SimpleNamespace(wait=lambda: None))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    return robot, machine, released, live
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_slot_releases_after_parked_without_any_later_goal(
+    driver, monkeypatch, tmp_path, fake_bimanual, held
+):
+    from kedalion.bringup.supervision import Level
+
+    robot, machine, released, live = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    if held:
+        robot.supervisor.react(Level.HOLD, "ENABLE_RELEASED", 0)
     args = SimpleNamespace(episode_time_s=0.0, fps=live.loop_hz, session_dir=str(tmp_path))
     driver._slot(robot, None, None, args, live.loop_hz)(threading.Event())
     assert machine.state is State.PARKED
@@ -129,3 +140,81 @@ def test_rollout_preflight_checks_thermal_trend_limit_and_authorization_after_wa
         with pytest.raises((ValueError, RuntimeError), match="thermal|TEMP_HI|HW_SESSION"):
             driver._prepare_episode(robot, 1.0)
         assert "idle" not in calls
+
+
+@pytest.mark.parametrize("reason", ["thermal", "authorization"])
+def test_post_connect_refusal_parks_before_finish_without_estop_prompt(
+    driver, monkeypatch, tmp_path, fake_bimanual, reason
+):
+    import builtins
+    from contextlib import nullcontext
+
+    from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE
+
+    robot, machine, released, _ = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    robot.config = SimpleNamespace(session_dir=str(tmp_path))
+    calls = []
+    robot.link = SimpleNamespace(
+        paused=nullcontext,
+        monitor_closed=True,
+        armed=True,
+        close=lambda: calls.append("relay stop"),
+    )
+    fake_bimanual.disconnect = lambda: calls.append("disconnect")
+    fake_bimanual.telemetry_log = [(0, {TEMPERATURE: {"left/shoulder_pan": 40}})]
+    fake_bimanual.read_telemetry = lambda: {
+        TEMPERATURE: {"left/shoulder_pan": 41 if reason == "thermal" else 39}
+    }
+    monkeypatch.setattr("time.perf_counter_ns", lambda: BASELINE_S * NS_PER_S)
+
+    def authority():
+        if reason == "authorization":
+            raise RuntimeError("HW_SESSION expired")
+
+    robot._armed_guards = authority
+    original = builtins.open
+
+    def no_prompt(path, *args, **kwargs):
+        if str(path) == "/dev/tty":
+            raise AssertionError("refusal dropped through to e-stop without PARK")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", no_prompt)
+    dataset = SimpleNamespace(
+        has_pending_frames=lambda: False, finalize=lambda: calls.append("save")
+    )
+    with pytest.raises((ValueError, RuntimeError), match="thermal|HW_SESSION"):
+        try:
+            driver._prepare_episode(robot, 1.0)
+        finally:
+            driver._finish(robot, None, dataset)
+    assert machine.state is State.PARKED
+    assert released == [(State.PARKED, len(fake_bimanual.sent))]
+    assert calls == ["save", "disconnect"]
+
+
+def test_selftest_close_parks_a_held_session(driver, monkeypatch, tmp_path, fake_bimanual):
+    from contextlib import nullcontext
+
+    from kedalion.bringup.supervision import Level
+    from kedalion.lerobot_adapters.selftest import _close
+
+    robot, machine, released, _ = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    robot.supervisor.react(Level.HOLD, "FRAME_STALE", 0)
+    calls = []
+    fake_bimanual.disconnect = lambda: calls.append("disconnect")
+    link = SimpleNamespace(
+        paused=nullcontext,
+        monitor_closed=True,
+        armed=True,
+        close=lambda: calls.append("relay stop"),
+    )
+
+    def no_prompt(*args):
+        raise AssertionError("held self-test skipped PARK")
+
+    monkeypatch.setattr("builtins.input", no_prompt)
+    _close(robot, robot.supervisor, link, None)
+    assert machine.state is State.PARKED
+    assert released == [(State.PARKED, len(fake_bimanual.sent))]
+    assert calls == ["disconnect", "relay stop"]

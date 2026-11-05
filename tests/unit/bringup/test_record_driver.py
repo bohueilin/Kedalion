@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE
+from kedalion.lerobot_adapters import session_end
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -98,7 +99,7 @@ def test_session_end_parks_before_release_or_leaves_hold(
         release=lambda state: released.append((state, len(fake_bimanual.sent))),
     )
     monkeypatch.setattr(driver.time, "sleep", lambda seconds: None)
-    driver._park_at_end(robot, supervisor, 1.0 / liveness.loop_hz)
+    session_end._park_at_end(robot, supervisor, 1.0 / liveness.loop_hz)
     if measured_rest:
         assert machine.state is State.PARKED
         assert released == [(State.PARKED, len(fake_bimanual.sent))]
@@ -122,10 +123,12 @@ def test_storage_failure_does_not_bypass_shutdown_park(
             raise OSError("disk full while opening shutdown log")
 
     sidecar = SimpleNamespace(open_sidecar=open_log, close_sidecar=lambda: calls.append("close"))
-    monkeypatch.setattr(driver, "_park_at_end", lambda *args: calls.append("park"))
+    monkeypatch.setattr(session_end, "_park_at_end", lambda *args: calls.append("park"))
 
     def finalize():
-        with driver._park_on_exit(robot, sidecar, supervisor, tmp_path / "shutdown.jsonl", 1 / 30):
+        with session_end._park_on_exit(
+            robot, sidecar, supervisor, tmp_path / "shutdown.jsonl", 1 / 30
+        ):
             calls.append("finalize")
             if failed_operation == "finalize":
                 raise OSError("disk full while finalizing dataset")
@@ -156,7 +159,7 @@ def test_transient_bus_loss_ends_shutdown_in_hold_for_the_estop_fallback(
         assert len(waits) <= LIMITS.ticks(LIMITS.hold.max_s), "shutdown kept feeding forever"
 
     monkeypatch.setattr(driver.time, "sleep", wait)
-    driver._park_at_end(robot, robot.supervisor, 1.0 / LIMITS.loop_hz)
+    session_end._park_at_end(robot, robot.supervisor, 1.0 / LIMITS.loop_hz)
     assert machine.state is State.HOLD
     assert len(fake_bimanual.sent) == 1
 
@@ -211,3 +214,15 @@ def test_leader_jump_during_pause_sends_nothing_until_aligned(
     robot.send_action(positions)
     assert machine.state is State.TELEOP_RECORD
     assert not any("CLAMP_SATURATED" in r["reason"] for r in robot.supervisor.reactions)
+
+
+@pytest.mark.parametrize("current", [None, {}])
+def test_missing_temperature_refuses_without_an_endless_baseline_wait(driver, monkeypatch, current):
+    sidecar = SimpleNamespace(telemetry_log=[], read_telemetry=lambda: {TEMPERATURE: current})
+
+    def no_wait(seconds):
+        raise AssertionError("missing baseline kept waiting")
+
+    monkeypatch.setattr(driver.time, "sleep", no_wait)
+    with pytest.raises(ValueError, match="thermal baseline"):
+        driver._thermal_baseline(sidecar, 1.0)

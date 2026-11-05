@@ -1,4 +1,4 @@
-Next item: Run 3 P0-6 (shared session-end PARK). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P1-1 (Task 7.49 clamp-warning freeze). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2151,3 +2151,31 @@ two alignment prompts and no write before the aligned loop; no saturation event.
 Red: 1 failed, 11 passed (missing alignment). Green: 12 passed in 0.10s.
 Lint caught a long CLI docstring line added at P0-4's commit; wrapped that text.
 Final lint passed; 298 files already formatted. Collection SOP updated.
+
+### P0-6 — shared PARK after HOLD and post-connect refusal
+
+Moved the record driver's PARK helpers into session_end.py and reused them in
+rollout slot cleanup, rollout finalization after a post-connect exception, and
+self-test close. HOLD follows the existing 60 s bound into PARKING; rest/stillness
+then permits exactly one release, with no later goal. Bus loss still exits before
+PARK writes; only states outside TORQUE_OFF reach the existing e-stop prompt.
+ThermalBaselineRefusal now handles absent, incomplete and rising readings; the
+record loop prints the Table 6 reason and breaks to normal PARK. Absent readings
+refuse immediately instead of an endless baseline wait. Collection SOP requires
+PARKED torque-off rest before a new session after a rising baseline. Existing
+PARK assertions were retained and their helper imports moved to the shared module.
+Red: 6 failed, 17 passed (HOLD, thermal/authorization refusal, self-test close,
+and two missing-temperature cases). Green: 42 passed in 0.29s across the affected
+drivers/self-tests. All fake devices; no rig execution.
+
+### P0 group verification
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 992 passed, 2 deselected in 9.53s.
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 299 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+- `git diff --check`: no output.
+
+All P0 items are complete. The 15 additional regression cases account for the
+change from Run 2's 977 passing tests; previously incorrect expectations changed
+only where the owner specifically identified the error.
