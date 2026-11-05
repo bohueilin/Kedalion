@@ -1,0 +1,61 @@
+"""The supervisor's side of the decoupled policy process: chunk queue, screening, one tick.
+
+Design 3.5: the supervisor process owns both follower ports and the goal-write path at the
+actuation clock, and the policy process delivers action chunks off the clock
+(kedalion.bringup.policy_link). PolicyFeed.step() is one control period, through GuardedRobot:
+
+1. read the observation (liveness, telemetry, the e-stop's monitoring contact);
+2. take a chunk that arrived since the last tick and screen the part that is still ahead before
+   any of it is committed (Table 8a S9: screen every incoming chunk before execution; Table 8e
+   row 3): every action carries the robot's action keys as finite numbers inside the joint range
+   of the follower calibration, no action gets a cage HOLD, and the slew from the last applied
+   target through the chunk does not saturate the clamp (Table 8b class A: >= 10 consecutive
+   clamped ticks with |a - q| not decreasing, or > 50 % of the ticks of 1 s; the clamp_monitor
+   section of configs/safety/limits.yaml). A refused chunk is not committed and is a class-A
+   HOLD through the Supervisor;
+3. commit it: action j of a chunk predicted from the observation of tick t is the action for
+   tick t + j, actions for ticks already gone are dropped, and the newer chunk replaces what is
+   left of the older one (lerobot's async client with aggregate_fn_name=latest_only,
+   async_inference/configs.py:29-33 and robot_client.py:224-267; its default weighted_average
+   blends 0.3 old + 0.7 new, design 3.5's temporal blend, which this feed does not do); no
+   temporal ensembling (Table 4a lab value; Table 5: ACT remote needs
+   ensembling off);
+4. send this tick's action through GuardedRobot.send_action (clamp, cage, HOLD latch), or, with
+   nothing committed for this tick, GuardedRobot.hold_tick: the deadline turns > 2 empty ticks
+   into HOLD (Table 8b class A; Table 8e row 4) and the policy grace into FAULT_LATCHED (Table 8e
+   row 7: playback drains, HOLD for the grace period, then FAULT_LATCHED);
+5. ask for the next chunk when at most `refill_at` actions remain and none is in flight, unless
+   the camera age is in G5's SKIP_INFERENCE band (Table 5: camera age 50-150 ms -> skip
+   inference and keep playing the committed chunk).
+The first chunk must be committed within the policy grace of the first request (else
+FAULT_LATCHED); the policy owns no transition. No lerobot import here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+
+class ChunkQueue:
+    """Committed actions by tick; a newer chunk replaces what is left of the older one."""
+
+    def __init__(self) -> None:
+        self._actions: dict[int, dict[str, float]] = {}
+        self.commits = 0
+
+    def commit(self, obs_tick: int, actions: Sequence[Mapping[str, float]], now: int) -> int:
+        """Keep the actions for ticks >= now; return how many were committed."""
+        self._actions = {
+            obs_tick + j: dict(action) for j, action in enumerate(actions) if obs_tick + j >= now
+        }
+        self.commits += 1
+        return len(self._actions)
+
+    def pop(self, tick: int) -> dict[str, float] | None:
+        """This tick's action (None: nothing committed for it); older ones are dropped."""
+        self._actions = {t: a for t, a in self._actions.items() if t >= tick}
+        return self._actions.pop(tick, None)
+
+    def remaining(self, tick: int) -> int:
+        """Actions committed for the ticks after `tick`."""
+        return sum(t > tick for t in self._actions)

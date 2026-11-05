@@ -17,3 +17,8 @@ selftest:
   stall_ticks: [1, 2, 3]    # appendix Table 8e row 4: time.sleep in the policy wrapper for 1, 2, 3 ticks
   stall_long_s: 0.5         # appendix Table 8e row 4: and 500 ms
   trials_per_kind: 20       # appendix Table 8e preamble: >= 20 injections per transition
+policy_feed:                # the decoupled policy process (design 3.5)
+  n_action_steps: 25        # appendix Table 4a ACT lab v1.0: n_action_steps 25
+  computation_s: 0.002      # appendix Table 5 Mach time-constraint row: computation 2 ms
+  constraint_s: 0.005       # appendix Table 5 Mach time-constraint row: constraint 5 ms
+  switch_interval_s: 0.0005 # appendix Table 5 GIL row: sys.setswitchinterval(0.0005-0.001)

@@ -90,6 +90,13 @@ class SelfTest(_Model):
     trials_per_kind: int
 
 
+class PolicyFeedSettings(_Model):
+    n_action_steps: int
+    computation_s: float
+    constraint_s: float
+    switch_interval_s: float
+
+
 class Block1Config(_Model):
     schema_version: int
     cage_acceptance: CageAcceptance
@@ -97,6 +104,7 @@ class Block1Config(_Model):
     shadow: Shadow
     chunk_inference: ChunkInference
     selftest: SelfTest
+    policy_feed: PolicyFeedSettings
 
     @classmethod
     def from_yaml(cls, path: Path = Path("configs/bringup/block1.yaml")) -> Block1Config:

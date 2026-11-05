@@ -1,4 +1,4 @@
-Next task: G7 Task 7.33 Step 1.
+Next task: G7 Task 7.33 Step 6.
 
 # Implementation notes
 
@@ -535,3 +535,6 @@ public text: 0 problem(s).
   10 driver tests and the 35 driver/shadow/boundary tests passed. Compile, lint
   and format passed after wrapping one newly indented prompt and formatting the
   added tests. Committed separately to record the reviewed correction.
+
+- Task 7.33 Steps 1–5: expected missing-policy_feed error observed; then 3 queue/config tests passed; lint and format passed.
+
