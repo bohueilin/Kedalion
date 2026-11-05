@@ -52,6 +52,8 @@ def test_lift_and_grip_captures_on_fakebus():
     lifted = 2000 + round(2.5 * 4095 / 360)  # Table 1.11: 4095 steps per turn
     assert goals[0] == 2000 and max(goals) == lifted and goals[-1] == 2000
     assert capture["load"] == [dict.fromkeys(MOTORS, -120)] * 3
+    assert capture["position"] == [capture["lifted"]] * 3
+    assert capture["calibration"]["gripper"]["range_max"] == 3000
     samples = grip_capture(bus, POLICY, 2900, 400, 4, 0.0, sleep=lambda s: None)
     assert bus.writes("Torque_Limit") == [{"gripper": 400}]
     assert bus.writes("Torque_Enable")[-2:] == [{"gripper": 1}, {"gripper": 0}]

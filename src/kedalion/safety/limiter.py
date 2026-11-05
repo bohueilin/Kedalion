@@ -11,7 +11,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, PositiveFloat, PositiveInt, field_validator
+from pydantic import (
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 from kedalion.safety.config import FrozenModel, MaybePositive, load_yaml, measured
 from kedalion.safety.states import State
@@ -77,6 +84,9 @@ class LimitsConfig(FrozenModel):
     schema_version: Literal[1]
     loop_hz: PositiveInt
     modes: dict[str, ModeCaps]
+    measured_caps: dict[str, dict[str, PositiveFloat]] | Literal["TBD-measure"] = "TBD-measure"
+    tracking_error: dict[str, NonNegativeFloat] | Literal["TBD-measure"] = "TBD-measure"
+    commissioning_keypoint_m_s: PositiveFloat
     clamp_monitor: ClampMonitorConfig
     hold: HoldConfig
     park: ParkConfig
@@ -89,6 +99,22 @@ class LimitsConfig(FrozenModel):
             raise ValueError(f"modes must be exactly {MODES}")
         return value
 
+    @model_validator(mode="after")
+    def _complete_measured_maps(self):
+        motors = {
+            f"{arm.removeprefix('follower_')}_{m}"
+            for arm, values in self.park.rest_pose.items()
+            for m in values
+        }
+        if isinstance(self.tracking_error, dict) and set(self.tracking_error) != motors:
+            raise ValueError("tracking_error needs every motor of both followers")
+        if isinstance(self.measured_caps, dict):
+            if set(self.measured_caps) != set(MODES):
+                raise ValueError("measured_caps needs every mode")
+            if any(set(values) != motors for values in self.measured_caps.values()):
+                raise ValueError("measured_caps needs every motor of both followers")
+        return self
+
     @classmethod
     def from_yaml(cls, path: Path) -> "LimitsConfig":
         return cls.model_validate(load_yaml(path))
@@ -96,11 +122,21 @@ class LimitsConfig(FrozenModel):
     def ticks(self, seconds: float) -> int:
         return round(seconds * self.loop_hz)
 
-    def caps_for(self, state: State, motors: Iterable[str]) -> dict[str, float]:
+    def caps_for(
+        self, state: State, motors: Iterable[str], arm: str | None = None
+    ) -> dict[str, float]:
         if state not in MODE_FOR_STATE:
             raise ValueError(f"{state} streams no new targets")
-        caps = self.modes[MODE_FOR_STATE[state]]
-        return {m: caps.gripper if is_gripper(m) else caps.arm for m in motors}
+        return self.caps_for_mode(MODE_FOR_STATE[state], motors, arm)
+
+    def caps_for_mode(
+        self, mode: str, motors: Iterable[str], arm: str | None = None
+    ) -> dict[str, float]:
+        caps = self.modes[mode]
+        if self.measured_caps == "TBD-measure":
+            return {m: caps.gripper if is_gripper(m) else caps.arm for m in motors}
+        prefix = arm.removeprefix("follower_") + "_" if arm else ""
+        return {m: self.measured_caps[mode][prefix + m.removesuffix(".pos")] for m in motors}
 
 
 def clamp_step(
@@ -126,3 +162,26 @@ def clamp_step(
         else:
             targets[motor] = goal
     return targets, clamped
+
+
+def commissioning_step(last_sent, proposed, caps, keypoints, max_step_m):
+    """Shorten the joint-limited step until every FK keypoint step meets Table 8a S6."""
+    if not math.isfinite(max_step_m) or max_step_m <= 0:
+        raise ValueError("commissioning keypoint step must be positive and finite")
+    target, clamped = clamp_step(last_sent, proposed, caps)
+    start = keypoints(last_sent)
+    if not start or any(not math.isfinite(v) for point in start for v in point):
+        raise ValueError("commissioning FK keypoints are absent or nonfinite")
+    while True:
+        end = keypoints(target)
+        distances = [math.dist(a, b) for a, b in zip(start, end, strict=True)]
+        if any(not math.isfinite(d) for d in distances):
+            raise ValueError("commissioning FK returned nonfinite keypoints")
+        if max(distances) <= max_step_m:
+            break
+        reduced = {k: last_sent[k] + (target[k] - last_sent[k]) / 2 for k in target}
+        if reduced == target:
+            target = dict(last_sent)
+            break
+        target = reduced
+    return target, clamped | {k for k in target if target[k] != proposed[k]}

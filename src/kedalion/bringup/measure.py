@@ -93,11 +93,12 @@ def ramp(
     cap: float,
     period_s: float,
     sleep: Callable[[float], Any] = time.sleep,
+    clamp: Callable = clamp_step,
 ) -> None:
     """Walk the target from start to goal by at most `cap` per period (G5's clamp_step)."""
-    target, caps = dict(start), dict.fromkeys(goal, cap)
+    target, caps = dict(start), dict(cap) if isinstance(cap, Mapping) else dict.fromkeys(goal, cap)
     while target != dict(goal):
-        target, _ = clamp_step(target, dict(goal), caps)
+        target, _ = clamp(target, dict(goal), caps)
         bus.sync_write("Goal_Position", codec.encode(target))
         sleep(period_s)
 
@@ -117,7 +118,7 @@ def rest_capture(bus, policy, motors, off_ticks, on_ticks, period_s, sleep=time.
 
 
 def lift_capture(
-    bus, policy, codec, motors, lift_deg, cap, ticks, period_s, sleep=time.sleep
+    bus, policy, codec, motors, lift_deg, cap, ticks, period_s, sleep=time.sleep, clamp=clamp_step
 ) -> dict:
     """From a padded support at the worst pose: hold, lift by lift_deg (LeRobot degrees) at
     `cap` per period, sample Present_Load while the lifted goal streams, lower, torque off."""
@@ -126,12 +127,23 @@ def lift_capture(
     lifted = {m: start[m] + float(lift_deg.get(m, 0.0)) for m in motors}
     goal = codec.encode(lifted)
     try:
-        ramp(bus, codec, start, lifted, cap, period_s, sleep)
-        samples = stream(bus, motors, ("Present_Load",), ticks, period_s, goal, sleep)
-        ramp(bus, codec, lifted, start, cap, period_s, sleep)
+        ramp(bus, codec, start, lifted, cap, period_s, sleep, clamp)
+        samples = stream(
+            bus, motors, ("Present_Load", "Present_Position"), ticks, period_s, goal, sleep
+        )
+        ramp(bus, codec, lifted, start, cap, period_s, sleep, clamp)
     finally:
         torque_off(bus, policy, motors)
-    return {"start": present, "lifted": goal, "load": [s["Present_Load"] for s in samples]}
+    return {
+        "start": present,
+        "lifted": goal,
+        "load": [s["Present_Load"] for s in samples],
+        "position": [s["Present_Position"] for s in samples],
+        "calibration": {
+            m: {"range_min": j.range_min, "range_max": j.range_max, "drive_mode": 0}
+            for m, j in codec.joints.items()
+        },
+    }
 
 
 def grip_capture(

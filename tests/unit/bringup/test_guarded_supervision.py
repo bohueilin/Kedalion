@@ -412,3 +412,34 @@ def test_runtime_warning_window_ages_on_ticks_without_a_fresh_action(tmp_path, f
     for _ in range(limits.ticks(monitor.saturation_window_s)):
         robot.hold_tick()
     assert machine.state is State.AUTONOMOUS_SUPERVISED
+
+
+def test_measured_tracking_error_holds_against_previous_sent_goal(tmp_path, fake_bimanual):
+    limits = LIMITS.model_copy(
+        update={"tracking_error": dict.fromkeys((k.removesuffix(".pos") for k in KEYS), 1.5)}
+    )
+    robot, machine, _ = session(tmp_path, fake_bimanual, limits=limits)
+    robot.send_action({KEYS[0]: 5.0, KEYS[1]: 10.0})
+    assert machine.state is State.TELEOP_RECORD  # a new proposal is not tracking error
+    fake_bimanual.positions[KEYS[0]] = 3.5
+    robot.get_observation()
+    assert machine.state is State.TELEOP_RECORD  # exact bound
+    fake_bimanual.positions[KEYS[0]] = 3.4
+    robot.get_observation()
+    robot.send_action({KEYS[0]: 20.0, KEYS[1]: 10.0})
+    assert machine.state is State.HOLD and robot.hold_reason == "TRACKING_ERROR"
+    assert robot.last_applied[KEYS[0]] == 5.0
+
+
+def test_mode_entry_refreshes_the_measured_per_motor_caps(tmp_path, fake_bimanual):
+    measured = {
+        mode: {k.removesuffix(".pos"): value for k in KEYS}
+        for mode, value in (("TELEOP", 2.0), ("AUTONOMOUS", 1.2), ("PARK", 0.4), ("RECOVERY", 0.4))
+    }
+    robot, machine, _ = session(
+        tmp_path, fake_bimanual, limits=LIMITS.model_copy(update={"measured_caps": measured})
+    )
+    robot.send_action({KEYS[0]: 10.0, KEYS[1]: 10.0})
+    assert robot.last_applied[KEYS[0]] == 2.0
+    robot._mode_change(State.AUTONOMOUS_SUPERVISED)
+    assert robot.caps[KEYS[0]] == 1.2

@@ -1,4 +1,4 @@
-Next item: Run 3 P1-4 (measured speed caps, tracking error and commissioning speed).
+Next item: Run 3 P1-5 (Block-1 and authorized pre-EEM acceptance tiers).
 
 # Implementation notes
 
@@ -2264,3 +2264,44 @@ Owner decision received during this item: authorize a narrow pre-EEM acceptance 
 calibration and `torque_hw payload-gate`, requiring all Week-0 records, S4, current-session
 S2, the named supervising human and D-08 arming. All other Block-1 commands retain the EEM
 requirement. P1-5/P1-7 will implement this exception to resolve their dependency cycle.
+
+### P1-4 — Task 7.50 speed caps, tracking error and commissioning speed
+
+Task 7.50 measures per-motor `1.5 x p99.9(abs(a_t - a_previous))` from reviewer-kept
+pilot episodes, requiring 10 episodes and 10,000 ticks. Differences reset at each episode.
+It seals sidecars, review labels, limits and rules; the RECORDED `block1-16-speed-caps`
+record binds the report. Freeze re-derives the report, checks the captured config digests,
+bumps `config_version` and invalidates the old clamp-warning threshold. TELEOP/AUTONOMOUS/
+PARK/RECOVERY arm ratios stay 5:3:1:1; gripper ratios remain equal, as Table 8a S6 specifies.
+A motor with zero demonstrated p99.9 motion refuses the freeze; no positive floor is guessed.
+Both cap resolvers, single-arm PARK and hold ramps consume the per-motor values, and mode
+entry refreshes cached caps only after successful register mode entry.
+
+Task 7.40 hold capture now retains raw positions and its calibration ranges alongside the
+held goal. A separate `tracking` freeze derives each motor's bound as 1.5 times its largest
+observed holding error from both followers, in degrees or gripper units. Normal session
+preflight refuses TBD tracking bounds. GuardedRobot compares fresh positions with the
+previous sent target and enters class-A HOLD above the bound; equality passes and HOLD does
+not recenter. Zero measured error remains zero. Partial measured maps refuse validation.
+
+The commissioning limiter shortens the joint-limited step until all FK link origins,
+geometry centres and sites meet 0.25 m/s divided by the configured loop rate. Recording
+`--commissioning` (also `--cage`), self-tests, their PARK moves and the hold-load lift/lower
+ramps use it. Passive per-unit mapping identification precedes powered commissioning motion;
+completed cage acceptance is not a prerequisite. These are commanded model keypoints;
+physical validation remains ready for the owner, not executed.
+
+Red: speed/tracking freeze tests → 3 failed (missing module); tracking/hold/FK regressions
+→ 3 failed, 30 passed (no HOLD, absent positions, missing limiter); TELEOP preflight →
+1 failed, 7 passed (no tracking refusal); measured initial caps → 1 failed, 44 passed
+(5 instead of 2); partial map → 1 failed, 3 passed (accepted incomplete map).
+Green: focused set → 46 passed in 1.07s. Full suite → 1009 passed, 2 deselected in 12.28s.
+Ruff check passed; format → 308 files already formatted; public-text scan → 0 problems.
+
+Owner procedures (not executed), before normal recording and then before Task 7.49:
+
+```sh
+uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/hold-load" --frozen-by "$OPERATOR"
+uv run python -m kedalion.bringup.speed_caps measure --session-dir "$ARCHIVE/sessions/$SESSION" --review "$ARCHIVE/pilot-review.json" --evidence-dir "$ARCHIVE/speed-caps" --run-id block1-speed-caps-1
+uv run python -m kedalion.bringup.speed_caps freeze --evidence-dir "$ARCHIVE/speed-caps" --frozen-by "$OPERATOR"
+```

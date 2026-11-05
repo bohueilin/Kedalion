@@ -1,5 +1,20 @@
 # Commissioning (Block 1)
 
+S6 commissioning motion uses `record_driver record --commissioning` (also enabled by
+`--cage`), every in-process self-test, and the hold-load lift/lower ramps. The limiter
+checks link origins, geometry centres and model sites against 0.25 m/s divided by the
+configured loop rate (Table 8a S6). Identify the per-unit joint maps passively after
+calibration and before the acceptance payload or other commissioning motion; this does
+not require a completed cage acceptance record. The FK bound is on commanded model
+keypoints; physical acceptance remains an owner procedure, not executed.
+
+Before normal recording, freeze tracking error from the Task 7.40 hold capture using
+`uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/hold-load" --frozen-by "$OPERATOR"`.
+It uses the held goal and actual position samples of both followers; an unmeasured bound
+refuses session preflight. A lag above the per-motor bound enters HOLD and retains the
+previous sent goal. After the kept pilot, Task 7.50 measures and freezes speed caps before
+Task 7.49; changing caps invalidates the clamp-warning threshold.
+
 ## Register manifest (appendix Table 2)
 
 Rule: every EEPROM write happens once, with torque off and `Lock` = 0, followed by a power cycle

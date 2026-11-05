@@ -69,7 +69,7 @@ def park_tick(bus: "MotorBus", codec: RawCodec, run: ParkRun, limits: LimitsConf
     run.previous = present
     if run.still_ticks >= limits.ticks(park.still_s):
         return ParkOutcome.AT_REST
-    run.target, _ = clamp_step(run.target, rest, limits.caps_for(State.PARKING, motors))
+    run.target, _ = clamp_step(run.target, rest, limits.caps_for(State.PARKING, motors, run.arm))
     bus.sync_write("Goal_Position", codec.encode(run.target))
     run.ticks += 1
     return ParkOutcome.MOVING

@@ -39,3 +39,9 @@ clamp_warning:  # Run 3 D-A: measured window-counter rule for Table 8c SOFT_CLAM
   floor_ticks: 2  # Run 3 D-A; Table 8c says not per-cycle, to avoid chatter
   min_ticks: 10000  # Table 5: >= 10,000 samples for a p99.9
   min_episodes: 100  # Table 4a Task 1: 100 accepted demonstrations; Run 3 D-A
+speed_caps:
+  percentile: 0.999  # Table 8a S6: per-motor p99.9 of demonstrated action steps
+  factor: 1.5  # Table 8a S6: 1.5 x p99.9
+  min_ticks: 10000  # Table 5: >= 10,000 samples for a p99.9
+  min_episodes: 10  # Table 6 pilot: 10 reviewer-kept episodes; Run 3 D-D
+  tracking_factor: 1.5  # Table 8a S6: fault detector above 1.5 x measured holding error

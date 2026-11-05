@@ -9,12 +9,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
-from kedalion.safety.limiter import LimitsConfig, is_gripper
+from kedalion.safety.limiter import LimitsConfig
 
 
 def caps_for_mode(limits_path: Path, mode: str, action_keys: Iterable[str]) -> dict[str, float]:
-    modes = LimitsConfig.from_yaml(Path(limits_path)).modes
-    if mode not in modes:
-        raise KeyError(f"{limits_path}: no caps for mode {mode}")
-    caps = modes[mode]
-    return {key: caps.gripper if is_gripper(key) else caps.arm for key in action_keys}
+    return LimitsConfig.from_yaml(Path(limits_path)).caps_for_mode(mode, action_keys)

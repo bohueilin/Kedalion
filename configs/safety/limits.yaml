@@ -16,6 +16,9 @@ modes:  # max step per tick against the last SENT target (Table 8a S6; values la
   RECOVERY:
     arm: 1.0  # Table 8a S6: RECOVERY 1 deg/tick (operator jog step 0.5 deg/tick, Table 8c)
     gripper: 5.0  # Table 8a S6: gripper 5 units/tick
+measured_caps: TBD-measure  # Table 8a S6; Task 7.50, per-motor, replaces mode priors after pilot
+tracking_error: TBD-measure  # Table 8a S6: 1.5 x measured holding error, per motor in its units
+commissioning_keypoint_m_s: 0.25  # Table 8a S6 commissioning keypoint speed limit
 clamp_monitor:
   saturation_consecutive_ticks: 10  # Table 8b class A: >= 10 consecutive clamped ticks
   saturation_window_s: 1.0  # Table 8b class A: > 50 % of ticks in 1 s

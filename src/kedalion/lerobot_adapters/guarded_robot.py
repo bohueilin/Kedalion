@@ -96,6 +96,8 @@ class GuardedRobot:
         self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
         self._clamp_monitor = None
         if supervisor is not None:
+            if self._mode is not None and isinstance(supervisor.limits.measured_caps, dict):
+                self._caps = supervisor.limits.caps_for_mode(self._mode, self._caps)
             cfg = supervisor.limits.clamp_monitor
             self._clamp_monitor = ClampMonitor(
                 cfg, supervisor.limits.loop_hz, warning=cfg.warning_clamped_ticks_in_window != TBD
@@ -201,6 +203,13 @@ class GuardedRobot:
             if opened and self._last_sent is not None:
                 self._last_sent.update(opened)  # Table 8b class C: HOLD re-sends the open jaws
                 self.flags.append("PINCH_RELEASE")
+        if self._supervisor is not None and self._last_sent is not None and self.state in STREAMING:
+            bounds = self._supervisor.limits.tracking_error
+            if isinstance(bounds, dict) and any(
+                abs(self._last_sent[k] - float(obs[k])) > bounds[k.removesuffix(".pos")]
+                for k in self._last_sent
+            ):
+                self._latch("TRACKING_ERROR")  # Table 8a S6, class A; keep the previous goal
         self._last_obs = obs
         return obs
 
@@ -262,6 +271,7 @@ class GuardedRobot:
                 self._react(Level.HOLD, reason)
         else:
             self._mode = mode  # only a written and read-back mode counts; a failed one is retried
+            self._caps = self._supervisor.limits.caps_for_mode(mode, self._caps)
 
     def _watch_clamp(self, clamped: set[str], gap: float) -> None:
         """Table 8b/8c: one observation per streaming tick, after the nominal and cage clamp."""
@@ -309,6 +319,7 @@ class GuardedRobot:
             return dict(self._last_sent)  # a write would switch a re-powered servo on (Table 2)
         if state is State.PARKING:
             target = self._supervisor.park_step(self._last_sent, self._last_obs or {}, self.ticks)
+            target, _ = self._clamp(self._last_sent, target, self._caps)
             flags.append("PARK")
         elif self.holding or proposed is None:
             target = dict(self._last_sent)

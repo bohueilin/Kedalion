@@ -82,7 +82,10 @@ def hold_load(args: argparse.Namespace) -> int:
         root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
     )
     policy = load_write_policy(root / REGISTERS)
-    cap = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").modes["PARK"].arm
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
     ticks = round(1.0 / period_s(root))  # one second of samples at the Table 5 loop rate
     captures = {}
     with beating(root) as link:
@@ -102,10 +105,11 @@ def hold_load(args: argparse.Namespace) -> int:
                     codec,
                     MOTORS,
                     lift,
-                    cap,
+                    limits.caps_for_mode("PARK", MOTORS, name),
                     ticks,
                     period_s(root),
                     sleep=fed(link.feed),
+                    clamp=clamps[name],
                 )
             finally:
                 raw.disconnect(disable_torque=False)

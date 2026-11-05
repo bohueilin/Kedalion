@@ -263,6 +263,7 @@ def main(argv=None) -> int:
     parser.add_argument("--hw-session", type=Path)  # SHADOW: human-issued session authority
     parser.add_argument("--train-repo-id")
     parser.add_argument("--train-root")
+    parser.add_argument("--commissioning", action="store_true")  # Table 8a S6 keypoint speed
     parser.add_argument("--cage", action="store_true")  # Table 8e row 3 commissioning only
     parser.add_argument("--root", default=".")
     args = parser.parse_args(argv)
@@ -327,9 +328,14 @@ def main(argv=None) -> int:
         sidecar_cfg["telemetry_registers"],
         frame_hash_stride=sidecar_cfg["frame_hash_stride"],
     )
+    from kedalion.safety.limiter import clamp_step
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
+    commissioning = args.commissioning or args.cage
     robot = GuardedRobot(
         sidecar,
         caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        clamp=build_commissioning_limiter(root) if commissioning else clamp_step,
         cage_check=build_cage_check(root) if args.cage else None,  # Table 8e row 3 jogs (S9)
         liveness=LivenessMonitor(LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")),
         slot_ns=NS_PER_S // recording.fps,

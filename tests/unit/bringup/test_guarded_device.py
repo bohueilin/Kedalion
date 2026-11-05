@@ -100,3 +100,10 @@ def test_autonomous_preflight_refuses_an_unmeasured_clamp_warning(device_module)
 
     with pytest.raises(NotMeasuredError, match="warning_clamped_ticks_in_window"):
         device_module.preflight(REPO, "AUTONOMOUS")
+
+
+def test_teleop_preflight_refuses_unmeasured_tracking_error(device_module):
+    from kedalion.safety.config import NotMeasuredError
+
+    with pytest.raises(NotMeasuredError, match="tracking_error"):
+        device_module.preflight(REPO, "TELEOP")

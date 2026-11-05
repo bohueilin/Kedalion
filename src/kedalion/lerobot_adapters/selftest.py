@@ -333,6 +333,9 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
     root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
     require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
     preflight(root, "TELEOP")
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
+    commissioning_clamp = build_commissioning_limiter(root)
     cage_check = build_cage_check(root) if cage else None  # row 3 (S9): refused before energizing
     rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
     ports = bind_ports(
@@ -372,6 +375,7 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
     robot = GuardedRobot(
         sidecar,
         caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        clamp=commissioning_clamp,
         cage_check=cage_check,  # row 3 chunk trials (S9)
         liveness=LivenessMonitor(live),  # Table 5, every tick
         slot_ns=NS_PER_S // live.loop_hz,
