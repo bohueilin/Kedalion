@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 1.
+Next task: G7 Task 7.34 Step 4.
 
 # Implementation notes
 
@@ -546,4 +546,11 @@ public text: 0 problem(s).
 
 
 - Task 7.33 Steps 17–21: expected missing-blend attribute error observed; then 41 feed/config/guard tests passed (38 planned plus the 3 Task 7.23 regressions); lint and format passed.
+
+
+- Checkpoint after Task 7.33: 852 passed, 2 deselected in 5.58s; ruff check
+  passed; 253 files already formatted; public text: 0 problem(s). Working tree
+  clean, git remote -v empty, 165 local commits.
+- Task 7.34 Steps 1–3: guarded-device settings, cage helper and joint ranges
+  compile, lint and format passed; boundary tests 22 passed. No device opened.
 
