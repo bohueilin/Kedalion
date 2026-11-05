@@ -1,4 +1,4 @@
-Next task: G2 Task 2.2 Step 1.
+Next task: G2 Task 2.3 Step 1.
 
 # Implementation notes
 
@@ -89,3 +89,4 @@ Next task: G2 Task 2.2 Step 1.
 ## G2 progress
 
 - Task 2.1: expected 2 collection errors observed; 34 passed; lint passed; 8 files already formatted.
+- Task 2.2: expected missing-trace-module error observed; 12 passed; lint and format passed.
