@@ -1,4 +1,4 @@
-Next task: G7 Task 7.12 Step 1.
+Next task: G7 Task 7.13 Step 1.
 
 # Implementation notes
 
@@ -284,4 +284,13 @@ public text: 0 problem(s).
   format passed. Hardware test collection with the not-hardware selection
   produced 1 deselected and exit code 5 as planned. Step 6 is ready for the owner,
   not executed: no adapter was queried or bound, and no hardware test ran.
+
+
+- Task 7.12: expected missing-module error observed; planned 5 tests then passed.
+  Correction: Step 3 measured from the last successful read, which is a lower
+  bound and cannot establish Table 8a S2's 100 ms maximum. Measure through the
+  first failed read's completion, including its timeout. Strengthened the two
+  original latency assertions from 59/179 ms to 61/181 ms and added delayed-poll
+  and long-read regressions. Before correction: 4 failed, 3 passed; afterward:
+  7 passed, lint and format passed. No threshold or assertion was removed.
 
