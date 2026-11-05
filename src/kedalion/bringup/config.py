@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
+from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class _Model(BaseModel):
@@ -95,6 +97,23 @@ class PolicyFeedSettings(_Model):
     computation_s: float
     constraint_s: float
     switch_interval_s: float
+    aggregate: Literal["weighted_average", "latest_only"]
+    blend_old_weight: float
+    blend_new_weight: float
+
+    @model_validator(mode="after")
+    def _convex(self) -> PolicyFeedSettings:
+        weights = (self.blend_old_weight, self.blend_new_weight)
+        if min(weights) < 0 or not math.isclose(sum(weights), 1.0):
+            raise ValueError(f"blend weights {weights} must be >= 0 and sum to 1 (convex blend)")
+        return self
+
+    @property
+    def blend(self) -> tuple[float, float] | None:
+        """(old, new) weights for the overlap of two chunks; None: latest_only replaces."""
+        if self.aggregate == "latest_only":
+            return None
+        return (self.blend_old_weight, self.blend_new_weight)
 
 
 class Block1Config(_Model):

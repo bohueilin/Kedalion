@@ -14,12 +14,17 @@ actuation clock, and the policy process delivers action chunks off the clock
    section of configs/safety/limits.yaml). A refused chunk is not committed and is a class-A
    HOLD through the Supervisor;
 3. commit it: action j of a chunk predicted from the observation of tick t is the action for
-   tick t + j, actions for ticks already gone are dropped, and the newer chunk replaces what is
-   left of the older one (lerobot's async client with aggregate_fn_name=latest_only,
-   async_inference/configs.py:29-33 and robot_client.py:224-267; its default weighted_average
-   blends 0.3 old + 0.7 new, design 3.5's temporal blend, which this feed does not do); no
-   temporal ensembling (Table 4a lab value; Table 5: ACT remote needs
-   ensembling off);
+   tick t + j and actions for ticks already gone are dropped. Where the newer chunk overlaps
+   what is left of the older one, the committed action is the weighted average old_weight x old
+   + new_weight x new (design 3.5 "pop next action (temporal blend)", Table 5 "chunk pop +
+   temporal blending"; the weights of the policy_feed section of configs/bringup/block1.yaml
+   are lerobot 0.6.1's async client default, aggregate_fn_name=weighted_average, 0.3 / 0.7,
+   async_inference/configs.py:29-34 and 141-144, applied by robot_client.py:224-267 and 334);
+   the newer chunk's later actions are kept as they are, and the rest of the older one is
+   dropped. aggregate latest_only (configs.py:31) replaces the overlap instead. The screening
+   of step 2 checks the newer chunk's own actions; a blended action is checked by
+   GuardedRobot's per-tick limiter and cage before its write (step 4). ACT's own temporal
+   ensembling stays off (Table 4a lab value; Table 5: ACT remote needs ensembling off);
 4. send this tick's action through GuardedRobot.send_action (clamp, cage, HOLD latch), or, with
    nothing committed for this tick, GuardedRobot.hold_tick: the deadline turns > 2 empty ticks
    into HOLD (Table 8b class A; Table 8e row 4) and the policy grace into FAULT_LATCHED (Table 8e
@@ -46,19 +51,30 @@ from kedalion.safety.states import Signal
 
 
 class ChunkQueue:
-    """Committed actions by tick; a newer chunk replaces what is left of the older one."""
+    """Committed actions by tick. A newer chunk's actions blend with the older chunk's on the
+    ticks both cover (blend = (old weight, new weight)); blend None replaces them."""
 
-    def __init__(self) -> None:
+    def __init__(self, blend: tuple[float, float] | None = None) -> None:
         self._actions: dict[int, dict[str, float]] = {}
         self.commits = 0
+        self.blend = blend
 
     def commit(self, obs_tick: int, actions: Sequence[Mapping[str, float]], now: int) -> int:
-        """Keep the actions for ticks >= now; return how many were committed."""
-        self._actions = {
-            obs_tick + j: dict(action) for j, action in enumerate(actions) if obs_tick + j >= now
-        }
+        """Keep the actions for ticks >= now, blended where an older one is committed; return
+        how many were committed."""
+        old, new = self._actions, {}
+        for j, action in enumerate(actions):
+            tick = obs_tick + j
+            if tick < now:
+                continue
+            values = {k: float(v) for k, v in action.items()}
+            if self.blend is not None and tick in old:
+                w_old, w_new = self.blend
+                values = {k: w_old * old[tick][k] + w_new * v for k, v in values.items()}
+            new[tick] = values
+        self._actions = new
         self.commits += 1
-        return len(self._actions)
+        return len(new)
 
     def pop(self, tick: int) -> dict[str, float] | None:
         """This tick's action (None: nothing committed for it); older ones are dropped."""
@@ -128,12 +144,13 @@ class PolicyFeed:
         ranges: Mapping[str, tuple[float, float]],
         refill_at: int,
         grace_ticks: int,
+        blend: tuple[float, float] | None,
         payload: Callable[[dict[str, Any]], Any] = lambda obs: obs,
     ) -> None:
         self.link, self.supervisor = link, supervisor
         self.ranges, self.refill_at, self.grace_ticks = dict(ranges), refill_at, grace_ticks
         self.payload = payload
-        self.queue = ChunkQueue()
+        self.queue = ChunkQueue(blend)  # Block1Config.policy_feed.blend (temporal blend)
         self._first_request: int | None = None
         limits = supervisor.limits
         self._monitor = limits.clamp_monitor

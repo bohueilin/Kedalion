@@ -22,3 +22,6 @@ policy_feed:                # the decoupled policy process (design 3.5)
   computation_s: 0.002      # appendix Table 5 Mach time-constraint row: computation 2 ms
   constraint_s: 0.005       # appendix Table 5 Mach time-constraint row: constraint 5 ms
   switch_interval_s: 0.0005 # appendix Table 5 GIL row: sys.setswitchinterval(0.0005-0.001)
+  aggregate: weighted_average # design 3.5 temporal blend; lerobot 0.6.1 async client default (async_inference/configs.py:141-144)
+  blend_old_weight: 0.3     # lerobot 0.6.1 weighted_average: 0.3 * old + 0.7 * new (async_inference/configs.py:30)
+  blend_new_weight: 0.7     # same entry; aggregate latest_only replaces instead (async_inference/configs.py:31)

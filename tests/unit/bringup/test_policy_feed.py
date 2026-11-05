@@ -1,6 +1,9 @@
+import math
 from pathlib import Path
 
-from kedalion.bringup.config import Block1Config
+import pytest
+
+from kedalion.bringup.config import Block1Config, PolicyFeedSettings
 from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.policy_feed import ChunkQueue, PolicyFeed, screen_chunk
 from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
@@ -17,6 +20,7 @@ SLOT = 1_000_000_000 // LIVENESS.loop_hz
 HOLD_STILL = {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0}  # the fake's pose
 RANGES = {"left_shoulder_pan.pos": (-90.0, 90.0), "left_gripper.pos": (0.0, 100.0)}
 CAPS = {"left_shoulder_pan.pos": 5.0, "left_gripper.pos": 5.0}  # TELEOP caps (Table 8a S6)
+FEED = Block1Config.from_yaml(REPO / "configs/bringup/block1.yaml").policy_feed
 
 
 def test_shipped_policy_feed_settings():
@@ -70,7 +74,7 @@ def test_screen_refuses_a_chunk_that_saturates_the_clamp():
     assert screen(far) == ["CLAMP_SATURATED:chunk action 15 16 clamped in 1 s"]
 
 
-def session(tmp_path, fake_bimanual, policy_fakes, **robot_kwargs):
+def session(tmp_path, fake_bimanual, policy_fakes, blend=FEED.blend, **robot_kwargs):
     clock_class, link_class = policy_fakes
     clock = clock_class(SLOT)
     machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
@@ -82,7 +86,7 @@ def session(tmp_path, fake_bimanual, policy_fakes, **robot_kwargs):
     robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock, **robot_kwargs)
     link = link_class(clock, HOLD_STILL)
     grace = round(cfg.policy_grace_s * LIVENESS.loop_hz)
-    feed = PolicyFeed(link, supervisor, ranges=RANGES, refill_at=12, grace_ticks=grace)
+    feed = PolicyFeed(link, supervisor, ranges=RANGES, refill_at=12, grace_ticks=grace, blend=blend)
     return robot, supervisor, link, feed
 
 
@@ -163,3 +167,36 @@ def test_no_first_chunk_within_the_grace_latches_the_fault(tmp_path, fake_bimanu
     link.take = lambda: None  # the policy process accepts the request and never answers
     run(feed, robot, 31)
     assert link.requests == [0] and reactions(supervisor) == [(30, "FAULT_LATCHED")]
+
+
+def test_shipped_feed_blends_overlapping_chunks_with_lerobots_default_weights():
+    assert (FEED.aggregate, FEED.blend) == ("weighted_average", (0.3, 0.7))  # configs.py:30
+    assert FEED.model_copy(update={"aggregate": "latest_only"}).blend is None
+    with pytest.raises(ValueError, match="sum to 1"):
+        PolicyFeedSettings.model_validate(FEED.model_dump() | {"blend_new_weight": 0.8})
+
+
+def test_queue_blends_the_overlap_and_keeps_the_newer_tail():
+    queue = ChunkQueue(FEED.blend)
+    queue.commit(0, [{"a": 0.0}] * 10, now=0)  # ticks 0-9
+    assert queue.commit(5, [{"a": 10.0}] * 10, now=6) == 9  # ticks 6-14; 6-9 overlap
+    w_old, w_new = FEED.blend
+    played = [queue.pop(tick)["a"] for tick in range(6, 15)]
+    assert played == pytest.approx([w_old * 0.0 + w_new * 10.0] * 4 + [10.0] * 5)
+
+
+def test_blended_actions_pass_the_limiter_and_the_cage_before_the_write(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    def cage(target):  # holds only the blended value 0.3 x 0 + 0.7 x 10
+        return "HOLD" if math.isclose(target["left_shoulder_pan.pos"], 7.0) else "OK"
+
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes, cage_check=cage)
+    run(feed, robot, 12)  # the first chunk (pan 0) plays; the refill is requested on tick 12
+    link.target = {"left_shoulder_pan.pos": 10.0, "left_gripper.pos": 10.0}
+    steps = run(feed, robot, 4)
+    assert steps[1].refused == () and feed.queue.commits == 2  # the raw chunk passes screening
+    sent = [s["left_shoulder_pan.pos"] for s in fake_bimanual.sent]
+    assert sent[-4:] == [0.0, 5.0, 5.0, 5.0]  # tick 13: 7.0 clamped to 5; 14: the cage holds 7.0
+    assert reactions(supervisor) == [(14, "HOLD")] and max(sent) == 5.0
+    assert supervisor.reactions[0]["reason"] == "CAGE_HIT"

@@ -1,4 +1,4 @@
-Next task: G7 Task 7.33 Step 17.
+Next task: G7 Task 7.34 Step 1.
 
 # Implementation notes
 
@@ -543,4 +543,7 @@ public text: 0 problem(s).
 
 
 - Task 7.33 Steps 11–16: expected missing-PolicyFeed import error observed; then 37 feed/guard tests passed (34 planned plus the 3 Task 7.23 register-poll regressions); lint and format passed.
+
+
+- Task 7.33 Steps 17–21: expected missing-blend attribute error observed; then 41 feed/config/guard tests passed (38 planned plus the 3 Task 7.23 regressions); lint and format passed.
 
