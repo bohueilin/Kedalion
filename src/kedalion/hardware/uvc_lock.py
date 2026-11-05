@@ -3,6 +3,7 @@
 Run with `uv run --with macuvc==0.1.0 python -m kedalion.hardware.uvc_lock ...` from Terminal.app.
 API per macuvc 0.1.0 README (facts-sim-env.md 2.3): uvc.device_list(), uvc.Capture(uid),
 cap.controls[i].display_name / .value (GET_CUR / SET_CUR; a failed request returns None).
+lock_camera and read_camera are the Table 6 photometric-lock helpers of the record driver.
 """
 
 from __future__ import annotations
@@ -13,17 +14,43 @@ from pathlib import Path
 import uvc_avf as uvc
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.gate1_records import apply_lock, read_lock
 
 AUTO_EXPOSURE = "Auto Exposure Mode"
 EXPOSURE = "Absolute Exposure Time"
 
 
-def _controls(name: str) -> tuple[object, dict]:
-    """(capture, controls by display name). The caller keeps the capture alive: each macuvc
+def _controls(name: str, serial: str | None = None) -> tuple[object, dict]:
+    """(capture, controls by display name) of the one device whose name contains `name` (and
+    whose serialNumber is `serial` when given). The caller keeps the capture alive: each macuvc
     Control holds only a weakref to it (uvc_avf/__init__.py:381)."""
-    device = next(d for d in uvc.device_list() if name in d["name"])
-    capture = uvc.Capture(device["uid"])
+    devices = [
+        d
+        for d in uvc.device_list()
+        if name in d["name"] and (serial is None or d["serialNumber"] == serial)
+    ]
+    if len(devices) != 1:
+        raise LookupError(f"{len(devices)} UVC devices match name {name!r}, serial {serial!r}")
+    capture = uvc.Capture(devices[0]["uid"])
     return capture, {c.display_name: c for c in capture.controls}
+
+
+def lock_camera(name: str, serial: str, settings: dict[str, int]) -> dict[str, int]:
+    """Table 6 photometric lock after a connect: SET_CUR in order, then the GET_CUR read-back."""
+    capture, controls = _controls(name, serial)
+    try:
+        return apply_lock(controls, settings)
+    finally:
+        capture.close()
+
+
+def read_camera(name: str, serial: str, names: list[str]) -> dict[str, int]:
+    """GET_CUR read-back of the locked controls, e.g. after each episode."""
+    capture, controls = _controls(name, serial)
+    try:
+        return read_lock(controls, names)
+    finally:
+        capture.close()
 
 
 def main(argv=None) -> int:

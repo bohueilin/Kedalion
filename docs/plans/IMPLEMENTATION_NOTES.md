@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 10.
+Next task: G7 Task 7.27 Step 13.
 
 # Implementation notes
 
@@ -420,4 +420,7 @@ public text: 0 problem(s).
 
 
 - Task 7.27 Steps 7–9: guarded session supervisor wiring compile, lint and format passed; no hardware calls ran.
+
+
+- Task 7.27 Steps 10–12: encoder check and UVC lock helpers compile, lint and format passed; no camera or decode procedure ran.
 
