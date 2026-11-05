@@ -1,4 +1,4 @@
-Next task: G1 Task 1.4 Step 1.
+Next task: G1 Task 1.5 Step 1.
 
 # Implementation notes
 
@@ -16,6 +16,9 @@ Next task: G1 Task 1.4 Step 1.
   digests exactly matched all six constants. The hash command ran in a non-login
   shell; no names were written to any file. Then 45 passed; lint and format passed.
 
+- G1 Task 1.4: expected six missing-attribute failures and boundary import error
+  observed; implementation passed 7 tests; planted text violation was detected.
+
 ## Plan corrections
 
 - G1 Task 1.3 Step 5: the plan expected 6 files already formatted; actual output
@@ -23,6 +26,10 @@ Next task: G1 Task 1.4 Step 1.
   additional file. Retain the document and include it in named-path staging; do not
   change formatter configuration or tests. Later formatter file counts also include
   this additional Markdown file.
+
+- G1 Task 1.4 Step 5: omit `rmdir docs` after removing the planted probe because
+  this required progress document already occupies `docs/plans/`. Preserve it; the
+  probe alone is removed. This changes only empty-directory cleanup.
 
 ## STOP gates
 

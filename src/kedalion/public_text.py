@@ -7,11 +7,18 @@ only inside a fenced code block of a Markdown file or on a line that carries ALL
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import os
 import re
+import subprocess
+from pathlib import Path
 from typing import NamedTuple
 
 ALLOW_MARKER = "claims-policy:allow"
+
+# Machine-written files whose package names would trip the claim rules (a CA-bundle package).
+CLAIMS_EXEMPT_PATHS: frozenset[str] = frozenset({"uv.lock"})
 
 # Banned claim words (design H-10; plan hard rule 2). Each pattern starts with \b directly
 # before its word, so this source text does not match itself. "live" and "compliance" are
@@ -122,3 +129,80 @@ def private_term_violations(text: str, digests: frozenset[str] = PRIVATE_TERM_SH
                 if digest in digests:
                     hits.append(Hit(number, "private-name", f"sha256:{digest[:12]}"))
     return hits
+
+
+def _git(root: Path, *args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True).stdout
+
+
+def _decode_text(data: bytes) -> str | None:
+    """UTF-8 text, or None for binary content (a NUL byte or invalid UTF-8)."""
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def scan_text(rel_path: str, text: str) -> list[str]:
+    hits = local_path_violations(text) + private_term_violations(text)
+    if rel_path not in CLAIMS_EXEMPT_PATHS:
+        hits += claim_violations(text, markdown=rel_path.endswith(".md"))
+    return [f"{rel_path}:{hit.line}: {hit.kind}: {hit.detail}" for hit in sorted(hits)]
+
+
+def scan_repo(root: Path) -> list[str]:
+    """Scan every tracked file and every untracked file that .gitignore does not exclude."""
+    listing = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    problems: list[str] = []
+    for rel_path in sorted({os.fsdecode(item) for item in listing.split(b"\0") if item}):
+        path = root / rel_path
+        if path.is_symlink():
+            text: str | None = os.readlink(path)
+        elif path.is_file():
+            text = _decode_text(path.read_bytes())
+        else:
+            continue  # deleted from the working tree but still in the index
+        if text is not None:
+            problems += scan_text(rel_path, text)
+    return problems
+
+
+def scan_history(root: Path) -> list[str]:
+    """Scan every blob reachable from any ref: a public flip publishes the whole history."""
+    problems: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for commit in _git(root, "rev-list", "--all").decode("ascii").split():
+        for entry in _git(root, "ls-tree", "-r", "-z", commit).split(b"\0"):
+            if not entry:
+                continue
+            meta, raw_path = entry.split(b"\t", 1)
+            _mode, kind, blob = meta.decode("ascii").split()
+            rel_path = os.fsdecode(raw_path)
+            if kind != "blob" or (rel_path, blob) in seen:
+                continue
+            seen.add((rel_path, blob))
+            text = _decode_text(_git(root, "cat-file", "blob", blob))
+            if text is not None:
+                problems += [f"{commit[:12]} {p}" for p in scan_text(rel_path, text)]
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m kedalion.public_text",
+        description="Report banned claim words, local paths and private names in public text.",
+    )
+    parser.add_argument("--root", type=Path, default=Path("."), help="repository root")
+    parser.add_argument("--history", action="store_true", help="scan every commit instead")
+    args = parser.parse_args(argv)
+    problems = scan_history(args.root) if args.history else scan_repo(args.root)
+    for problem in problems:
+        print(problem)
+    print(f"public text: {len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
