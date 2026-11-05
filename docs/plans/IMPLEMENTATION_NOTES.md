@@ -1,4 +1,4 @@
-Next task: G6 Task 6.3 Step 1.
+Next task: G6 Task 6.4 Step 1.
 
 # Implementation notes
 
@@ -215,3 +215,4 @@ public text: 0 problem(s).
   failures (4 failed), fetched all 22 files with pinned digests unchanged, then
   4 passed. Fetch output: verified and wrote 22 files.
 - Task 6.2: expected missing-package collection error observed; then 4 passed, including the compiler-warning refusal and pinned timestep.
+- Task 6.3: expected missing-module collection error observed; then 4 passed. Physical mass and placement inputs remain TBD-measure.

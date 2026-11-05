@@ -1,0 +1,32 @@
+# Simulation settings for the replay gate and the software cage (plan section G6).
+# Everything computed with this file is sim-only evidence (appendix Table 9).
+# Each value cites its source; TBD-measure values come from a Week-0/Block-1 evidence file.
+schema_version: 1
+model:
+  xml: third_party/menagerie/robotstudio_so101/so101.xml
+  menagerie_commit: 3abca2e302625cec9429c49806121ea2855cef81  # Table 9 "Model of record"
+  xml_sha256: 982c02c027ec0c62d3459d0a6eb00dfb7dc13a451992e72ce99addc71f209805  # Table 9
+  right_base_offset_m: TBD-measure  # Table 9 "Deliverable 2": measured base-to-base transform
+  right_base_yaw_rad: TBD-measure  # same Week-0 measurement as right_base_offset_m
+  mass_audit:
+    appendix_model_total_kg: 0.644  # Table 9 "Hygiene checks": model 0.644 kg
+    max_relative_deviation: 0.10  # Table 9 "Hygiene checks": > 10 % re-runs every gravity number
+    scale_measured_kg:
+      left: TBD-measure  # kitchen-scale mass of the built left follower (Table 9; design 3.3)
+      right: TBD-measure  # kitchen-scale mass of the built right follower
+cage:
+  table_geom: table
+  link_bodies: [upper_arm, lower_arm, wrist, camera_mount]  # S9: arm, forearm, wrist, camera mount
+  jaw_bodies: [gripper, moving_jaw_so101_v1]  # S9 jaw geoms, by so101.xml body name
+  table_link_hold_m: 0.015  # Table 8a S9: >= 15 mm above the table
+  table_jaw_hold_m: -0.005  # Table 8a S9: jaw default z_table - 5 mm (towel pinch)
+  inter_arm_hold_m: 0.040  # Table 8a S9: inter-arm >= 40 mm
+  gripper_gripper_floor_m: 0.005  # Table 8a S9: gripper-vs-gripper floor 5 mm
+  gripper_gripper_demo_margin_m: 0.010  # Table 8a S9: (min observed in accepted demos) - 10 mm
+  gripper_gripper_min_observed_m: TBD-measure  # min gripper_gripper distance, accepted demos
+  slow_factor: 2.0  # Table 8a S9: halve speed at 2x threshold, HOLD at threshold
+replay:
+  rated_torque_nm: 0.98  # Table 9 "Deliverable 1": rated torque of the installed SKU at 12 V
+  torque_joints: [shoulder_lift, elbow_flex]  # Table 9 "Deliverable 1"
+  grasp_site: gripperframe  # so101.xml site taken as the grasp point (Table 9 "Deliverable 1")
+  payload_kg: TBD-measure  # task object on the kitchen scale; S5 caps it at 0.120 / 0.150 kg
