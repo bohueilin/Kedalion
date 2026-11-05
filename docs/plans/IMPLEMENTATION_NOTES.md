@@ -1,4 +1,4 @@
-Next task: G7 Task 7.33 Step 6.
+Next task: G7 Task 7.33 Step 11.
 
 # Implementation notes
 
@@ -537,4 +537,7 @@ public text: 0 problem(s).
   added tests. Committed separately to record the reviewed correction.
 
 - Task 7.33 Steps 1–5: expected missing-policy_feed error observed; then 3 queue/config tests passed; lint and format passed.
+
+
+- Task 7.33 Steps 6–10: expected missing-screen_chunk error observed; then 5 tests passed; lint and format passed.
 

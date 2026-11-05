@@ -33,7 +33,12 @@ FAULT_LATCHED); the policy owns no transition. No lerobot import here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import math
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
+
+from kedalion.safety.limiter import ClampMonitorConfig, clamp_step
+from kedalion.safety.states import Signal
 
 
 class ChunkQueue:
@@ -59,3 +64,42 @@ class ChunkQueue:
     def remaining(self, tick: int) -> int:
         """Actions committed for the ticks after `tick`."""
         return sum(t > tick for t in self._actions)
+
+
+def screen_chunk(
+    actions: Sequence[Mapping[str, float]],
+    start: Mapping[str, float],
+    caps: Mapping[str, float],
+    ranges: Mapping[str, tuple[float, float]],
+    monitor: ClampMonitorConfig,
+    window_ticks: int,
+    cage: Callable[[dict[str, float]], str] | None = None,
+) -> list[str]:
+    """Reasons to refuse the chunk (empty: commit it); see the module docstring, step 2."""
+    keys = set(caps)
+    for j, action in enumerate(actions):
+        values = {k: float(v) for k, v in action.items()}
+        if set(values) != keys or not all(math.isfinite(v) for v in values.values()):
+            return [f"CHUNK_INVALID:action {j} keys {sorted(values)}"]
+        for key, (low, high) in ranges.items():
+            if key in values and not low <= values[key] <= high:
+                return [f"{Signal.CAGE_HIT}:chunk action {j} {key}={values[key]} range"]
+        if cage is not None and cage(values) == "HOLD":
+            return [f"{Signal.CAGE_HIT}:chunk action {j}"]
+    if not actions:
+        return []
+    target = {k: float(start.get(k, actions[0][k])) for k in caps}
+    window: deque[bool] = deque(maxlen=window_ticks)
+    run, previous = 0, math.inf
+    for j, action in enumerate(actions):
+        proposed = {k: float(action[k]) for k in caps}
+        target, clamped = clamp_step(target, proposed, dict(caps))
+        error = max(abs(proposed[k] - target[k]) for k in caps)
+        run = (run + 1 if error >= previous else 1) if clamped else 0
+        previous = error if clamped else math.inf
+        window.append(bool(clamped))
+        if run >= monitor.saturation_consecutive_ticks:
+            return [f"{Signal.CLAMP_SATURATED}:chunk action {j} run {run}"]
+        if sum(window) > monitor.saturation_window_fraction * window_ticks:
+            return [f"{Signal.CLAMP_SATURATED}:chunk action {j} {sum(window)} clamped in 1 s"]
+    return []
