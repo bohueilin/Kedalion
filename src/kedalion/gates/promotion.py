@@ -10,13 +10,22 @@ any envelope, latency or watchdog failure; SHADOW divergence caps the verdict at
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from kedalion.experiments.spec import Sha256
+from kedalion.gates.gate2_common import (
+    Gate2Result,
+    InvalidEvidence,
+    read_json,
+    read_jsonl,
+    run_gate,
+)
 from kedalion.gates.gate2_thresholds import (
     EnvelopeThresholds,
+    Gate2Thresholds,
     InjectionThresholds,
     LatencyThresholds,
     ShadowThresholds,
@@ -183,3 +192,52 @@ def _shadow(
             )
         ]
     return []
+
+
+def evaluate_promotion(bundle_dir: Path, thresholds: Gate2Thresholds) -> Gate2Result:
+    return run_gate(
+        "promotion",
+        Path(bundle_dir),
+        PROMOTION_FILES,
+        lambda d: _evaluate(d, thresholds),
+    )
+
+
+def _evaluate(
+    bundle_dir: Path, thresholds: Gate2Thresholds
+) -> tuple[list[Finding], dict[str, Any]]:
+    limits = thresholds.promotion
+    header = read_json(bundle_dir, "promotion.json", PromotionHeader)
+    if header.gate_thresholds_digest != thresholds.digest():
+        raise InvalidEvidence(
+            "thresholds.version",
+            f"bundle binds thresholds {header.gate_thresholds_digest}, the gate runs version "
+            f"{thresholds.gate_thresholds_version} ({thresholds.digest()})",
+        )
+    ticks = read_jsonl(bundle_dir, "ticks.jsonl", TickRecord)
+    frames = read_jsonl(bundle_dir, "envelope.jsonl", EnvelopeFrame)
+    injections = read_jsonl(bundle_dir, "injections.jsonl", InjectionRecord)
+    if [row.tick for row in ticks] != list(range(len(ticks))):
+        raise InvalidEvidence("ticks.sequence", "ticks.jsonl tick indices are not 0..n-1 in order")
+    unknown = sorted({row.injection_class for row in injections} - set(limits.injections.classes))
+    if unknown:
+        raise InvalidEvidence("injections.unknown_class", f"no thresholds for classes {unknown}")
+    early = [
+        row.seed
+        for row in injections
+        if row.reaction_tick is not None and row.reaction_tick < row.deadline_tick
+    ]
+    if early:
+        raise InvalidEvidence("injections.sequence", f"reaction before deadline for seeds {early}")
+    measurements: dict[str, Any] = {
+        "checkpoint_digest": header.checkpoint_digest,
+        "gate_thresholds_version": thresholds.gate_thresholds_version,
+        "percentile_method": "nearest-rank",
+    }
+    findings = [
+        *_latency(ticks, limits.latency, measurements),
+        *_envelope(frames, limits.envelope, measurements),
+        *_injections(injections, limits.injections, measurements),
+        *_shadow(ticks, limits.shadow, measurements),
+    ]
+    return findings, measurements

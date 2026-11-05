@@ -1,4 +1,4 @@
-Next task: G3 Task 3.12 Step 21.
+Next task: G3 Task 3.13 Step 1.
 
 # Implementation notes
 
@@ -130,3 +130,4 @@ public text: 0 problem(s).
 - Task 3.12 Steps 6–10: expected missing-promotion-module error observed; 2 passed; lint and format passed.
 - Task 3.12 Steps 11–15: expected missing-_envelope import error observed; 3 passed; lint and format passed.
 - Task 3.12 Steps 16–20: expected missing-_injections import error observed; 4 passed; lint and format passed.
+- Task 3.12 Steps 21–25: expected missing-evaluate_promotion import error observed; 7 passed; lint and format passed.
