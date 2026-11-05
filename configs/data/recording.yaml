@@ -1,0 +1,17 @@
+# Recording and video-codec settings (design D-18: freeze the codec before episode one, because
+# LeRobot persists the first episode's encoder settings). The encoder values are LeRobot 0.6.1's
+# VideoEncoderConfig defaults (lerobot src/lerobot/configs/video.py:86-99 at v0.6.1); they become
+# binding only when the Week-0 storage step measures bytes per episode and the owner sets frozen.
+schema_version: 1
+frozen: false
+fps: 30                      # appendix Table 5 design rule: fps = 30 end to end
+rgb_encoder:
+  vcodec: libsvtav1          # lerobot configs/video.py:89 default
+  pix_fmt: yuv420p           # lerobot configs/video.py:90 default
+  g: 2                       # lerobot configs/video.py:91 default
+  crf: 30                    # lerobot configs/video.py:92 default
+  preset: null               # lerobot configs/video.py:93 default (svtav1 preset 12 applied, :47, :108-110)
+  fast_decode: 0             # lerobot configs/video.py:94 default
+streaming_encoding: false    # DatasetRecordConfig default (lerobot configs/dataset.py:24-89)
+measured_bytes_per_episode: TBD-measure
+measured_episode_s: TBD-measure
