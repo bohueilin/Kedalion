@@ -1,4 +1,4 @@
-Next task: G7 Task 7.24 Step 26.
+Next task: G7 Task 7.25 Step 1.
 
 # Implementation notes
 
@@ -399,3 +399,5 @@ public text: 0 problem(s).
 - Task 7.24 Steps 16–20: expected missing-gate1_records error observed; then 1 lock-config test passed; lint and format passed. Purchased-camera measurements remain TBD-measure.
 
 - Task 7.24 Steps 21–25: expected missing-baseline_wait_s import error observed; then 2 tests passed; lint and format passed.
+
+- Task 7.24 Steps 26–30: expected missing-grey_level import error observed; then 7 record tests passed and 41 combined records/sidecar/boundary tests passed; lint and format passed. All observations were synthetic test data.

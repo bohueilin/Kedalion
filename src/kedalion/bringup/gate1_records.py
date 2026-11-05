@@ -31,6 +31,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict
 
 from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE
+from kedalion.gates.episode_qa import PhotometricLock
 
 TBD = "TBD-measure"
 
@@ -79,6 +80,30 @@ def apply_lock(controls: Mapping[str, Any], settings: Mapping[str, int]) -> dict
     for name, value in settings.items():
         controls[name].value = value
     return read_lock(controls, settings)
+
+
+def grey_level(frame: Any, roi: Sequence[int]) -> float:
+    """Mean pixel value of the grey card region [x0, y0, x1, y1] of one frame (rows, columns)."""
+    x0, y0, x1, y1 = roi
+    region = frame[y0:y1, x0:x1]
+    if region.size == 0:
+        raise ValueError(f"grey card region {list(roi)} is empty")
+    return float(region.mean())
+
+
+def photometric_lock(
+    written: Mapping[str, int],
+    readback: Mapping[str, int],
+    lux: tuple[float, float],
+    grey: tuple[float, float],
+) -> PhotometricLock:
+    """G4's record; lux and grey are (before, after) the session's illuminance step."""
+    return PhotometricLock(
+        written=dict(written),
+        readback=dict(readback),
+        illuminance_step_ratio=lux[1] / lux[0],
+        image_step_ratio=grey[1] / grey[0],
+    )
 
 
 def baseline_wait_s(telemetry_log: Sequence[tuple[int, Mapping[str, Any]]], now_ns: int) -> float:
