@@ -9,13 +9,14 @@ from __future__ import annotations
 import hashlib
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import mujoco
+import numpy as np
 import yaml
-from pydantic import BeforeValidator
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 TIMESTEP_S = 1.0 / 300.0  # Table 9 "Pins": 1/300 s = 10 substeps at 30 Hz
 # LeRobot motor names in qpos order = so101.xml joint names (Table 9 "Model of record").
@@ -101,3 +102,89 @@ def bimanual_model(
         frame = parent.worldbody.add_frame(name=f"{prefix}mount", pos=pos, quat=quat)
         parent.attach(child, prefix=prefix, frame=frame)
     return _compile(parent)
+
+
+GRIPPER_FULL_SCALE = 100.0  # Table 9 "Gripper and units": LeRobot's gripper is linear 0-100
+
+
+class MappingNotIdentified(ValueError):
+    """A joint-map value is still TBD-measure."""
+
+
+class BodyJointMap(BaseModel):
+    """q_model = scale * deg2rad(q_lerobot) + offset_rad (Table 9 "Gripper and units")."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    scale: float
+    offset_rad: float
+
+
+class GripperMap(BaseModel):
+    """Affine jaw map: LeRobot 0 -> model_rad_at_0, LeRobot 100 -> model_rad_at_100."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_rad_at_0: TbdFloat
+    model_rad_at_100: TbdFloat
+
+
+class UnitMap(BaseModel):
+    """Joint map of one physical follower; Table 9 requires it identified per unit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    status: Literal["identity-assumption", "identified"]
+    evidence: str | None = None
+    shoulder_pan: BodyJointMap
+    shoulder_lift: BodyJointMap
+    elbow_flex: BodyJointMap
+    wrist_flex: BodyJointMap
+    wrist_roll: BodyJointMap
+    gripper: GripperMap
+
+
+class JointMapping(BaseModel):
+    """Ordered (prefix, unit map) pairs; the order is the model's qpos order."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    arms: tuple[tuple[str, UnitMap], ...]
+
+    @classmethod
+    def single(cls, unit: UnitMap) -> JointMapping:
+        return cls(arms=(("", unit),))
+
+    @classmethod
+    def bimanual(cls, left: UnitMap, right: UnitMap) -> JointMapping:
+        return cls(arms=(("left_", left), ("right_", right)))
+
+    def model_joint_names(self) -> list[str]:
+        return [f"{prefix}{motor}" for prefix, _ in self.arms for motor in MOTORS]
+
+    def lerobot_keys(self) -> list[str]:
+        return [f"{name}.pos" for name in self.model_joint_names()]
+
+    def status(self) -> dict[str, str]:
+        return {(prefix.rstrip("_") or "single"): unit.status for prefix, unit in self.arms}
+
+
+def load_unit_maps(path: str | Path) -> dict[str, UnitMap]:
+    units = load_config_section(path, "units")
+    return {name: UnitMap.model_validate(unit) for name, unit in units.items()}
+
+
+def lerobot_to_model(q_deg: Mapping[str, float], mapping: JointMapping) -> np.ndarray:
+    """LeRobot `.pos` values (degrees; gripper 0-100) -> model qpos (radians) in qpos order."""
+    out: list[float] = []
+    for prefix, unit in mapping.arms:
+        for motor in MOTORS:
+            key = f"{prefix}{motor}.pos"
+            if key not in q_deg:
+                raise KeyError(f"missing LeRobot key {key!r}")
+            value = float(q_deg[key])
+            joint_map = getattr(unit, motor)
+            if isinstance(joint_map, GripperMap):
+                lo, hi = joint_map.model_rad_at_0, joint_map.model_rad_at_100
+                if lo is None or hi is None:
+                    raise MappingNotIdentified(f"{prefix}gripper map is {TBD}")
+                out.append(lo + (hi - lo) * value / GRIPPER_FULL_SCALE)
+            else:
+                out.append(joint_map.scale * math.radians(value) + joint_map.offset_rad)
+    return np.asarray(out, dtype=np.float64)

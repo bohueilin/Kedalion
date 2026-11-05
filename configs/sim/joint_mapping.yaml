@@ -1,0 +1,27 @@
+# Per-unit LeRobot -> so101.xml joint map (appendix Table 9 "Gripper and units"). Sim-only use.
+# Body joints: q_model = scale * deg2rad(q_lerobot) + offset_rad.
+# Gripper: affine, LeRobot 0 -> model_rad_at_0, LeRobot 100 -> model_rad_at_100.
+# status identity-assumption: scale 1 / offset 0 is LeRobot's RobotKinematics assumption (Table 9);
+# the gripper endpoints are so101.xml's gripper hinge range (Table 9: -10 deg .. +100 deg), assumed
+# to coincide with the calibrated 0..100. Every value is TBD-measure per physical unit: replace it
+# with the identified value, set status: identified and evidence: <exit record path>.
+schema_version: 1
+units:
+  left:
+    status: identity-assumption
+    evidence: null
+    shoulder_pan: {scale: 1.0, offset_rad: 0.0}
+    shoulder_lift: {scale: 1.0, offset_rad: 0.0}
+    elbow_flex: {scale: 1.0, offset_rad: 0.0}
+    wrist_flex: {scale: 1.0, offset_rad: 0.0}
+    wrist_roll: {scale: 1.0, offset_rad: 0.0}
+    gripper: {model_rad_at_0: -0.174533, model_rad_at_100: 1.7453292}
+  right:
+    status: identity-assumption
+    evidence: null
+    shoulder_pan: {scale: 1.0, offset_rad: 0.0}
+    shoulder_lift: {scale: 1.0, offset_rad: 0.0}
+    elbow_flex: {scale: 1.0, offset_rad: 0.0}
+    wrist_flex: {scale: 1.0, offset_rad: 0.0}
+    wrist_roll: {scale: 1.0, offset_rad: 0.0}
+    gripper: {model_rad_at_0: -0.174533, model_rad_at_100: 1.7453292}
