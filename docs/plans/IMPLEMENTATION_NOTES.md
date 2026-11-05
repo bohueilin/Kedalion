@@ -1,4 +1,4 @@
-Next task: G7 Task 7.29 Step 1.
+Next task: G7 Task 7.30 Step 1.
 
 # Implementation notes
 
@@ -459,4 +459,7 @@ public text: 0 problem(s).
   passed; lint and format passed. Steps 6–8 are ready for the owner, not executed:
   training measurements and Stage A require admitted measured datasets; recording
   requires the physical rig and supervising human. No subprocess training ran.
+
+
+- Task 7.29: compile, lint and format passed; boundary tests 22 passed. Step 4 timing on the trained checkpoint is ready for the owner, not executed.
 
