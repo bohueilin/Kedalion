@@ -1,4 +1,4 @@
-Next task: G7 Task 7.35 Step 11.
+Next task: G7 Task 7.35 Step 16.
 
 # Implementation notes
 
@@ -663,4 +663,10 @@ public text: 0 problem(s).
   Table 8e commissioning. Require the re-derived outcome to be PASS before
   importing its rows. FAIL, RECORDED and INVALID_EVIDENCE cases first failed
   to refuse, then all 5 tests passed; lint and format passed.
+
+
+- Task 7.35 Steps 11–15: expected missing-write_promotion_bundle error
+  observed. Updated the two test calls to supply the actual selected digest
+  required by Task 7.31; their assertions are unchanged. Then 9 passed
+  (6 planned plus 3 commissioning-outcome regressions); lint and format passed.
 

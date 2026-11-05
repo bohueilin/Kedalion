@@ -35,10 +35,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kedalion.evidence.bundle import verify_bundle
+from kedalion.evidence.bundle import seal_bundle, verify_bundle
+from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from kedalion.evidence.trace import write_chain
 from kedalion.exit_criteria import EXIT_DIR, load_exit_record, sha256sums_digest
 from kedalion.experiments.spec import Sha256
-from kedalion.gates.promotion import InjectionRecord
+from kedalion.gates.gate2_thresholds import Gate2Thresholds
+from kedalion.gates.promotion import InjectionRecord, evaluate_promotion
 
 NS_PER_MS = 1_000_000  # unit conversion
 FrameCheck = Callable[[Mapping[str, float]], Iterable[str]]
@@ -147,3 +150,51 @@ def injection_rows(
             }
         )
     return rows, steps
+
+
+def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
+    path.write_bytes(b"".join(canonical_json_bytes(row) + b"\n" for row in rows))
+
+
+def write_promotion_bundle(
+    bundle_dir: Path,
+    shadow_path: Path,
+    check: FrameCheck,
+    injection_evidence: Sequence[Path],
+    *,
+    root: Path,
+    session_dir: Path,
+    thresholds: Gate2Thresholds,
+    divergence_limit: float | None,
+    envelope_inputs: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Write and seal the bundle; returns the stored verdict (G3's evaluate_promotion)."""
+    shadow_bytes = Path(shadow_path).read_bytes()
+    record = ShadowRecord.model_validate_json(shadow_bytes)
+    injections, injection_steps = injection_rows(root, session_dir, injection_evidence)
+    frames = envelope_rows(record, check)
+    bundle_dir = Path(bundle_dir)
+    bundle_dir.mkdir(parents=True, exist_ok=False)
+    header = {
+        "kind": "PROMOTION",
+        "checkpoint_digest": record.checkpoint_sha256,
+        "gate_thresholds_digest": thresholds.digest(),
+    }
+    (bundle_dir / "promotion.json").write_bytes(canonical_json_bytes(header) + b"\n")
+    _write_jsonl(bundle_dir / "ticks.jsonl", tick_rows(record, divergence_limit))
+    _write_jsonl(bundle_dir / "envelope.jsonl", frames)
+    _write_jsonl(bundle_dir / "injections.jsonl", injections)
+    shadow_step = {
+        "step": "shadow_record",
+        "sha256": sha256_hex(shadow_bytes),
+        "ticks": len(record.ticks),
+        "chunks": len(record.chunks),
+        "divergence_limit": divergence_limit,
+    }
+    envelope_step = {
+        "step": "envelope_check",
+        "frames": len(frames),
+        "inputs": dict(envelope_inputs),
+    }
+    write_chain(bundle_dir / "steps.jsonl", [shadow_step, envelope_step, *injection_steps])
+    return seal_bundle(bundle_dir, lambda d: evaluate_promotion(d, thresholds).to_json_dict())

@@ -1,8 +1,11 @@
+import json
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
 
+from kedalion.bringup.eval_cli import _promotion_verdict
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.promotion_bundle import (
     ShadowChunk,
@@ -11,9 +14,14 @@ from kedalion.bringup.promotion_bundle import (
     envelope_rows,
     injection_rows,
     tick_rows,
+    write_promotion_bundle,
 )
+from kedalion.bringup.shadow import shadow_record
+from kedalion.evidence.bundle import write_manifest, write_sha256sums
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+from kedalion.gates.promotion import evaluate_promotion
+from kedalion.lerobot_adapters.shadow_tap import ShadowTap
 
 REPO = Path(__file__).resolve().parents[3]
 THRESHOLDS = Gate2Thresholds.from_yaml(REPO / DEFAULT_THRESHOLDS_PATH)
@@ -124,3 +132,123 @@ def test_injection_rows_refuse_a_bound_nonpassing_exit_record(root, tmp_path, ch
     path.write_bytes(canonical_json_bytes(record.model_dump(mode="json")) + b"\n")
     with pytest.raises(ValueError, match="exit record.*PASS"):
         injection_rows(root, session, [evidence])
+
+
+INPUTS = {"sim_config_sha256": "e" * 64, "payload_kg": 0.0}  # synthetic envelope inputs
+
+
+def shadow_file(tmp_path, fake_bimanual, step_clock, predicted=ACTION):
+    """A real ShadowTap over the fakes for min_ticks ticks; one chunk (the worker is held)."""
+    release = threading.Event()
+
+    def predict(obs):
+        release.wait(timeout=5)
+        return [dict(predicted)] * 3
+
+    tap = ShadowTap(fake_bimanual, predict, clock=step_clock)
+    for _ in range(THRESHOLDS.promotion.latency.min_ticks):
+        tap.get_observation()
+        tap.send_action(dict(ACTION))
+    release.set()
+    tap.join()
+    path = tmp_path / "session" / "shadow.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(canonical_json_bytes(shadow_record(tap, (0, 10, 30), CKPT)) + b"\n")
+    return path
+
+
+def build(root, tmp_path, fake_bimanual, step_clock, predicted=ACTION):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock, predicted)
+    session = shadow.parent
+    evidence = [
+        injection_evidence(root, session, "8e-row5-01-camera-freeze", "camera_freeze"),
+        injection_evidence(root, session, "8e-row4-01-deadline-watchdog", "inference_stall"),
+    ]
+    verdict = write_promotion_bundle(
+        root / "bundle",
+        shadow,
+        lambda frame: [],
+        evidence,
+        root=root,
+        session_dir=session,
+        thresholds=THRESHOLDS,
+        divergence_limit=None,
+        envelope_inputs=INPUTS,
+    )
+    return root / "bundle", verdict
+
+
+def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    bundle, verdict = build(root, tmp_path, fake_bimanual, step_clock)
+    assert (verdict["verdict"], verdict["driving_finding"]) == ("PROVEN", "all_criteria_passed")
+    fresh = evaluate_promotion(bundle, THRESHOLDS)
+    assert fresh.to_json_dict() == json.loads((bundle / "verdict.json").read_bytes())
+    assert fresh.measurements["ticks"] == THRESHOLDS.promotion.latency.min_ticks
+    assert json.loads((bundle / "promotion.json").read_bytes())["checkpoint_digest"] == CKPT
+    steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
+    assert [s["step"] for s in steps] == [
+        "shadow_record",
+        "envelope_check",
+        "injection_log",
+        "injection_log",
+    ]
+    assert steps[1]["inputs"] == INPUTS  # the envelope check's inputs are chained
+    assert _promotion_verdict(root, bundle, {"checkpoints": [{"sha256": CKPT}]}, CKPT) == "PROVEN"
+    other = {"checkpoints": [{"sha256": "d" * 64}]}
+    assert _promotion_verdict(root, bundle, other, CKPT) == "INVALID_EVIDENCE"
+
+
+def test_a_divergent_prediction_caps_the_verdict_at_conditional(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    predicted = ACTION | {"left_shoulder_pan.pos": 4.0}
+    _, verdict = build(root, tmp_path, fake_bimanual, step_clock, predicted=predicted)
+    assert (verdict["verdict"], verdict["driving_finding"]) == ("CONDITIONAL", "shadow.divergence")
+
+
+def test_tampered_or_incomplete_bundle_is_invalid_evidence(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    bundle, _ = build(root, tmp_path, fake_bimanual, step_clock)
+    incomplete = shutil.copytree(bundle, root / "incomplete")
+    rechained = shutil.copytree(bundle, root / "rechained")
+    ticks = bundle / "ticks.jsonl"
+    ticks.write_bytes(ticks.read_bytes().replace(b'"tick":5}', b'"tick":6}', 1))
+    (incomplete / "injections.jsonl").unlink()
+    steps = rechained / "steps.jsonl"
+    rows = THRESHOLDS.promotion.injections.min_per_class
+    steps.write_bytes(steps.read_bytes().replace(b'"rows":%d' % rows, b'"rows":%d' % (rows + 1)))
+    for edited in (incomplete, rechained):
+        write_manifest(edited)  # a forger re-seals; the chain still breaks
+        write_sha256sums(edited)
+    expected = {
+        bundle: "evidence.integrity",
+        incomplete: "evidence.topology",
+        rechained: "evidence.integrity",
+    }
+    for path, finding in expected.items():
+        result = evaluate_promotion(path, THRESHOLDS)
+        assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", finding)
+
+
+def test_an_injection_log_without_its_exit_record_is_refused(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    stray = root / "stray"
+    seal_measurement(stray, {"summary.json": {"missed": 0}})
+    with pytest.raises(ValueError, match="no 8e-row exit record binds"):
+        write_promotion_bundle(
+            root / "bundle",
+            shadow,
+            lambda frame: [],
+            [stray],
+            root=root,
+            session_dir=shadow.parent,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "bundle").exists()
