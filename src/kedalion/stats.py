@@ -81,3 +81,31 @@ def mcnemar_exact_p(b: int, c: int) -> float:
         return 1.0
     tail = sum(math.comb(n, i) for i in range(min(b, c) + 1))
     return min(1.0, 2 * tail / 2**n)
+
+
+_CUMULATIVE_TOLERANCE = 1e-12  # float accumulation slack; no Table 7b vector lies within 0.002 of q
+
+
+def aa_band(p: float, n: int, q: float = 0.95) -> float:
+    """q-quantile of |k1/n - k2/n| for independent k1, k2 ~ Binomial(n, p) (A/A null, Table 7b).
+
+    Returns the smallest d = j / n with P(|k1 - k2| <= j) >= q (exact discrete quantile, not the
+    normal approximation).
+    """
+    if n <= 0:
+        raise ValueError(f"need n > 0, got {n}")
+    if not 0.0 <= p <= 1.0:
+        raise ValueError(f"need 0 <= p <= 1, got {p}")
+    if not 0.0 < q < 1.0:
+        raise ValueError(f"need 0 < q < 1, got {q}")
+    pmf = [_binom_pmf(i, n, p) for i in range(n + 1)]
+    mass = [0.0] * (n + 1)
+    for i, p_i in enumerate(pmf):
+        for j, p_j in enumerate(pmf):
+            mass[abs(i - j)] += p_i * p_j
+    cumulative = 0.0
+    for gap, gap_mass in enumerate(mass):
+        cumulative += gap_mass
+        if cumulative >= q - _CUMULATIVE_TOLERANCE:
+            return gap / n
+    return 1.0
