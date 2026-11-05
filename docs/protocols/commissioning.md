@@ -186,19 +186,23 @@ counting every missed trial and every trial short of 20 per kind. Common flags, 
   `8e-row4-01-deadline-watchdog` into the session directory and `injections.jsonl` (classes
   `deadline_watchdog` and `inference_stall`) into the sealed directory for the promotion bundle.
 
-Row 5 (camera freeze or loss) is per evaluation session too, as is row 1 through the S2 session
-test: after the injections, `uv run python -m kedalion.bringup.injection_logs --row 5 --sidecar
-<the session's sidecar file> --camera <camera name> --session-dir $ARCHIVE/sessions/$SESSION
---session-id $SESSION --supervising-human "<name>" --evidence-dir
-$ARCHIVE/sessions/$SESSION/8e-row5` derives the log (Task 7.43), seals it with the sidecar files
-and writes `8e-row5-01-camera-freeze` into the session directory with the session id as run id
-(the launcher reads rows 4 and 5 from the session directory and needs the run id to equal the
-session id). Camera freeze injection for row 5: unplug the camera USB during a supervised SHADOW run;
-expected reaction HOLD within 150 ms + 1 tick, with the sidecar flag `HOLD_LIVENESS_HOLD`
-(Table 5 camera age > 150 ms, from the driver's LivenessMonitor) or `READ_FAIL` with no goal
-write after it (lerobot's reader thread stops after 11 consecutive failed reads and `read_latest`
-then raises `RuntimeError`, cameras/opencv/camera_opencv.py:485-489, 597-599). `HOLD_FRAME_STALE` alone
-means only lerobot's own `read_latest(max_age_ms=500)` limit fired (camera_opencv.py:582-614),
-and the row fails. `eval_cli run` refuses to arm while any record of
-`kedalion.bringup.evaluation.COMMISSIONING_RECORDS` is missing or not PASS, or while row 4 or 5
-is missing for the session. Never heat a servo to test the thermal row.
+Row 5 is a per-session self-test at the start of every SHADOW and evaluation session,
+like row 4. It freezes one named camera's delivered frame and timestamp in-process for
+seeded intervals above camera_hold_s, scores HOLD within 2 ticks of the first stale
+sidecar tick, and ACK/resumes through the existing READY checks between 20 trials.
+No camera cable is touched by this test. With the common powered-command preconditions:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.selftest camera-freeze --camera <camera-name> --seed <seed> --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --work-dir $ARCHIVE/sessions/$SESSION/8e-row5-work
+uv run python -m kedalion.lerobot_adapters.selftest record --row 5 --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --work-dir $ARCHIVE/sessions/$SESSION/8e-row5-work --evidence-dir $ARCHIVE/sessions/$SESSION/8e-row5 --run-id $SESSION
+```
+
+The record is `8e-row5-01-camera-freeze`, with run id equal to the session id;
+`injections.jsonl` carries camera_freeze rows. Fewer than 20 or any missed reaction
+fails. Repeat rows 4 and 5 for each new session; min_per_class is unchanged.
+A USB unplug remains an optional physical observation, followed by
+`kedalion.bringup.injection_logs --row 5` with the raw sidecar and selected camera;
+it does not replace the in-process per-session trials. A generic bus failure with
+a fresh selected-camera stamp is not row-5 evidence.
+`eval_cli run` refuses when any commissioning record or either per-session row is
+missing or not PASS. All procedures here are ready for the owner, not executed.

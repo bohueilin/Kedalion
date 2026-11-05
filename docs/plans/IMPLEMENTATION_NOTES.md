@@ -1,4 +1,4 @@
-Next item: Run 3 P0-4 (per-session camera-freeze self-test). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P0-5 (leader alignment). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -1155,7 +1155,9 @@ commissioning supplement. Complete S5 weighing before hold-load or grasp capture
 and the S3 drop-test procedure before Task 7.34 Step 49's relay test. S14 power
 bring-up and row-6 bus-loss checks are also required commissioning records.
 Repeat S2 and S7 at session start and re-arm as the protocols require. Before each
-SHADOW/evaluation session, run and record row 4; perform row 5 in that same session.
+SHADOW/evaluation session, run and record selftest rows 4 and 5 in that same session.
+Run 3 P0-4 supersedes the older row-5 unplug instructions below; the USB observation
+is optional. The exact new self-test commands are in the commissioning supplement.
 The task-index owner inputs (hours per week, supervising human and second grader)
 remain owner arrangements.
 
@@ -1843,22 +1845,26 @@ counting every missed trial and every trial short of 20 per kind. Common flags, 
   `8e-row4-01-deadline-watchdog` into the session directory and `injections.jsonl` (classes
   `deadline_watchdog` and `inference_stall`) into the sealed directory for the promotion bundle.
 
-Row 5 (camera freeze or loss) is per evaluation session too, as is row 1 through the S2 session
-test: after the injections, `uv run python -m kedalion.bringup.injection_logs --row 5 --sidecar
-<the session's sidecar file> --camera <camera name> --session-dir $ARCHIVE/sessions/$SESSION
---session-id $SESSION --supervising-human "<name>" --evidence-dir
-$ARCHIVE/sessions/$SESSION/8e-row5` derives the log (Task 7.43), seals it with the sidecar files
-and writes `8e-row5-01-camera-freeze` into the session directory with the session id as run id
-(the launcher reads rows 4 and 5 from the session directory and needs the run id to equal the
-session id). Camera freeze injection for row 5: unplug the camera USB during a supervised SHADOW run;
-expected reaction HOLD within 150 ms + 1 tick, with the sidecar flag `HOLD_LIVENESS_HOLD`
-(Table 5 camera age > 150 ms, from the driver's LivenessMonitor) or `READ_FAIL` with no goal
-write after it (lerobot's reader thread stops after 11 consecutive failed reads and `read_latest`
-then raises `RuntimeError`, cameras/opencv/camera_opencv.py:485-489, 597-599). `HOLD_FRAME_STALE` alone
-means only lerobot's own `read_latest(max_age_ms=500)` limit fired (camera_opencv.py:582-614),
-and the row fails. `eval_cli run` refuses to arm while any record of
-`kedalion.bringup.evaluation.COMMISSIONING_RECORDS` is missing or not PASS, or while row 4 or 5
-is missing for the session. Never heat a servo to test the thermal row.
+Row 5 is a per-session self-test at the start of every SHADOW and evaluation session,
+like row 4. It freezes one named camera's delivered frame and timestamp in-process for
+seeded intervals above camera_hold_s, scores HOLD within 2 ticks of the first stale
+sidecar tick, and ACK/resumes through the existing READY checks between 20 trials.
+No camera cable is touched by this test. With the common powered-command preconditions:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.selftest camera-freeze --camera <camera-name> --seed <seed> --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --work-dir $ARCHIVE/sessions/$SESSION/8e-row5-work
+uv run python -m kedalion.lerobot_adapters.selftest record --row 5 --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION --supervising-human "<name>" --work-dir $ARCHIVE/sessions/$SESSION/8e-row5-work --evidence-dir $ARCHIVE/sessions/$SESSION/8e-row5 --run-id $SESSION
+```
+
+The record is `8e-row5-01-camera-freeze`, with run id equal to the session id;
+`injections.jsonl` carries camera_freeze rows. Fewer than 20 or any missed reaction
+fails. Repeat rows 4 and 5 for each new session; min_per_class is unchanged.
+A USB unplug remains an optional physical observation, followed by
+`kedalion.bringup.injection_logs --row 5` with the raw sidecar and selected camera;
+it does not replace the in-process per-session trials. A generic bus failure with
+a fresh selected-camera stamp is not row-5 evidence.
+`eval_cli run` refuses when any commissioning record or either per-session row is
+missing or not PASS. All procedures here are ready for the owner, not executed.
 
 Source: `docs/protocols/collection-sop.md`.
 
@@ -1977,7 +1983,8 @@ on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW ses
 the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
 `S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
 `selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
-start of this session) and `8e-row5-01-camera-freeze` PASS in this session, every commissioning
+start of this session) and `8e-row5-01-camera-freeze` (20 `selftest camera-freeze`
+trials followed by `selftest record --row 5`, also at this session start) PASS, every commissioning
 record of `docs/protocols/commissioning.md` PASS (`block1-06-cage-acceptance` and the Table 8e
 and 8a rows), ExperimentSpec bytes equal the frozen digest. `eval_cli run` then starts
 `kedalion.lerobot_adapters.rollout_driver` for the slot, its output in the slot's log only. The
@@ -2116,3 +2123,19 @@ HOLD exactly at deadline_tick and no missed trial. Early/late scorer tests now
 exercise the adjacent rejected ticks under the corrected deadline. Red: 2 failed,
 13 passed (long-slot trials and newly adjacent late fault). Green: 15 passed in
 0.10s; lint passed; 297 files already formatted. No physical policy-death run.
+
+### P0-4 — 20 in-process camera-freeze trials per session
+
+Added a named-camera freeze context on SidecarRobot that overrides both the
+delivered frame and its stamp without changing the camera object. The self-test
+runs seeded intervals above camera_hold_s through actual liveness, scores HOLD
+within the configured 2-tick class bound, restores fresh observations and uses
+ACK/READY resume between 20 trials. `selftest record --row 5` seals trials and
+camera_freeze injections, writes the session record with run id=session id, and
+fails below 20. The tests plant a missing detector and inspect actual sidecars
+and sealed evidence, rather than granting a fake HOLD. Added ROWS[5] and CLI.
+Commissioning, evaluation and the handoff now use both self-tests at session
+start; physical USB unplug and injection_logs row 5 remain optional observation.
+Red: 4 failed (missing wrapper/loop/CLI row). Green: 34 passed in 0.26s across
+camera-freeze, prior self-tests, sidecar and injection derivations. No rig run.
+Lint passed; 298 files already formatted; public text: 0 problem(s).

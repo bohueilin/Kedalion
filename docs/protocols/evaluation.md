@@ -23,7 +23,8 @@ on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW ses
 the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
 `S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
 `selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
-start of this session) and `8e-row5-01-camera-freeze` PASS in this session, every commissioning
+start of this session) and `8e-row5-01-camera-freeze` (20 `selftest camera-freeze`
+trials followed by `selftest record --row 5`, also at this session start) PASS, every commissioning
 record of `docs/protocols/commissioning.md` PASS (`block1-06-cage-acceptance` and the Table 8e
 and 8a rows), ExperimentSpec bytes equal the frozen digest. `eval_cli run` then starts
 `kedalion.lerobot_adapters.rollout_driver` for the slot, its output in the slot's log only. The

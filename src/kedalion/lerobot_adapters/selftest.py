@@ -1,6 +1,6 @@
-"""Commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 7, 8 and 9 on the rig.
+"""Commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 5, 7, 8 and 9 on the rig.
 
-`uv run python -m kedalion.lerobot_adapters.selftest stall|policy-death|cage-chunk|hold|relay|
+`uv run python -m kedalion.lerobot_adapters.selftest stall|camera-freeze|policy-death|cage-chunk|hold|relay|
  thermal|record --session-dir S --session-id ID --supervising-human NAME --work-dir W ...` from
 Terminal.app.
 Every powered command checks the energize preconditions, connects the followers through
@@ -8,7 +8,7 @@ kedalion.lerobot_adapters.guarded_session (serial timeouts, Table 2 registers wr
 read back, D-09 TELEOP session registers, D-08 heartbeat, G5's machine in TELEOP_RECORD), feeds
 G5's liveness monitor every tick (Table 5) and holds the followers still at the pose they rest
 in, except `thermal`, which follows the leader arms. Each trial appends one line to
-W/trials.jsonl; `record` seals W and writes the row's exit record (per session for row 4; row
+W/trials.jsonl; `record` seals W and writes the row's exit record (per session for rows 4 and 5; row
 3's record is written by kedalion.bringup.injection_logs). The loops run_stalls, run_deaths and
 run_cage_chunks import no lerobot and are tested over fakes; the rest needs the rig.
 
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 import signal
@@ -64,6 +65,7 @@ NS_PER_S = 1_000_000_000  # unit conversion
 START = State.TELEOP_RECORD
 ROWS = {  # row -> (criterion, per session); appendix Table 8e
     4: ("8e-row4-01-deadline-watchdog", True),
+    5: ("8e-row5-01-camera-freeze", True),
     7: ("8e-row7-01-policy-process-death", False),
     8: ("8e-row8-01-control-process-death", False),
     9: ("8e-row9-01-thermal-guard", False),
@@ -134,6 +136,55 @@ def run_stalls(
                 injection_class=injection_class,
             )
         )
+        _resume(robot, supervisor, guards)
+    return trials
+
+
+def run_camera_freezes(robot, supervisor, guards, camera, seeds, *, wait, max_latency):
+    """Row 5: seeded stale-frame intervals; score real sidecar HOLDs and ACK between trials."""
+    from kedalion.bringup.injection_logs import camera_rows
+
+    live = supervisor.liveness
+    minimum = math.floor(live.camera_hold_s * live.loop_hz) + 1
+    target = _still(robot)
+    trials = []
+    for seed in seeds:
+        robot.get_observation()
+        robot.send_action(target)
+        wait()
+        duration = minimum + max_latency + random.Random(seed).randint(1, max_latency + 1)
+        ticks = []
+        with robot.inner.freeze_camera(camera):
+            for _ in range(duration):
+                robot.get_observation()
+                robot.send_action(target)
+                ticks.append(dict(robot.inner.last_tick))
+                wait()
+        rows = camera_rows(ticks, camera, live.camera_hold_s)
+        row = (
+            rows[0]
+            if rows
+            else dict(
+                injection_class="camera_freeze",
+                deadline_tick=robot.ticks,
+                reaction_tick=None,
+                reaction=None,
+            )
+        )
+        reaction = row["reaction_tick"]
+        missed = (
+            len(rows) != 1
+            or row["reaction"] != "HOLD"
+            or reaction is None
+            or not 0 <= reaction - row["deadline_tick"] <= max_latency
+        )
+        trials.append(
+            row | dict(row=5, seed=seed, camera=camera, duration_ticks=duration, missed=missed)
+        )
+        # Flush a fresh frame before READY/ACK; the prior completed tick may still be stale.
+        robot.get_observation()
+        robot.send_action(target)
+        wait()
         _resume(robot, supervisor, guards)
     return trials
 
@@ -443,6 +494,30 @@ def stall(args: argparse.Namespace) -> int:
     return 0
 
 
+def camera_freeze(args: argparse.Namespace) -> int:
+    block1, classes = _limits(args)
+    robot, supervisor, guards, link, _, _ = _open(args)
+    try:
+        seeds = [args.seed + k for k in range(block1.selftest.trials_per_kind)]
+        trials = _on_clock(
+            lambda wait: run_camera_freezes(
+                robot,
+                supervisor,
+                guards,
+                args.camera,
+                seeds,
+                wait=wait,
+                max_latency=classes["camera_freeze"].max_latency_ticks,
+            ),
+            block1,
+            supervisor.liveness.loop_hz,
+        )
+    finally:
+        _close(robot, supervisor, link, None)
+    _append(Path(args.work_dir), trials)
+    return 0
+
+
 def policy_death(args: argparse.Namespace) -> int:
     from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, LeRobotMotorBus
     from kedalion.lerobot_adapters.guarded_session import follower_buses
@@ -648,6 +723,16 @@ def record(args: argparse.Namespace) -> int:
         (work / "injections.jsonl").write_bytes(lines)
     else:
         missed = missed_count(trials, cfg.trials_per_kind)
+    if args.row == 5:
+        keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
+        rows = [
+            {k: t[k] for k in keys}
+            | (dict(reaction_tick=None, reaction=None) if t["missed"] else {})
+            for t in trials
+        ]
+        (work / "injections.jsonl").write_bytes(
+            b"".join(canonical_json_bytes(row) + b"\n" for row in rows)
+        )
     evidence = Path(args.evidence_dir)
     seal_measurement(
         evidence,
@@ -677,6 +762,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     commands = {
         "stall": stall,
+        "camera-freeze": camera_freeze,
         "policy-death": policy_death,
         "cage-chunk": cage_chunk,
         "hold": hold,
@@ -694,6 +780,7 @@ def main(argv=None) -> int:
         if name not in ("hold", "record"):
             p.add_argument("--seed", type=int, required=True)
         p.set_defaults(func=fn)
+    sub.choices["camera-freeze"].add_argument("--camera", required=True)
     sub.choices["relay"].add_argument("--pid", type=int, required=True)
     sub.choices["thermal"].add_argument("--ambient-c", type=float, required=True)
     sub.choices["record"].add_argument("--row", type=int, choices=sorted(ROWS), required=True)

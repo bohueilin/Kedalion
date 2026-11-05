@@ -29,6 +29,7 @@ import hashlib
 import logging
 import time
 from collections.abc import Callable, Iterable
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any
 
@@ -99,6 +100,7 @@ class SidecarRobot:
         self._note_flags: list[str] = []
         self._cam_last: dict[str, int | None] = {}
         self._cam_seq: dict[str, int] = {}
+        self._camera_freezes: dict[str, tuple] = {}
         self.last_tick: dict[str, Any] | None = None
         self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
         self._retries = retry_counter()
@@ -163,11 +165,29 @@ class SidecarRobot:
             self._flush({}, {}, list(flags))
 
     # -- control surface -------------------------------------------------------
+    @contextmanager
+    def freeze_camera(self, name: str):
+        """Row 5: freeze the delivered frame and its timestamp, without changing the camera."""
+        if name not in self.cameras or name in self._camera_freezes:
+            raise ValueError(f"camera unavailable for freeze: {name}")
+        cam = self.cameras[name]
+        with cam.frame_lock:
+            stamp, frame = cam.latest_timestamp, cam.latest_frame
+            if stamp is None or frame is None:
+                raise ValueError(f"camera needs a fresh frame before freeze: {name}")
+            self._camera_freezes[name] = (stamp, frame.copy())
+        try:
+            yield
+        finally:
+            self._camera_freezes.pop(name)
+
     def _camera_fields(self) -> dict[str, Any]:
         fields: dict[str, Any] = {}
         for name, cam in self.cameras.items():
             with cam.frame_lock:
                 stamp, frame = cam.latest_timestamp, getattr(cam, "latest_frame", None)
+            if name in self._camera_freezes:
+                stamp, frame = self._camera_freezes[name]
             stamp_ns = None if stamp is None else int(stamp * 1e9)
             if stamp_ns is not None and stamp_ns != self._cam_last.get(name):
                 self._cam_seq[name] = self._cam_seq.get(name, 0) + 1
@@ -201,6 +221,8 @@ class SidecarRobot:
         start = self._clock()
         try:
             obs = self.inner.get_observation()
+            for name, (_, frame) in self._camera_freezes.items():
+                obs[name] = frame.copy()
             error = None
         except _BUS_ERRORS as exc:
             obs, error = None, f"{type(exc).__name__}: {exc}"
