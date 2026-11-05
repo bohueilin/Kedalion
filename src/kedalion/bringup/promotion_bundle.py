@@ -38,9 +38,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from kedalion.bringup.config import Block1Config
-from kedalion.evidence.bundle import seal_bundle, verify_bundle
+from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
-from kedalion.evidence.trace import write_chain
+from kedalion.evidence.provenance import seal_hardware_bundle
 from kedalion.exit_criteria import EXIT_DIR, load_exit_record, sha256sums_digest
 from kedalion.experiments.spec import Sha256
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
@@ -199,8 +199,15 @@ def write_promotion_bundle(
         "frames": len(frames),
         "inputs": dict(envelope_inputs),
     }
-    write_chain(bundle_dir / "steps.jsonl", [shadow_step, envelope_step, *injection_steps])
-    return seal_bundle(bundle_dir, lambda d: evaluate_promotion(d, thresholds).to_json_dict())
+    packet = json.loads((Path(session_dir) / "provenance.json").read_bytes())
+    if packet["authorization"]["checkpoint_digest"] != record.checkpoint_sha256:
+        raise ValueError("SHADOW authorization checkpoint differs from captured checkpoint")
+    return seal_hardware_bundle(
+        bundle_dir,
+        lambda d: evaluate_promotion(d, thresholds).to_json_dict(),
+        [shadow_step, envelope_step, *injection_steps],
+        {"shadow": packet},
+    )
 
 
 def envelope_check(args: argparse.Namespace) -> tuple[FrameCheck, dict[str, Any]]:

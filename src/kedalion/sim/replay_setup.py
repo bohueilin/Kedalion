@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import mujoco
+
 from kedalion.sim.cage import CageChecker, CageConfig
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import (
@@ -105,6 +107,8 @@ def build_replay(
     used = {unit: Path(calibrations[unit]) for unit in prefixes}
     placement |= {"payload_kg": payload}
     inputs = {
+        "mujoco_version": mujoco.__version__,
+        "menagerie_commit": settings.menagerie_commit,
         "xml_sha256": file_sha256(settings.xml),
         "sim_config_sha256": file_sha256(Path(sim_config)),
         "joint_mapping_sha256": file_sha256(Path(mapping)),

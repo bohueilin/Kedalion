@@ -11,7 +11,11 @@ REPO = Path(__file__).resolve().parents[3]
 
 @pytest.fixture
 def root(tmp_path):
-    for rel in ("tools/verify_bundle.py", "configs/bringup/block1.yaml"):
+    for rel in (
+        "tools/verify_bundle.py",
+        "configs/bringup/block1.yaml",
+        "configs/gates/episode_qa.yaml",
+    ):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
     return tmp_path
@@ -241,7 +245,19 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
         hw_session=str(root / "hw_session.json"),
     )
     launched = []
-    result = eval_cli.run_slot(args, launch=lambda command, log: launched.append(command) or 0)
+
+    def launch(command, log):
+        launched.append(command)
+        packet = {
+            "session_id": "sess-1",
+            "authorization": authorization,
+            "env": {"python": "fixture"},
+            "hardware_snapshot": {},
+        }
+        (session / "provenance.json").write_text(json.dumps(packet))
+        return 0
+
+    result = eval_cli.run_slot(args, launch=launch)
     if substitute:
         assert result == 2
         assert launched == []

@@ -1,6 +1,7 @@
 """Driver regressions using fake observations and clocks; no device access."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -226,3 +227,27 @@ def test_missing_temperature_refuses_without_an_endless_baseline_wait(driver, mo
     monkeypatch.setattr(driver.time, "sleep", no_wait)
     with pytest.raises(ValueError, match="thermal baseline"):
         driver._thermal_baseline(sidecar, 1.0)
+
+
+def test_adapter_provenance_requires_live_matching_authorization(tmp_path, monkeypatch, hw_packet):
+    from kedalion.lerobot_adapters import provenance
+
+    monkeypatch.setattr(provenance, "utc_now", lambda: "2026-01-01T12:00:00Z")
+    monkeypatch.setattr(provenance, "version", lambda name: "fixture-version")
+    session = tmp_path / "session"
+    session.mkdir()
+    auth = hw_packet["authorization"]
+    packet = provenance.write_session_provenance(
+        tmp_path, session, "sess-1", auth, "R. Roe", "c" * 64
+    )
+    assert json.loads((session / "provenance.json").read_bytes()) == packet
+    assert packet["env"]["torch"] == "fixture-version"
+    for change in (
+        {"expires_at": "2026-01-01T01:00:00Z"},
+        {"checkpoint_digest": "d" * 64},
+        {"supervising_human": "Different"},
+    ):
+        with pytest.raises(ValueError):
+            provenance.write_session_provenance(
+                tmp_path, session, "sess-1", auth | change, "R. Roe", "c" * 64
+            )

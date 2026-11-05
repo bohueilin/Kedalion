@@ -28,6 +28,7 @@ is never pushed (HF_HUB_OFFLINE=1, no push call).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -211,6 +212,17 @@ def main(argv=None) -> int:
             print(f"NOT ARMED: the policy process loaded other weights or a chunk other than {n}")
             return 2
         robot.connect()  # energize check, bring-up, ARM_AUTO (KedalionGuarded)
+        from kedalion.lerobot_adapters.provenance import write_session_provenance
+
+        authorization = json.loads(Path(args.armed_guards).read_bytes())["authorization"]
+        write_session_provenance(
+            root,
+            Path(args.session_dir),
+            args.session_id,
+            authorization,
+            args.supervising_human,
+            args.checkpoint_sha256,
+        )
         loop_hz = robot.supervisor.liveness.loop_hz
         sidecar = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text())
         _prepare_episode(robot, sidecar["telemetry_every_ticks"] / loop_hz)

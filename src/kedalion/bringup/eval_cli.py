@@ -165,6 +165,10 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     print(f"slot {slot['order']:03d}: IC {slot['ic_id']} alias {slot['alias']} (log hidden)")
     code = launch(command, evidence / "logs" / f"slot_{slot['order']:03d}.log")
     record = rollout_record(root, slot, assigned["sha256"], args.session_id, started, code, sidecar)
+    packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
+    if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
+        raise ValueError("captured provenance differs from the launch authorization/session")
+    _write(evidence / "logs" / f"slot_{slot['order']:03d}.provenance.json", packet)
     write_rollout_record(evidence, record)
     print(f"slot {slot['order']:03d} finished with exit code {code}")
     return code

@@ -42,7 +42,13 @@ def test_build_replay_checks_frames_and_names_its_inputs(tmp_path, full_turn_cal
     swung = _frame(left_shoulder_pan=pan, right_shoulder_pan=-pan)
     assert "cage:gripper_gripper" in setup.violations(swung)
     assert setup.cage_response(swung) == "HOLD"
+    import mujoco
+
+    from kedalion.sim.hygiene import ModelSettings
+
     assert setup.inputs == {
+        "mujoco_version": mujoco.__version__,
+        "menagerie_commit": ModelSettings.from_yaml("configs/sim/cage.yaml").menagerie_commit,
         "xml_sha256": _sha("third_party/menagerie/robotstudio_so101/so101.xml"),
         "sim_config_sha256": _sha("configs/sim/cage.yaml"),
         "joint_mapping_sha256": _sha("configs/sim/joint_mapping.yaml"),
@@ -82,3 +88,19 @@ def test_xml_content_changes_the_recorded_input_identity(tmp_path, full_turn_cal
     assert second.inputs["xml_sha256"] == _sha(xml)
     assert first.inputs["xml_sha256"] != second.inputs["xml_sha256"]
     assert first.inputs["sim_config_sha256"] == second.inputs["sim_config_sha256"]
+
+
+def test_replay_inputs_name_runtime_and_model_version(tmp_path, full_turn_calibration):
+    import mujoco
+
+    from kedalion.sim.hygiene import ModelSettings
+    from kedalion.sim.replay_setup import build_replay
+
+    calibration = tmp_path / "calib.json"
+    calibration.write_text(json.dumps(full_turn_calibration))
+    setup = build_replay("left", {"left": calibration}, payload_kg=0)
+    assert setup.inputs["mujoco_version"] == mujoco.__version__
+    assert (
+        setup.inputs["menagerie_commit"]
+        == ModelSettings.from_yaml("configs/sim/cage.yaml").menagerie_commit
+    )

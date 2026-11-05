@@ -33,9 +33,9 @@ from pathlib import Path
 from typing import Any
 
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
-from kedalion.evidence.bundle import seal_bundle
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
-from kedalion.evidence.trace import write_chain
+from kedalion.evidence.provenance import seal_hardware_bundle
+from kedalion.experiments.decision import build_decision_record, claim_sentence
 from kedalion.experiments.spec import (
     ExperimentSpec,
     FrozenSpecMismatch,
@@ -282,8 +282,24 @@ def write_eval_bundle(
         *_inputs(evidence_dir, grades_path, "evaluation"),
         *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
     ]
-    write_chain(bundle_dir / "steps.jsonl", steps)
-    return seal_bundle(bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict())
+    packets = {}
+    for block, folder in (("evaluation", evidence_dir), ("aa", aa_evidence_dir)):
+        for slot in _read(Path(folder) / "schedule.json"):
+            name = f"slot_{slot['order']:03d}"
+            packets[f"{block}/{name}"] = _read(Path(folder) / "logs" / f"{name}.provenance.json")
+    result = seal_hardware_bundle(
+        bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict(), steps, packets
+    )
+    decision = build_decision_record(
+        spec,
+        evaluate_post_session(bundle_dir, thresholds),
+        sha256_hex((bundle_dir / "manifest.json").read_bytes()),
+    )
+    claim = claim_sentence(decision) if decision.primary is not None else None
+    (bundle_dir.parent / f"{bundle_dir.name}.decision.json").write_bytes(
+        canonical_json_bytes({"record": decision.model_dump(mode="json"), "claim": claim}) + b"\n"
+    )
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:

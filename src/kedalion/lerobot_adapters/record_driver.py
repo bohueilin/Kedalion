@@ -56,6 +56,7 @@ thermal.keys).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import time
 from collections.abc import Mapping
@@ -103,6 +104,7 @@ from kedalion.lerobot_adapters.guarded_session import (
     start_supervisor,
 )
 from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
+from kedalion.lerobot_adapters.provenance import validate_authorization, write_session_provenance
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
 from kedalion.lerobot_adapters.session_end import _park_on_exit
 from kedalion.lerobot_adapters.shadow_tap import ShadowTap
@@ -258,6 +260,7 @@ def main(argv=None) -> int:
     parser.add_argument("--episode-time-s", type=float, default=60.0)  # DatasetRecordConfig default
     parser.add_argument("--reset-time-s", type=float, default=60.0)  # DatasetRecordConfig default
     parser.add_argument("--policy-path")
+    parser.add_argument("--hw-session", type=Path)  # SHADOW: human-issued session authority
     parser.add_argument("--train-repo-id")
     parser.add_argument("--train-root")
     parser.add_argument("--cage", action="store_true")  # Table 8e row 3 commissioning only
@@ -332,10 +335,21 @@ def main(argv=None) -> int:
         slot_ns=NS_PER_S // recording.fps,
     )
     tap = policy = None
+    authorization = None
     if args.mode == "shadow":  # the policy process loads its checkpoint before connect
         predict, policy = _policy_predictor(
             args.policy_path, args.train_repo_id, args.train_root, args.task
         )
+        try:
+            if args.hw_session is None:
+                raise ValueError("SHADOW requires --hw-session for hardware provenance")
+            authorization = json.loads(args.hw_session.read_bytes())
+            validate_authorization(
+                authorization, args.supervising_human, policy.info["checkpoint_sha256"]
+            )
+        except (OSError, ValueError):
+            policy.close()
+            raise
         tap = ShadowTap(robot, predict)
     loop_robot = tap or robot
     t_proc, r_proc, o_proc = make_default_processors()
@@ -401,6 +415,15 @@ def main(argv=None) -> int:
         }
         lock_file = canonical_json_bytes({"session_id": args.session_id, "locks": session_locks})
         (session / "photometric_lock.json").write_bytes(lock_file + b"\n")
+        if authorization is not None:
+            write_session_provenance(
+                root,
+                session,
+                args.session_id,
+                authorization,
+                args.supervising_human,
+                policy.info["checkpoint_sha256"],
+            )
         if dataset:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()

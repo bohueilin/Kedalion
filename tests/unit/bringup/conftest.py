@@ -135,3 +135,24 @@ class FakePolicyLink:
 def policy_fakes():
     """(TickClock, FakePolicyLink) for tests of the decoupled policy loop."""
     return TickClock, FakePolicyLink
+
+
+@pytest.fixture
+def hw_packet():
+    """Human-issued authorization fixture; no hardware or real operator identity."""
+    return {
+        "session_id": "sess-1",
+        "authorization": {
+            "kind": "HW_SESSION",
+            "issued_by": "Owner",
+            "operator": "Operator",
+            "supervising_human": "R. Roe",
+            "issued_at": "2026-01-01T00:00:00Z",
+            "expires_at": "2099-01-02T00:00:00Z",
+            "task": "task1-portafilter-replica",
+            "ic_set": [f"ic-{k:02d}" for k in range(20)],
+            "checkpoint_digest": "c" * 64,
+        },
+        "env": {"python": "fixture", "lerobot": "0.6.1", "torch": "fixture"},
+        "hardware_snapshot": {"configs": {}, "operator": "Operator", "supervising_human": "R. Roe"},
+    }

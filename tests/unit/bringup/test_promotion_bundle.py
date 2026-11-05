@@ -59,10 +59,11 @@ def test_tick_rows_keep_the_tap_ticks_and_flag_divergence():
 
 
 @pytest.fixture
-def root(tmp_path):
+def root(tmp_path, hw_packet):
     for rel in ("tools/verify_bundle.py", str(DEFAULT_THRESHOLDS_PATH)):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
+    (tmp_path / "provenance_fixture.json").write_text(json.dumps(hw_packet))
     return tmp_path
 
 
@@ -157,6 +158,7 @@ def shadow_file(tmp_path, fake_bimanual, step_clock, predicted=ACTION):
     tap.join()
     path = tmp_path / "session" / "shadow.json"
     path.parent.mkdir(exist_ok=True)
+    shutil.copy(tmp_path / "provenance_fixture.json", path.parent / "provenance.json")
     path.write_bytes(canonical_json_bytes(shadow_record(tap, (0, 10, 30), CKPT)) + b"\n")
     return path
 
@@ -190,6 +192,8 @@ def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
     fresh = evaluate_promotion(bundle, THRESHOLDS)
     assert fresh.to_json_dict() == json.loads((bundle / "verdict.json").read_bytes())
     assert fresh.measurements["ticks"] == THRESHOLDS.promotion.latency.min_ticks
+    trust = json.loads((bundle / "trust.json").read_bytes())
+    assert trust["shadow"]["trust"]["authorization"]["kind"] == "HW_SESSION"
     assert json.loads((bundle / "promotion.json").read_bytes())["checkpoint_digest"] == CKPT
     steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
     assert [s["step"] for s in steps] == [
@@ -197,6 +201,9 @@ def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
         "envelope_check",
         "injection_log",
         "injection_log",
+        "provenance",
+        "provenance",
+        "provenance",
     ]
     assert steps[1]["inputs"] == INPUTS  # the envelope check's inputs are chained
     assert _promotion_verdict(root, bundle, {"checkpoints": [{"sha256": CKPT}]}, CKPT) == "PROVEN"

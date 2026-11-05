@@ -1,4 +1,4 @@
-Next item: Run 3 P1-3 (hardware provenance and trust). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P1-4 (measured speed caps, tracking error and commissioning speed).
 
 # Implementation notes
 
@@ -2231,3 +2231,36 @@ Red: `uv run --locked pytest tests/unit/bringup/test_eval_bundle.py -q` → 1 fa
 including an unchanged PROVEN verdict with a reported 25% clamp rate and a rejected
 warning transition excluded from the count. `uv run ruff check` passed;
 `uv run ruff format --check` → 301 files already formatted.
+
+### P1-3 — execution provenance and hardware trust
+
+Added core-only provenance capture and bundle sealing. Adapters pass dependency versions
+and capture Python/platform, repository commit/dirty state, all config digests and versions,
+S2/S7/row-4/row-5 exit records and their digests, register read-back, photometric lock,
+USB map, calibration manifest, operator and supervising human. Missing observations
+remain null. SHADOW requires a human-issued `--hw-session`; its checkpoint, human and
+validity interval are checked before connection. Rollout capture is tied to the launcher's
+authorization and copied per slot, so later bundle assembly cannot substitute its environment.
+
+Both bundle producers write `env.json`, `hardware_snapshot.json` and `trust.json`, name and
+hash them in the chain, verify the provisional evidence, then seal the verified TrustState
+projection with an unchanged pure gate. Multi-session evaluations retain each slot's
+HW_SESSION, scope `HW_LAB_SUPERVISED`, deployment permission NONE and authoritative status
+NOT_DEFINED. A sibling `<bundle>.decision.json` binds the final manifest and contains the
+DecisionRecord and claim sentence (null for INVALID_EVIDENCE). It is outside the bundle to
+avoid a digest cycle. Replay inputs now include MuJoCo version and the pinned Menagerie
+commit without a new refusal.
+
+Red: provenance tests → 2 failed (missing module); bundle integration → 2 failed, 15 passed
+(missing provenance files); replay → 1 failed, 3 passed (missing version); adapter → 1 failed,
+14 passed (missing adapter). Green: focused set → 38 passed in 2.20s. A full-suite run found
+one old launcher fake missing the QA config and execution provenance; its fixture now supplies
+both while preserving all authorization assertions. Final full suite → 1001 passed,
+2 deselected in 11.51s. Ruff check passed; format → 304 files already formatted; public-text
+scan → 0 problems. Existing exact input/chain assertions were expanded for the required
+provenance fields, not relaxed.
+
+Owner decision received during this item: authorize a narrow pre-EEM acceptance tier for
+calibration and `torque_hw payload-gate`, requiring all Week-0 records, S4, current-session
+S2, the named supervising human and D-08 arming. All other Block-1 commands retain the EEM
+requirement. P1-5/P1-7 will implement this exception to resolve their dependency cycle.

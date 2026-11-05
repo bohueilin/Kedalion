@@ -28,7 +28,7 @@ TIMEOUT_S = 90.0  # fixture spec: median demo 30 s x timeout factor 3
 
 
 @pytest.fixture
-def root(tmp_path, monkeypatch):
+def root(tmp_path, monkeypatch, hw_packet):
     for rel in (
         "tools/verify_bundle.py",
         "configs/bringup/block1.yaml",
@@ -40,7 +40,9 @@ def root(tmp_path, monkeypatch):
     (tmp_path / "calibration").mkdir()
     snapshot = {"kd_follower_left": "1" * 64, "kd_follower_right": "2" * 64}
     (tmp_path / "calibration/manifest.json").write_bytes(canonical_json_bytes(snapshot) + b"\n")
-    (tmp_path / "hw_session.json").write_text("{}")
+    hw_packet["authorization"]["checkpoint_digest"] = CKPT
+    (tmp_path / "hw_session.json").write_text(json.dumps(hw_packet["authorization"]))
+    (tmp_path / "provenance_fixture.json").write_text(json.dumps(hw_packet))
     (tmp_path / CKPT_PATH).mkdir(parents=True)
     (tmp_path / CKPT_PATH / "model.safetensors").write_bytes(WEIGHTS)
     monkeypatch.chdir(tmp_path)  # the launch plan's checkpoint paths are relative to the cwd
@@ -92,6 +94,12 @@ def fake_rollout(session, temp_c=45, flags=()):
             {"tick": 1, "telemetry": None, "flags": list(flags)},
         ]
         path.write_text("".join(json.dumps(t) + "\n" for t in ticks))
+        source = next(
+            p / "provenance_fixture.json"
+            for p in session.parents
+            if (p / "provenance_fixture.json").is_file()
+        )
+        shutil.copy(source, session / "provenance.json")
         return 0
 
     return launch
@@ -237,6 +245,14 @@ def test_clean_27_of_30_run_gives_a_proven_post_session_bundle(root):
     assert (stats["k"], stats["n"]) == (27, 30)
     assert fresh.measurements["aa_floor"]["status"] == "WITHIN_BAND"
     assert fresh.measurements["checkpoint_digest"] == CKPT
+    for name in ("env.json", "hardware_snapshot.json", "trust.json"):
+        assert (bundle / name).is_file()
+    decision = json.loads((root / "bundle.decision.json").read_bytes())
+    assert (
+        decision["record"]["bundle_manifest_sha256"]
+        == hashlib.sha256((bundle / "manifest.json").read_bytes()).hexdigest()
+    )
+    assert "27/30 ID rollouts" in decision["claim"]
 
 
 def test_tampered_incomplete_or_foreign_checkpoint_bundle_is_invalid_evidence(root):
