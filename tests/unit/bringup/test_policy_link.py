@@ -1,8 +1,10 @@
+import sys
 import time
 
 import pytest
 
 from kedalion.bringup.policy_link import PolicyLink
+from kedalion.bringup.rt_clock import Pacer, clocked, mach_units
 
 STUB = "kedalion.bringup.policy_link:hold_still"
 TARGET = {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0}
@@ -51,3 +53,23 @@ def test_a_policy_that_fails_to_load_is_never_ready():
             link.wait_ready(timeout_s=60.0)
     finally:
         link.close()
+
+
+def test_the_actuation_clock_runs_on_its_own_thread_and_paces_with_blocking_waits():
+    assert mach_units(1 / 30, 125, 3) == 800_000  # Apple silicon timebase: 125/3 ns per unit
+    settings = {"period_s": 1 / 30, "computation_s": 0.002, "constraint_s": 0.005}
+    result, granted = clocked(lambda stop: "ran", **settings, switch_interval_s=5e-4)
+    assert result == "ran" and granted is (sys.platform == "darwin")
+
+    def fails(stop):
+        raise ValueError("raised on the clock thread")
+
+    with pytest.raises(ValueError, match="clock thread"):
+        clocked(fails, **settings, switch_interval_s=5e-4)
+    now, slept = [0], []
+    pacer = Pacer(10, clock=lambda: now[0], sleep=slept.append)
+    now[0] = 4
+    pacer.wait()  # 6 ns of the slot left
+    now[0] = 25
+    pacer.wait()  # late: no sleep, the next slot starts at once
+    assert slept == [pytest.approx(6e-9)]

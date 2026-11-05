@@ -1,4 +1,4 @@
-Next task: G7 Task 7.32 Step 6.
+Next task: G7 Task 7.32 Step 11.
 
 # Implementation notes
 
@@ -506,4 +506,7 @@ public text: 0 problem(s).
   clean, git remote -v empty, 156 local commits.
 - Task 7.32 Steps 1–5: expected missing-policy_link error observed; then 3 tests
   passed; lint and format passed. Child processes ran only the stub policy.
+
+
+- Task 7.32 Steps 6–10: expected missing-rt_clock error observed; then 4 tests passed; lint and format passed. The hardware-free clock test received the Mach time-constraint policy.
 
