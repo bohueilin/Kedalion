@@ -1,4 +1,4 @@
-Next task: G7 Task 7.32 Step 11.
+Next task: G7 Task 7.32 Step 14.
 
 # Implementation notes
 
@@ -509,4 +509,7 @@ public text: 0 problem(s).
 
 
 - Task 7.32 Steps 6–10: expected missing-rt_clock error observed; then 4 tests passed; lint and format passed. The hardware-free clock test received the Mach time-constraint policy.
+
+
+- Task 7.32 Steps 11–13: ACT factory compile, lint and format passed; boundary tests 22 passed. No checkpoint was loaded by these checks.
 
