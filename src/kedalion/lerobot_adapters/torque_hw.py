@@ -19,11 +19,13 @@ from serial.tools import list_ports
 
 from kedalion.bringup.calibration import arm_ids
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
-from kedalion.bringup.measure import lift_capture, torque_off
+from kedalion.bringup.measure import closing_sign, grip_capture, lift_capture, torque_off
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
-from kedalion.bringup.torque_caps import HOLD, REGISTERS
+from kedalion.bringup.torque_caps import FORCE, HOLD, REGISTERS, gripper_cap
 from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, LeRobotMotorBus, open_feetech_bus
+from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.registers import load_write_policy
@@ -91,3 +93,84 @@ def hold_load(args: argparse.Namespace) -> int:
     )
     print(f"{record.outcome} {path.as_posix()} (largest |Present_Load| {peak})")
     return 0
+
+
+def jaw_sign(bus) -> int:
+    input("Torque is off. Open the jaws fully by hand, take the hand out, then Enter: ")
+    open_raw = bus.sync_read("Present_Position", ["gripper"])["gripper"]
+    input("Close the jaws by hand, take the hand out, then Enter: ")
+    return closing_sign(open_raw, bus.sync_read("Present_Position", ["gripper"])["gripper"])
+
+
+def tip_force(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    require_energize(
+        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+    )
+    rules = load_yaml(root / RULES)["torque_limit"]
+    policy = load_write_policy(root / REGISTERS)
+    ticks = round(rules["stream_s"] / period_s(root))
+    readings, samples, signs = [], {}, {}
+    for name in FOLLOWERS:
+        raw, bus, codec = follower(root, name)
+        try:
+            torque_off(bus, policy, MOTORS)
+            signs[name] = jaw_sign(bus)
+            closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
+            for setting in rules["gripper_settings"]:
+                worst = 0.0
+                for mm in rules["scale_distances_mm"]:
+                    input(
+                        f"{name} at {setting}: torque off; dowel on the scale {mm} mm from the "
+                        "horn axis between the open jaws, hand out, nobody inside 0.55 m, Enter: "
+                    )
+                    key = f"{name}/{setting}/{mm}"
+                    samples[key] = grip_capture(bus, policy, closed, setting, ticks, period_s(root))
+                    grams = float(input("Peak scale reading in grams: "))
+                    force = grams / 1000.0 * STANDARD_GRAVITY
+                    worst = max(worst, force)
+                    readings.append(
+                        {"arm": name, "setting": setting, "distance_mm": mm, "force_n": force}
+                    )
+                if worst > rules["tip_force_max_n"]:
+                    break  # Table 8a S7: no higher setting on this gripper
+        finally:
+            raw.disconnect(disable_torque=False)
+    cap, force = gripper_cap(readings, rules)
+    evidence = Path(args.evidence_dir)
+    payload = {"readings": readings, "samples": samples, "closing_sign": signs, "cap": cap}
+    seal_measurement(evidence, {"tip_force.json": payload})
+    record, path = record_measurement(
+        root,
+        evidence,
+        criterion=FORCE,
+        threshold=float(rules["tip_force_max_n"]),
+        comparator="<=",
+        unit="N",
+        label="doc-stated appendix Table 8e row 10 and Table 8a S7 (tip force on a scale)",
+        measured_value=force,
+        run_id=args.run_id,
+        supervising_human=args.supervising_human,
+    )
+    print(f"{record.outcome} {path.as_posix()} (gripper Torque_Limit {cap})")
+    return 0 if record.outcome == "PASS" else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="torque_hw")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("hold-load", hold_load), ("tip-force", tip_force)):
+        p = sub.add_parser(name)
+        p.set_defaults(func=fn)
+        p.add_argument("--root", default=".")
+        for flag in ("--supervising-human", "--session-dir", "--session-id"):
+            p.add_argument(flag, required=True)
+        p.add_argument("--evidence-dir", required=True)
+        p.add_argument("--run-id", required=True)
+    sub.choices["hold-load"].add_argument("--lift-deg", type=float, required=True)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

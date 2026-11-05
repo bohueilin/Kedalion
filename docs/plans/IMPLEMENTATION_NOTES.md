@@ -1,4 +1,4 @@
-Next task: G7 Task 7.40 Step 20.
+Next task: G7 Task 7.41.
 
 # Implementation notes
 
@@ -740,4 +740,10 @@ public text: 0 problem(s).
 
 - Task 7.40 Steps 17–19: hold-load adapter compile, lint and format passed.
   The capture command was not executed.
+
+
+- Task 7.40 Steps 20–22: tip-force adapter and entry point compile, lint
+  and format passed. Steps 23–25 are ready for the owner, not executed:
+  velocity-unit interpretation, hold-load/tip-force captures and torque freeze
+  require measured evidence and owner choices. No repository value was frozen.
 
