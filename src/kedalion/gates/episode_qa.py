@@ -592,3 +592,40 @@ _CHECKS: tuple[Check, ...] = (
     _action_checks,
     _meta_checks,
 )
+
+
+def evaluate_episode_dir(episode_dir: Path, cfg: EpisodeQAConfig) -> Gate1Result:
+    """Gate 1 over stored bytes; an unreadable sidecar is INVALID_EVIDENCE."""
+    try:
+        ticks, meta = load_sidecar(episode_dir)
+    except SidecarError as error:
+        return Gate1Result(
+            verdict=Gate1Verdict.INVALID_EVIDENCE,
+            findings=(Finding(id="sidecar.unreadable", severity=CRITICAL, message=str(error)),),
+            qa_gate_version=cfg.qa_gate_version,
+        )
+    return evaluate_episode(ticks, meta, cfg)
+
+
+def gate_record(result: Gate1Result, config_sha256: str) -> dict[str, object]:
+    """JSON-ready Gate 1 record of one episode (Table 6 governance fields)."""
+    return {
+        "schema_version": 1,
+        "gate": "gate1.episode_qa",
+        "qa_gate_version": result.qa_gate_version,
+        "config_sha256": config_sha256,
+        "episode_index": result.episode_index,
+        "session_id": result.session_id,
+        "verdict": str(result.verdict),
+        "admitted": result.admitted,
+        "trim_start_index": result.trim_start_index,
+        "findings": [
+            {
+                "id": finding.id,
+                "severity": str(finding.severity),
+                "message": finding.message,
+            }
+            for finding in result.findings
+        ],
+        "metrics": dict(sorted(result.metrics.items())),
+    }
