@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 11.
+Next task: G7 Task 7.44 Step 14.
 
 # Implementation notes
 
@@ -800,3 +800,7 @@ Checkpoint after Task 7.43: 929 passed, 2 deselected in 7.32s; lint passed; 282 
 ## G7 Task 7.44 Steps 6–10
 
 Observed the expected 4 missing-file failures and 2 passes, then copied the board settings and shim. Combined tests: 14 passed; lint passed and 4 files already formatted. The board-only shim was parsed, never imported or executed.
+
+## G7 Task 7.44 Steps 11–13
+
+Copied the firmware page. Boundary tests: 22 passed. Flashing and bench measurements remain unexecuted.
