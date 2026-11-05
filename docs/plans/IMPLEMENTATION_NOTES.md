@@ -1,4 +1,4 @@
-Next task: G7 Task 7.8 Step 1.
+Next task: G7 Task 7.9 Step 1.
 
 # Implementation notes
 
@@ -261,3 +261,12 @@ public text: 0 problem(s).
   are ready for the owner, not executed: the environment evidence belongs in the
   SSD archive established by Task 7.6, and the prerequisites procedure opens a
   camera and requests permissions for the owner's Terminal app.
+- Task 7.8: planned compile/lint/format checks passed and 22 boundary tests passed.
+  Correction: Step 1 allowed a short capture or an incorrect/unknown negotiated
+  FOURCC to reach PASS. D-05 requires the configured negotiated format and the
+  configured receipt sample count. Added a pre-statistics refusal for incomplete
+  captures or format mismatch and a fake-capture regression file covering empty,
+  single-frame, short, wrong-format, unknown-format and complete captures.
+  The new cases first produced 5 failed, 1 passed; after correction, 6 passed.
+  Compile, lint, format and all 22 boundary tests passed. No camera library or
+  device was used by these tests. Step 4 is ready for the owner, not executed.
