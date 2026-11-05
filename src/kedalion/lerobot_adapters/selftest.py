@@ -1,15 +1,16 @@
-"""Commissioning self-tests of appendix Table 8e rows 4, 7, 8 and 9 on the rig.
+"""Commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 7, 8 and 9 on the rig.
 
-`uv run python -m kedalion.lerobot_adapters.selftest stall|policy-death|hold|relay|thermal|record
- --session-dir S --session-id ID --supervising-human NAME --work-dir W ...` from Terminal.app.
+`uv run python -m kedalion.lerobot_adapters.selftest stall|policy-death|cage-chunk|hold|relay|
+ thermal|record --session-dir S --session-id ID --supervising-human NAME --work-dir W ...` from
+Terminal.app.
 Every powered command checks the energize preconditions, connects the followers through
 kedalion.lerobot_adapters.guarded_session (serial timeouts, Table 2 registers written back and
 read back, D-09 TELEOP session registers, D-08 heartbeat, G5's machine in TELEOP_RECORD), feeds
 G5's liveness monitor every tick (Table 5) and holds the followers still at the pose they rest
 in, except `thermal`, which follows the leader arms. Each trial appends one line to
-W/trials.jsonl; `record` seals W and writes the row's exit record (per session for row 4). The
-loops run_stalls and run_deaths import no lerobot and are tested over fakes; the rest needs the
-rig.
+W/trials.jsonl; `record` seals W and writes the row's exit record (per session for row 4; row
+3's record is written by kedalion.bringup.injection_logs). The loops run_stalls, run_deaths and
+run_cage_chunks import no lerobot and are tested over fakes; the rest needs the rig.
 
 - stall (row 4) and policy-death (row 7) run the decoupled loop of the rollout driver: the
   hold-still stub policy (kedalion.bringup.policy_link.hold_still, chunks of the policy_feed
@@ -23,6 +24,11 @@ rig.
   (the D-08 relay cut the servo power) and asks whether the drop landed on the pad.
 - thermal (row 9): the PARK threshold lowered to ambient + 5 C (SupervisorConfig.thermal_test);
   teleop until the machine reaches PARKED or falls back to HOLD. Never heat a servo to 70 C.
+- cage-chunk (row 3, the out-of-cage chunk): the stall loop's setup with G6's cage on
+  GuardedRobot (kedalion_guarded.build_cage_check); per trial, one refill request carries a
+  seeded out-of-cage probe chunk (kedalion.bringup.selftest.cage_probe), which the policy
+  process emits in place of the stub's chunk; run_cage_chunks scores it from the sidecar ticks.
+  kedalion.bringup.injection_logs writes the row-3 record from these trials and the jog runs.
 """
 
 from __future__ import annotations
@@ -241,7 +247,7 @@ def _append(work: Path, trials: Sequence[dict[str, Any]]) -> None:
     print(json.dumps([{k: t[k] for k in ("row", "missed")} for t in trials]))
 
 
-def _open(args: argparse.Namespace, teleop: bool = False, cfg=None):
+def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool = False):
     """Energize-checked follower session in TELEOP_RECORD; returns what the commands need."""
     import yaml
     from lerobot.robots import make_robot_from_config
@@ -266,6 +272,7 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None):
         restore_registers,
         start_supervisor,
     )
+    from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
     from kedalion.lerobot_adapters.rig_lerobot import build_configs
     from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
     from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
@@ -274,6 +281,7 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None):
     root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
     require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
     preflight(root, "TELEOP")
+    cage_check = build_cage_check(root) if cage else None  # row 3 (S9): refused before energizing
     rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
     ports = bind_ports(
         load_port_identities(root / "configs/robots/ports.yaml"), list_ports.comports()
@@ -312,6 +320,7 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None):
     robot = GuardedRobot(
         sidecar,
         caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        cage_check=cage_check,  # row 3 chunk trials (S9)
         liveness=LivenessMonitor(live),  # Table 5, every tick
         slot_ns=NS_PER_S // live.loop_hz,
         supervisor=supervisor,
@@ -589,6 +598,38 @@ def thermal(args: argparse.Namespace) -> int:
     return 0
 
 
+def cage_chunk(args: argparse.Namespace) -> int:
+    """Row 3: seeded out-of-cage probe chunks through the policy process, G6's cage on."""
+    block1, classes = _limits(args)
+    robot, supervisor, guards, link, _, _ = _open(args, cage=True)
+    seeds = [args.seed + k for k in range(block1.selftest.trials_per_kind)]  # logged per trial
+    target, feed = _still(robot), None
+    try:  # a refusal still ends in the e-stop prompt and HB,STOP
+        if robot.cage(target) == "HOLD":
+            raise SystemExit(f"the resting pose gets a cage HOLD (S9); no probe from it: {target}")
+        feed = _stub_feed(Path(args.root), supervisor, target, block1)
+        trials = _on_clock(
+            lambda wait: run_cage_chunks(
+                robot,
+                supervisor,
+                feed,
+                guards,
+                seeds,
+                wait=wait,
+                max_latency=classes["virtual_cage"].max_latency_ticks,
+                n_actions=block1.policy_feed.n_action_steps,
+            ),
+            block1,
+            supervisor.liveness.loop_hz,
+        )
+    finally:
+        if feed is not None:
+            feed.link.close()
+        _close(robot, supervisor, link, None)
+    _append(Path(args.work_dir), trials)
+    return 0
+
+
 def record(args: argparse.Namespace) -> int:
     from kedalion.bringup.evidence import record_measurement, seal_measurement
     from kedalion.safety.liveness import LivenessConfig
@@ -637,6 +678,7 @@ def main(argv=None) -> int:
     commands = {
         "stall": stall,
         "policy-death": policy_death,
+        "cage-chunk": cage_chunk,
         "hold": hold,
         "relay": relay,
         "thermal": thermal,
