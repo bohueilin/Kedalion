@@ -1,4 +1,4 @@
-Next task: G7 Task 7.25 Step 1.
+Next task: G7 Task 7.26 Step 1.
 
 # Implementation notes
 
@@ -401,3 +401,11 @@ public text: 0 problem(s).
 - Task 7.24 Steps 21–25: expected missing-baseline_wait_s import error observed; then 2 tests passed; lint and format passed.
 
 - Task 7.24 Steps 26–30: expected missing-grey_level import error observed; then 7 record tests passed and 41 combined records/sidecar/boundary tests passed; lint and format passed. All observations were synthetic test data.
+
+- Checkpoint after Task 7.24: 799 passed, 2 deselected in 4.32s; ruff check
+  passed; 228 files already formatted; public text: 0 problem(s). Working tree
+  was clean, git remote -v was empty, and there were 140 local commits.
+- Task 7.25: expected missing-shadow error observed; then 3 tests passed;
+  lint and format passed. The tap forwarded only the fake human's actions;
+  no real policy inference or robot operation ran.
+
