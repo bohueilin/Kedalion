@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 13.
+Next task: G7 Task 7.34 Step 19.
 
 # Implementation notes
 
@@ -582,4 +582,15 @@ public text: 0 problem(s).
   tests then passed. Boundary tests: 22 passed. Compile, lint and format passed
   after sorting the added import; an extra check initially named a nonexistent
   test file, then the actual rollout test command passed. No rollout ran.
+
+
+- Task 7.34 Step 13: offline robot-environment rollout_driver --help passed;
+  all twelve planned options appeared. No hardware opened.
+- Task 7.34 Steps 14–18: expected missing-selftest-module error observed;
+  planned scoring test passed. Correction: row-7 scoring accepted any fault
+  after HOLD, without checking the configured grace (Table 8e row 7).
+  Added the configured grace deadline and bounded latency check. Early and
+  late fault regressions first failed (2 failed, 1 passed), then all 3 passed.
+  Lint and format passed after formatting the added test calls. The later
+  run_deaths caller must pass its existing grace_ticks value.
 
