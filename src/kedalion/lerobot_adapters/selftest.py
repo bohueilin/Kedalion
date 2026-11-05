@@ -31,6 +31,7 @@ import argparse
 import json
 import os
 import random
+import signal
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -41,7 +42,9 @@ from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.rt_clock import Pacer, clocked
 from kedalion.bringup.selftest import (
     death_trial,
+    relay_trial,
     stall_trial,
+    thermal_trial,
 )
 from kedalion.bringup.supervision import TORQUE_OFF, Supervisor, ready_voltage, resume_session
 from kedalion.evidence.canonical import canonical_json_bytes
@@ -267,6 +270,8 @@ def _close(robot: Any, supervisor: Supervisor, link: Any, leader: Any) -> None:
         while link.monitor_closed is not False and link.armed:  # the e-stop, or the D-08 drop
             input("Followers hold: supervising human, press the e-stop, then press Enter: ")
         robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
+    if supervisor.state is State.PARKED:
+        robot.hold_tick()  # PARK_THEN_RELEASE before disconnect or HB,STOP
     try:
         robot.disconnect()
     except ConnectionError as error:  # after the e-stop the servos no longer answer
@@ -423,3 +428,101 @@ def hold(args: argparse.Namespace) -> int:
             pacer.wait()
     finally:
         _close(robot, supervisor, link, None)
+
+
+def _relay_poll(buses: Mapping[str, Any], *, read=None, clock=time.perf_counter_ns):
+    """Lower bound from full live reads; upper bound from proven silence on both buses."""
+    if read is None:
+        from kedalion.lerobot_adapters.week0_hw import _estop_bus_read
+
+        read = _estop_bus_read
+    live, dark, trace = {}, set(), []
+    valid = True
+    while True:
+        silent = set()
+        for name, bus in buses.items():
+            t0 = clock()
+            result = read(bus)
+            t1 = clock()
+            trace.append({"bus": name, "t0": t0, "t1": t1, **result})
+            ok = result["ok"]
+            if name in dark and ok is not False:
+                valid = False
+            if ok is True:
+                live[name] = t0
+            elif ok is False:
+                dark.add(name)
+                silent.add(name)
+        if silent == set(buses):
+            lower = min(live.values()) if valid and set(live) == set(buses) else None
+            return lower, t1, trace
+
+
+def relay(args: argparse.Namespace) -> int:
+    """Row 8 observer: SIGKILL the `hold` process, time the D-08 relay, ask about the landing."""
+    from serial.tools import list_ports
+
+    from kedalion.bringup.gate import require_energize
+    from kedalion.bringup.rig import bind_ports, load_port_identities
+    from kedalion.lerobot_adapters.feetech_bus import open_feetech_bus
+    from kedalion.lerobot_adapters.guarded_session import FOLLOWERS
+    from kedalion.safety.limiter import LimitsConfig
+
+    root = Path(args.root)
+    require_energize(root, args.supervising_human)
+    budget = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").park.timeout_s
+    ids = load_port_identities(root / "configs/robots/ports.yaml")
+    ports = bind_ports({n: ids[n] for n in FOLLOWERS.values()}, list_ports.comports())
+    input(f"Nobody inside 0.55 m (S4); kill pid {args.pid} now? press Enter: ")
+    t_kill_request = time.perf_counter_ns()
+    os.kill(args.pid, signal.SIGKILL)  # appendix Table 8e row 8: kill -9 the control process
+    while True:
+        try:
+            os.kill(args.pid, 0)
+        except ProcessLookupError:
+            break
+    t_kill = time.perf_counter_ns()  # conservative reference: death is now confirmed
+    buses = {n: open_feetech_bus(p, handshake=False) for n, p in ports.items()}
+    t_last_readable, t_unreadable, reads = None, None, []
+    try:
+        t_last_readable, t_unreadable, reads = _relay_poll(buses)
+    except KeyboardInterrupt:  # the relay never opened; the operator stops the poll
+        print("relay did not open; supervising human: press the e-stop")
+    landed = input("Did both arms come down onto the padded rest fixture? [y/n] ").strip() == "y"
+    _append(
+        Path(args.work_dir),
+        [
+            relay_trial(
+                t_kill,
+                t_unreadable,
+                t_last_readable_ns=t_last_readable,
+                park_budget_s=budget,
+                landed_on_pad=landed,
+                seed=args.seed,
+            )
+            | {"kill_requested_ns": t_kill_request, "death_confirmed_ns": t_kill, "reads": reads}
+        ],
+    )
+    return 0
+
+
+def thermal(args: argparse.Namespace) -> int:
+    """Row 9: PARK threshold at ambient + 5 C; teleop until PARKED or back in HOLD."""
+    from kedalion.bringup.supervision import SupervisorConfig
+
+    base = SupervisorConfig.from_yaml(Path(args.root) / "configs/safety/supervisor.yaml")
+    cfg = base.thermal_test(args.ambient_c)
+    robot, supervisor, _, link, _, leader = _open(args, teleop=True, cfg=cfg)
+    pacer = Pacer(NS_PER_S // supervisor.liveness.loop_hz)
+    try:
+        while supervisor.state not in TORQUE_OFF | {State.HOLD, State.FAULT_LATCHED}:
+            robot.get_observation()
+            robot.send_action(leader.get_action())
+            pacer.wait()
+    except KeyboardInterrupt:
+        print("stopped by the operator before PARKED")
+    finally:
+        _close(robot, supervisor, link, leader)
+    trial = thermal_trial(supervisor.reactions, park_c=cfg.temperature_c.park, seed=args.seed)
+    _append(Path(args.work_dir), [trial])
+    return 0

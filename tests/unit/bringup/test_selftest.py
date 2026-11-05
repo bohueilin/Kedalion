@@ -85,8 +85,12 @@ def test_row7_rejects_fault_after_configured_grace_and_latency():
 
 
 def test_row8_and_row9_scoring_rules():
-    assert not relay_trial(0, 11 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1)["missed"]
-    assert relay_trial(0, 3 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1)["missed"]
+    assert not relay_trial(
+        0, 11 * 10**9, t_last_readable_ns=10 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1
+    )["missed"]
+    assert relay_trial(
+        0, 3 * 10**9, t_last_readable_ns=2 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1
+    )["missed"]
     parked = [
         {"tick": 5, "state": "PARKING", "reason": "TEMP_HI:left/elbow_flex=28"},
         {"tick": 80, "state": "PARKED", "reason": "AT_REST"},
@@ -227,3 +231,69 @@ def test_row7_policy_death_drains_holds_then_latches_never_torque_off(
     )
     assert [(t["played_on"], t["missed"]) for t in trials] == [(True, False), (True, False)]
     assert all(t["hold_tick"] == t["deadline_tick"] < t["fault_tick"] for t in trials)
+
+
+def test_relay_timeout_completion_cannot_prove_minimum_power_duration():
+    assert relay_trial(0, 10_050_000_000, park_budget_s=10.0, landed_on_pad=True, seed=1)["missed"]
+    assert relay_trial(
+        0,
+        10_050_000_000,
+        t_last_readable_ns=9_990_000_000,
+        park_budget_s=10.0,
+        landed_on_pad=True,
+        seed=1,
+    )["missed"]
+
+
+def test_relay_poll_needs_all_absent_and_retains_last_live_lower_bound():
+    from kedalion.lerobot_adapters import selftest
+
+    readings = {
+        "left": iter([True, None, False]),
+        "right": iter([True, False, False]),
+    }
+    timestamps = iter(range(12))
+    lower, upper, trace = selftest._relay_poll(
+        {"left": "left", "right": "right"},
+        read=lambda bus, readings=readings: {"ok": next(readings[bus])},
+        clock=lambda timestamps=timestamps: next(timestamps),
+    )
+    assert (lower, upper) == (0, 11)
+    assert [r["ok"] for r in trace] == [True, True, None, False, False, False]
+    assert [r["t0"] for r in trace] == [0, 2, 4, 6, 8, 10]
+
+
+def test_selftest_close_releases_at_parked_before_disconnect_and_relay_stop():
+    from types import SimpleNamespace
+
+    from kedalion.lerobot_adapters.selftest import _close
+
+    calls = []
+    robot = SimpleNamespace(
+        hold_tick=lambda: calls.append("release"),
+        disconnect=lambda: calls.append("disconnect"),
+    )
+    _close(
+        robot,
+        SimpleNamespace(state=State.PARKED),
+        SimpleNamespace(close=lambda: calls.append("relay stop")),
+        None,
+    )
+    assert calls == ["release", "disconnect", "relay stop"]
+
+
+def test_relay_poll_refuses_missing_live_proof_or_revival():
+    from kedalion.lerobot_adapters import selftest
+
+    for left, right in (
+        ([False], [False]),
+        ([True, False, True, False], [True, True, False, False]),
+    ):
+        readings = {"left": iter(left), "right": iter(right)}
+        timestamps = iter(range(4 * len(left)))
+        lower, _, _ = selftest._relay_poll(
+            {"left": "left", "right": "right"},
+            read=lambda bus, readings=readings: {"ok": next(readings[bus])},
+            clock=lambda timestamps=timestamps: next(timestamps),
+        )
+        assert lower is None

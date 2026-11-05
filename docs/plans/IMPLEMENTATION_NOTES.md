@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 43.
+Next task: G7 Task 7.34 Step 46.
 
 # Implementation notes
 
@@ -628,4 +628,19 @@ public text: 0 problem(s).
 
 - Task 7.34 Steps 40–42: stall, policy-death and hold wrappers compile, lint
   and format passed; 22 boundary tests passed. No wrapper was executed.
+
+
+- Task 7.34 Steps 43–45: planned relay/thermal wrappers passed compile, lint,
+  format and 22 boundary tests. Corrections: row 8 treated timeout completion
+  as proof the relay stayed on for the PARK budget and treated any read error
+  as all motors absent. Reused the zero-byte silent-read classifier, retained
+  each bus observation, and require the last fully readable poll start on both
+  buses to exceed the budget after confirmed process death. Report lower and
+  upper bounds, refuse missing live proof or revival, and retain pad confirmation.
+  The prior relay_open_s field is now all_unreadable_by_s to identify its bound.
+  Thermal cleanup now performs the PARKED release tick before disconnect and
+  relay stop (Table 8b PARK_THEN_RELEASE). Four regressions first failed, then
+  all 11 self-test cases passed; combined boundary scope 33 passed. Lint and
+  format passed after formatting the added calls and binding fake-clock closures.
+  All clocks, buses and process state in these tests were fake; no rig command ran.
 

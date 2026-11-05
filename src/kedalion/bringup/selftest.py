@@ -141,16 +141,28 @@ def relay_trial(
     t_kill_ns: int,
     t_unreadable_ns: int | None,
     *,
+    t_last_readable_ns: int | None = None,
     park_budget_s: float,
     landed_on_pad: bool,
     seed: int,
 ) -> dict[str, Any]:
+    # The disappearance completion is an upper bound, never proof of minimum power duration.
     opened_s = None if t_unreadable_ns is None else (t_unreadable_ns - t_kill_ns) / NS_PER_S
-    missed = opened_s is None or opened_s < park_budget_s or not landed_on_pad
+    powered_until_s = (
+        None if t_last_readable_ns is None else (t_last_readable_ns - t_kill_ns) / NS_PER_S
+    )
+    missed = (
+        opened_s is None
+        or powered_until_s is None
+        or powered_until_s < park_budget_s
+        or opened_s < powered_until_s
+        or not landed_on_pad
+    )
     return {
         "row": 8,
         "seed": seed,
-        "relay_open_s": opened_s,
+        "all_unreadable_by_s": opened_s,
+        "powered_until_s": powered_until_s,
         "park_budget_s": park_budget_s,
         "landed_on_pad": landed_on_pad,
         "missed": missed,
