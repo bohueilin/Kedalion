@@ -16,6 +16,8 @@ from kedalion.gates.promotion import (
     InjectionRecord,
     PromotionHeader,
     TickRecord,
+    _envelope,
+    _latency,
 )
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.yaml"
@@ -55,3 +57,19 @@ def test_fixture_rows_parse_as_promotion_records(thresholds: Gate2Thresholds) ->
     assert {row.reaction for row in _records(InjectionRecord, content.injections)} >= {"HOLD"}
     with pytest.raises(ValidationError):
         TickRecord.model_validate({"tick": -1, "l_loop_ms": 1.0, "shadow_divergence": False})
+
+
+def test_latency_and_envelope_checks_name_their_limit(thresholds: Gate2Thresholds) -> None:
+    limits = thresholds.promotion
+    content = promotion_content(thresholds)
+    ticks = _records(TickRecord, content.ticks)
+    out: dict[str, Any] = {}
+    assert _latency(ticks, limits.latency, out) == []
+    assert out["l_loop_p50_ms"] == limits.latency.p50_max_ms / 2
+    assert [f.id for f in _latency(ticks[:-1], limits.latency, {})] == ["latency.sample_size"]
+    frames = _records(EnvelopeFrame, content.frames)
+    assert _envelope(frames, limits.envelope, out) == []
+    # max_violating_frames is 0 (Table 8d guard 1): one frame outside the envelope fails.
+    hit = [frames[0].model_copy(update={"violations": ("cage",)}), *frames[1:]]
+    assert [f.id for f in _envelope(hit, limits.envelope, out)] == ["envelope.violations"]
+    assert out["envelope_violations_by_reason"] == {"cage": 1}
