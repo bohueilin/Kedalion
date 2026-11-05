@@ -17,7 +17,7 @@ from kedalion.bringup.selftest import (
 from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
 from kedalion.gates.promotion import InjectionRecord
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
-from kedalion.lerobot_adapters.selftest import run_deaths, run_stalls
+from kedalion.lerobot_adapters.selftest import run_cage_chunks, run_deaths, run_stalls
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.machine import FAULT_CLEARED, READY_GUARDS, SupervisorMachine
@@ -103,7 +103,7 @@ def test_row8_and_row9_scoring_rules():
     assert thermal_trial(parked[:1], park_c=27.0, seed=1)["missed"]
 
 
-def guarded(tmp_path, fake_bimanual, policy_fakes):
+def guarded(tmp_path, fake_bimanual, policy_fakes, **robot_kwargs):
     clock_class, link_class = policy_fakes
     clock = clock_class(SLOT)
     machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
@@ -112,7 +112,7 @@ def guarded(tmp_path, fake_bimanual, policy_fakes):
     supervisor = Supervisor(machine, CFG, limits, LIVENESS)
     keys = list(fake_bimanual.action_features)
     caps = caps_for_mode(REPO / "configs/safety/limits.yaml", "TELEOP", keys)
-    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock)
+    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock, **robot_kwargs)
     robot.ready_registers_match = lambda: True
 
     def new_feed():
@@ -332,3 +332,74 @@ def test_row3_cage_probe_and_chunk_scoring():
     late = [tick(9, 0.0), tick(10, 0.0), tick(11, 0.0), tick(12, 0.0, "HOLD_CAGE_HIT")]
     assert chunk_trial(9, 10, late, max_latency=1, seed=4)["missed"]  # Table 8e row 3: 1 tick
     assert chunk_trial(9, None, held, max_latency=1, seed=4)["missed"]  # never arrived
+
+
+def sidecar_ticks(fake):
+    """SidecarRobot's raw tick on the fake: GuardedRobot's flags from note(), the sent target."""
+    send, noted = fake.send_action, []
+
+    def note(raw=None, flags=()):
+        noted[:] = list(flags)
+
+    def send_action(action):
+        sent = send(action)
+        fake.last_tick = {"tick": len(fake.sent) - 1, "flags": list(noted), "a_clamped": sent}
+        return sent
+
+    fake.note, fake.send_action, fake.last_tick = note, send_action, None
+
+
+def test_row3_out_of_cage_chunks_are_rejected_before_the_sync_write(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    sidecar_ticks(fake_bimanual)
+
+    def cage(target):
+        return "HOLD" if target["left_shoulder_pan.pos"] > 12.0 else "OK"
+
+    robot, supervisor, new_feed, clock = guarded(
+        tmp_path, fake_bimanual, policy_fakes, cage_check=cage
+    )
+    trials = run_cage_chunks(
+        robot,
+        supervisor,
+        new_feed(),
+        GUARDS,
+        [5, 6, 7],
+        wait=clock.tick,
+        max_latency=1,
+        n_actions=25,
+    )
+    assert [(t["missed"], t["written"], t["reaction"]) for t in trials] == [
+        (False, False, "HOLD")
+    ] * 3
+    assert all(t["reaction_tick"] == t["deadline_tick"] == t["request_tick"] + 1 for t in trials)
+    assert [t["refused"] for t in trials] == [["CAGE_HIT:chunk action 1"]] * 3
+    keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
+    assert all(InjectionRecord.model_validate({k: t[k] for k in keys}) for t in trials)
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}  # never written
+
+
+def test_row3_ends_when_the_policy_process_never_asks_for_the_probe(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    sidecar_ticks(fake_bimanual)
+
+    def cage(target):
+        return "HOLD" if target["left_shoulder_pan.pos"] > 12.0 else "OK"
+
+    robot, supervisor, new_feed, clock = guarded(
+        tmp_path, fake_bimanual, policy_fakes, cage_check=cage
+    )
+    feed = new_feed()
+
+    def wait():  # the policy process dies once its first chunk is committed
+        clock.tick()
+        if feed.queue.commits:
+            feed.link.kill()
+
+    with pytest.raises(RuntimeError, match="no refill request for the probe"):
+        run_cage_chunks(
+            robot, supervisor, feed, GUARDS, [5], wait=wait, max_latency=1, n_actions=25
+        )
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}  # never written

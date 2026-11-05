@@ -109,19 +109,20 @@ class FakePolicyLink:
     def in_flight(self):
         return self.pending is not None
 
-    def request(self, tick, payload, stall_s=0.0):
+    def request(self, tick, payload, stall_s=0.0, probe=None):
         if self.pending is not None or not self.alive:
             return False
-        self.pending = (self.clock.now + round(stall_s * 1e9), tick)
+        self.pending = (self.clock.now + round(stall_s * 1e9), tick, probe)
         self.requests.append(tick)
         return True
 
     def take(self):
         if self.pending is None or not self.alive or self.clock.now < self.pending[0]:
             return None
-        due, tick = self.pending
+        due, tick, probe = self.pending
         self.pending = None
-        return Delivery(tick, [dict(self.target) for _ in range(self.n)], due, due)
+        actions = probe if probe is not None else [dict(self.target) for _ in range(self.n)]
+        return Delivery(tick, [dict(a) for a in actions], due, due)
 
     def kill(self):
         self.alive = False

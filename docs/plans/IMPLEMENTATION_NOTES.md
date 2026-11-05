@@ -1,4 +1,4 @@
-Next task: G7 Task 7.47 Step 11.
+Next task: G7 Task 7.47 Step 16.
 
 # Implementation notes
 
@@ -848,3 +848,7 @@ Observed the expected probe-argument failure (1 failed, 4 passed), then copied t
 ## G7 Task 7.47 Steps 6–10
 
 Observed the missing-cage_probe error, then copied probe construction and sidecar scoring. Tests: 12 passed (plan 5 plus 7 prior self-test regressions); lint passed and 2 files already formatted.
+
+## G7 Task 7.47 Steps 11–15
+
+Observed the missing-run_cage_chunks import error, then copied the fake-link probe, feed arrival reporting and chunk loop. Preserved both READY register-readback callbacks. Combined tests: 28 passed (plan 21 plus 7 prior self-test regressions); lint passed and 4 files already formatted.

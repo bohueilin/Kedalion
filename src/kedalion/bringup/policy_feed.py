@@ -133,6 +133,7 @@ class Step:
     queued: int  # actions committed for the ticks after this one
     refused: tuple[str, ...] = ()
     observation: dict[str, Any] = field(default_factory=dict, repr=False)
+    arrived: int | None = None  # observation tick of a chunk taken in this step (None: none)
 
 
 class PolicyFeed:
@@ -156,8 +157,14 @@ class PolicyFeed:
         self._monitor = limits.clamp_monitor
         self._window = limits.ticks(limits.clamp_monitor.saturation_window_s)
 
-    def step(self, robot: Any, stall: Callable[[int], float] | None = None) -> Step:
-        """One control period (module docstring); `stall(queued)` sets a request's stall_s."""
+    def step(
+        self,
+        robot: Any,
+        stall: Callable[[int], float] | None = None,
+        probe: list[dict[str, float]] | None = None,
+    ) -> Step:
+        """One control period (module docstring); `stall(queued)` sets a request's stall_s, and
+        a request made in this step carries `probe` (the Table 8e row 3 probe chunk)."""
         obs = robot.get_observation()
         tick, refused = robot.ticks, ()
         delivery = self.link.take()
@@ -181,11 +188,12 @@ class PolicyFeed:
         requested = False
         if queued <= self.refill_at and robot.liveness_reaction != Reaction.SKIP_INFERENCE:
             stall_s = stall(queued) if stall is not None else 0.0
-            requested = self.link.request(tick, self.payload(obs), stall_s)
+            requested = self.link.request(tick, self.payload(obs), stall_s, probe=probe)
             if requested and self._first_request is None:
                 self._first_request = tick
         if action is None:
             robot.hold_tick()
         else:
             robot.send_action(action)
-        return Step(tick, action is not None, requested, queued, refused, obs)
+        arrived = None if delivery is None else delivery.tick
+        return Step(tick, action is not None, requested, queued, refused, obs, arrived)

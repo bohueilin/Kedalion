@@ -41,6 +41,8 @@ from typing import Any
 from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.rt_clock import Pacer, clocked
 from kedalion.bringup.selftest import (
+    cage_probe,
+    chunk_trial,
     death_trial,
     injection_lines,
     missed_count,
@@ -171,6 +173,63 @@ def run_deaths(
             )
         )
         feed.link.close()
+        _resume(robot, supervisor, guards)
+    return trials
+
+
+def _sidecar_step(feed: PolicyFeed, robot: Any, ticks: list, probe=None):
+    """One feed step, keeping SidecarRobot's raw tick of it (robot.inner.last_tick)."""
+    step = feed.step(robot, probe=probe)
+    ticks.append(dict(robot.inner.last_tick))
+    return step
+
+
+def run_cage_chunks(
+    robot: Any,
+    supervisor: Supervisor,
+    feed: PolicyFeed,
+    guards: Mapping[str, bool],
+    seeds: Sequence[int],
+    *,
+    wait: Callable[[], None],
+    max_latency: int,
+    n_actions: int,
+) -> list[dict[str, Any]]:
+    """Row 3: per seed, the next refill request carries a seeded out-of-cage probe chunk; the
+    trial is scored from the sidecar ticks around its arrival, then the session resumes."""
+    waited = 0
+    while feed.queue.commits == 0:  # probes ride on refills, never on the first request
+        if waited > feed.grace_ticks:
+            raise RuntimeError("no stub chunk committed within the policy grace")
+        feed.step(robot)
+        wait()
+        waited += 1
+    trials = []
+    for seed in seeds:
+        probe = cage_probe(robot.last_applied, robot.cage, feed.ranges, robot.caps, n_actions, seed)
+        ticks: list[dict[str, Any]] = []
+        step = _sidecar_step(feed, robot, ticks, probe["actions"])
+        wait()
+        for _ in range(n_actions + feed.grace_ticks):  # a refill falls due within one chunk
+            if step.requested:
+                break
+            step = _sidecar_step(feed, robot, ticks, probe["actions"])
+            wait()
+        if not step.requested:  # the policy process is gone or never asks: end the self-test
+            raise RuntimeError("no refill request for the probe within a chunk and the grace")
+        request, arrival, refused = step.tick, None, ()
+        for _ in range(feed.grace_ticks):
+            step = _sidecar_step(feed, robot, ticks)
+            wait()
+            if step.arrived == request:
+                arrival, refused = step.tick, step.refused
+                break
+        for _ in range(max_latency + 1):  # the Table 8e row 3 latency window after arrival
+            _sidecar_step(feed, robot, ticks)
+            wait()
+        trial = chunk_trial(request, arrival, ticks, max_latency=max_latency, seed=seed)
+        probed = {k: probe[k] for k in ("key", "direction", "hold_index")}
+        trials.append(trial | probed | {"refused": list(refused)})
         _resume(robot, supervisor, guards)
     return trials
 
