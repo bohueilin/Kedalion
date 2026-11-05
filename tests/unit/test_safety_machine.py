@@ -140,3 +140,42 @@ def test_end_session_rechecks_every_ready_guard(source: State) -> None:
     assert m.state is State.READY
     assert record.accepted is True
     assert dict(record.guard_results) == ALL_READY
+
+
+def test_e_stop_exit_needs_physical_release_then_ack() -> None:
+    m = fixed_clock_machine(State.AUTONOMOUS_SUPERVISED)
+    m.fire(Event.ESTOP_PRESSED, HW, {})
+    with pytest.raises(GuardFailed, match="physical_release_recorded"):
+        m.fire(Event.ACK, OP, {})
+    m.fire(Event.PHYSICAL_RELEASE, OP, {})
+    m.fire(Event.ACK, OP, {})
+    assert m.state is State.IDLE
+
+
+def test_a_new_hardware_event_cancels_a_recorded_release() -> None:
+    m = fixed_clock_machine(State.READY)
+    m.fire(Event.USB_GONE, HW, {})
+    m.fire(Event.PHYSICAL_RELEASE, OP, {})
+    m.fire(Event.ESTOP_PRESSED, HW, {})
+    with pytest.raises(GuardFailed):
+        m.fire(Event.ACK, OP, {})
+    assert m.state is State.E_STOP_ACTIVE
+
+
+def test_caller_cannot_supply_the_release_guard() -> None:
+    m = fixed_clock_machine(State.E_STOP_ACTIVE)
+    with pytest.raises(ValueError, match="computed by the machine"):
+        m.fire(Event.ACK, OP, {"physical_release_recorded": True})
+
+
+def test_e_stop_active_cannot_jump_to_ready() -> None:
+    m = fixed_clock_machine(State.E_STOP_ACTIVE)
+    with pytest.raises(IllegalTransition):
+        m.fire(Event.ARM, OP, ALL_READY)
+
+
+def test_can_fire_reports_edges_without_logging() -> None:
+    m = fixed_clock_machine(State.READY)
+    assert m.can_fire(Event.FAULT)
+    assert not m.can_fire(Event.CLASS_A_FAULT)
+    assert m.records == []

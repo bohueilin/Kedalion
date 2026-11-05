@@ -170,6 +170,7 @@ class SupervisorMachine:
         self._wall = wall
         self._sequence = 0
         self._previous_hash = GENESIS_HASH
+        self._release_recorded = False
         self.records: list[TransitionRecord] = []
 
     def can_fire(self, event: Event) -> bool:
@@ -186,6 +187,8 @@ class SupervisorMachine:
     ) -> TransitionRecord:
         event, owner = Event(event), Owner(owner)
         supplied = dict(guards or {})
+        if RELEASE_RECORDED in supplied:
+            raise ValueError(f"guard {RELEASE_RECORDED!r} is computed by the machine")
         source = self.state
         context = {
             "from": source.value,
@@ -203,12 +206,16 @@ class SupervisorMachine:
             )
             raise IllegalTransition(problem, self._append(context, source, False, {}))
         results = {name: supplied.get(name) is True for name in sorted(edge.guards)}
+        if RELEASE_RECORDED in edge.guards:
+            results[RELEASE_RECORDED] = self._release_recorded
         failed = sorted(name for name, ok in results.items() if not ok)
         if failed:
             refused = self._append(context, source, False, results)
             raise GuardFailed(f"{source} on {event}: guards failed: {', '.join(failed)}", refused)
         record = self._append(context, edge.target, True, results)
         self.state = edge.target
+        if edge.target is State.E_STOP_ACTIVE:
+            self._release_recorded = event is Event.PHYSICAL_RELEASE
         return record
 
     def _append(
