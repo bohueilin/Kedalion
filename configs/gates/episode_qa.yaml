@@ -1,0 +1,29 @@
+# Gate 1 (episode QA) thresholds. Each top-level value cites its appendix row or is TBD-measure.
+# Labels of the underlying numbers are in appendix Table 6. T_cam = 1 / camera fps.
+qa_gate_version: "gate1-v0.1.0"  # Table 6 gate governance: version recorded per episode
+camera_age_p99_factor: 1.2  # Table 6 camera age: p99 <= 1.2 x T_cam
+camera_age_max_factor: 2.0  # Table 6 camera age: max <= 2 x T_cam
+arrival_gap_max_factor: 2.0  # Table 6 camera arrival gap: no gap > 2 x T_cam
+duplicate_fraction_floor: 0.02  # Table 6 duplicate frames: fraction <= max(2%, ...)
+duplicate_beat_factor: 1.5  # Table 6 duplicate frames: ... 1.5 x abs(1 - f_cam / f_loop)
+duplicate_run_reject_at: {30: 3, 60: 2}  # Table 6 duplicates: no run >= 3 (60 fps camera: >= 2)
+loop_period_p99_factor: 1.2  # Table 6 loop period: p99 <= 40 ms = 1.2 x 33.3 ms
+slot_overrun_rate_max: 0.02  # Table 6 loop period: slot_overruns <= 2% of ticks
+achieved_frames_min_factor: 0.9  # Table 6 achieved frames: >= 0.9 x fps x wall duration
+velocity_spike_factor: 1.25  # Table 6 follower joint velocity spike: 1.25 x v_noload x dt
+follower_v_noload_deg_s: 270.3  # Table 1.5 and Table 6: ST-3215-C018 no-load speed at 12 V
+follower_commissioned_peak_deg_s: null  # TBD-measure: commissioned peak replaces it (Table 6)
+# Table 1.1 arm joints in degrees; the gripper is 0-100, not degrees (Table 1.25)
+spike_joint_suffixes: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]  # Table 1.1
+unwrap_joint_suffixes: [wrist_roll]  # Table 6 velocity spike: unwrap wrist_roll (0..4095 seam)
+leader_spike_p999_deg_per_tick: {}  # TBD-measure: per-joint p99.9 of a 10-episode pilot (Table 6)
+idle_speed_deg_per_frame: 0.5  # Table 6 idle trimming: every joint speed < 0.5 deg/frame
+leading_idle_trim_s: 0.5  # Table 6 idle trimming: trim only leading idle > 0.5 s
+end_hold_min_s: 1.0  # Table 6 idle trimming: keep >= 1 s of hold at goal
+duration_band: [0.5, 3.0]  # Table 6 episode duration: 0.5-3 x the task median
+task_median_duration_s: {}  # TBD-measure: per-task median demonstration from the pilot (Table 6)
+temp_end_max_c: 60.0  # Table 6 thermal: no follower motor > 60 C at episode end
+temp_start_max_c: 55.0  # Table 6 thermal: episode start requires all <= 55 C
+temp_start_rise_60s_max_c: 0.0  # Table 6 thermal: dT/dt <= 0 over the 60 s before start
+photometric_ratio_tolerance: 0.10  # Table 6 photometric lock: ratio within +-10% of the step
+clamp_rate_max: 0.01  # Table 6 slew clamp rate: reject > 1% clamped ticks

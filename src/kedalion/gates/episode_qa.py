@@ -13,7 +13,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from kedalion.evidence.canonical import canonical_json_bytes
 
@@ -136,3 +137,47 @@ def _parse[M: BaseModel](model: type[M], payload: bytes, where: str) -> M:
         first = error.errors()[0]
         location = ".".join(str(part) for part in first["loc"])
         raise SidecarError(f"{where}: {location}: {first['msg']}") from error
+
+
+class EpisodeQAConfig(BaseModel):
+    """Frozen Gate 1 thresholds; the shipped YAML cites each Table 6 row."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
+
+    qa_gate_version: str = Field(min_length=1)
+    camera_age_p99_factor: PositiveFloat
+    camera_age_max_factor: PositiveFloat
+    arrival_gap_max_factor: PositiveFloat
+    duplicate_fraction_floor: Fraction
+    duplicate_beat_factor: PositiveFloat
+    duplicate_run_reject_at: dict[PositiveInt, PositiveInt]
+    loop_period_p99_factor: PositiveFloat
+    slot_overrun_rate_max: Fraction
+    achieved_frames_min_factor: PositiveFloat
+    velocity_spike_factor: PositiveFloat
+    follower_v_noload_deg_s: PositiveFloat
+    follower_commissioned_peak_deg_s: PositiveFloat | None
+    spike_joint_suffixes: list[str] = Field(min_length=1)
+    unwrap_joint_suffixes: list[str]
+    leader_spike_p999_deg_per_tick: dict[str, NonNegativeFloat]
+    idle_speed_deg_per_frame: PositiveFloat
+    leading_idle_trim_s: PositiveFloat
+    end_hold_min_s: PositiveFloat
+    duration_band: list[PositiveFloat] = Field(min_length=2, max_length=2)
+    task_median_duration_s: dict[str, PositiveFloat]
+    temp_end_max_c: float
+    temp_start_max_c: float
+    temp_start_rise_60s_max_c: float
+    photometric_ratio_tolerance: Fraction
+    clamp_rate_max: Fraction
+
+    @model_validator(mode="after")
+    def _band_is_ordered(self) -> EpisodeQAConfig:
+        low, high = self.duration_band
+        if not low < high:
+            raise ValueError("duration_band must be [low, high] with low < high")
+        return self
+
+    @classmethod
+    def from_yaml(cls, path: Path) -> EpisodeQAConfig:
+        return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
