@@ -1,4 +1,4 @@
-Next task: G3 Task 3.2 Step 1.
+Next task: G3 Task 3.3 Step 1.
 
 # Implementation notes
 
@@ -114,3 +114,4 @@ public text: 0 problem(s).
 ## G3 progress
 
 - Task 3.1: expected missing-gates-module error observed; 8 passed; lint and format passed.
+- Task 3.2: expected missing-stats-module error observed; 16 passed; lint and format passed.
