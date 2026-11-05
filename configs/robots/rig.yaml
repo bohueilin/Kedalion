@@ -1,0 +1,18 @@
+# Bimanual rig as LeRobot 0.6.1 sees it (BiSOFollower + BiSOLeader; facts: lerobot
+# robots/bi_so_follower/config_bi_so_follower.py:25-36, teleoperators/bi_so_leader/config_bi_so_leader.py:23-29).
+schema_version: 1
+robot_id: kd_follower        # arms become kd_follower_left / kd_follower_right (bi_so_follower.py:55-84)
+teleop_id: kd_leader         # arms become kd_leader_left / kd_leader_right (bi_so_leader.py:39-141)
+use_degrees: true            # SOFollowerConfig / SOLeaderConfig default (config_so_follower.py:24-53)
+# Table 2 addr 40 / Table 8c TELEOP_RECORD (D-08): disconnect does not turn follower torque off.
+# Explicit release belongs to the supervisor; every Block-1 driver attaches G5's machine and
+# asks for the e-stop before disconnecting unless the machine is in PARKED, IDLE or E_STOP_ACTIVE,
+# again until the monitoring contact opens or the D-08 relay drops (Enter alone never disconnects).
+follower_disable_torque_on_disconnect: false
+# All cameras are top-level with unique names: BiSOFollower merges the two arms' camera dicts by
+# name into robot.cameras (bi_so_follower.py:83-87), so two per-arm cameras called "wrist" would
+# collide there; top-level cameras keep their names in observations (bi_so_follower.py:43-53).
+cameras:                     # D-05: MJPEG 640x480 at 30 fps; index from `lerobot-find-cameras opencv`
+  - {name: wrist_left, index_or_path: TBD-measure, width: 640, height: 480, fps: 30, fourcc: MJPG}
+  - {name: wrist_right, index_or_path: TBD-measure, width: 640, height: 480, fps: 30, fourcc: MJPG}
+  - {name: overhead, index_or_path: TBD-measure, width: 640, height: 480, fps: 30, fourcc: MJPG}

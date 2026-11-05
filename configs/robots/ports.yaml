@@ -20,3 +20,11 @@ buses:
     vid: 0x1A86  # Table 1.27: CH343 vid 0x1A86
     pid: 0x55D3  # Table 1.27: CH343 pid 0x55D3 default; unverified on the delivered boards
     serial: TBD-measure  # Table 1.27 CH343 unique serial; Week-0 serial binding
+
+# USB MCU that reads the e-stop monitoring contact and the enabling pedal (Table 8a S1).
+# Its vid, pid and serial are recorded in Week-0 row 10 (`kedalion ports map --diff`).
+monitor:
+  estop_mcu:
+    vid: TBD-measure  # Table 8a S1 monitoring MCU; Week-0 row 10
+    pid: TBD-measure  # Table 8a S1 monitoring MCU; Week-0 row 10
+    serial: TBD-measure  # Table 8a S1 monitoring MCU; Week-0 row 10

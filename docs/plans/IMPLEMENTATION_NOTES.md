@@ -1,4 +1,4 @@
-Next task: G7 Task 7.10 Step 1.
+Next task: G7 Task 7.11 Step 1.
 
 # Implementation notes
 
@@ -271,3 +271,11 @@ public text: 0 problem(s).
   Compile, lint, format and all 22 boundary tests passed. No camera library or
   device was used by these tests. Step 4 is ready for the owner, not executed.
 - Task 7.9: expected missing-module collection error observed; then 3 passed against the illustrative USB fixture; lint and format passed. No system USB query ran.
+
+- Task 7.10: expected missing-module error observed; then the planned 3 tests passed.
+  Correction: Step 1 set follower_disable_torque_on_disconnect to true, contrary
+  to appendix Table 2 addr 40 and Table 8c TELEOP_RECORD (D-08). Added a config
+  regression that first failed (1 failed, 3 passed), then changed the flag to false
+  and updated its citation comment. All 4 tests, lint and format passed. Explicit
+  release remains owned by the supervisor; no device enumeration or connection ran.
+
