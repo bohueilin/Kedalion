@@ -27,7 +27,11 @@ from kedalion.experiments.spec import (
     check_frozen,
 )
 from kedalion.gates.gate2_common import (
+    Gate2Result,
     InvalidEvidence,
+    read_json,
+    read_jsonl,
+    run_gate,
 )
 from kedalion.gates.gate2_thresholds import Gate2Thresholds, PostSessionThresholds
 from kedalion.gates.verdicts import Finding, Severity
@@ -234,3 +238,64 @@ def _guardrails(
             )
         )
     return findings
+
+
+def evaluate_post_session(bundle_dir: Path, thresholds: Gate2Thresholds) -> Gate2Result:
+    return run_gate(
+        "post_session",
+        Path(bundle_dir),
+        POST_SESSION_FILES,
+        lambda d: _evaluate(d, thresholds),
+    )
+
+
+def _evaluate(
+    bundle_dir: Path, thresholds: Gate2Thresholds
+) -> tuple[list[Finding], dict[str, Any]]:
+    limits = thresholds.post_session
+    session = read_json(bundle_dir, "session.json", SessionHeader)
+    spec = read_json(bundle_dir, "eval_spec.json", ExperimentSpec)
+    rollouts = read_jsonl(bundle_dir, "rollouts.jsonl", RolloutRecord)
+    aa_rows = read_jsonl(bundle_dir, "aa_block.jsonl", AARecord)
+    _check_bindings(bundle_dir, thresholds, session, spec)
+    _check_rollouts(spec, rollouts, aa_rows)
+    floor = _aa_floor(spec, aa_rows, limits)
+    conditions = {
+        plan.name: _condition_stats(spec, rollouts, plan.name) for plan in spec.conditions
+    }
+    measurements: dict[str, Any] = {
+        "session_id": session.session_id,
+        "spec_digest": spec.digest(),
+        "checkpoint_digest": spec.checkpoint_digest,
+        "gate_thresholds_version": thresholds.gate_thresholds_version,
+        "primary_condition": spec.primary_condition,
+        "timeout_s": spec.timeout_s,
+        "n_training_seeds": spec.n_training_seeds,
+        "conditions": conditions,
+        "aa_floor": floor.model_dump(mode="json"),
+    }
+    findings = []
+    if floor.status == "SETUP_DRIFT":
+        message = (
+            f"A/A |delta| {floor.delta_abs:.3f} beyond the {floor.quantile} band {floor.band:.3f} "
+            f"at pooled rate {floor.pooled_rate:.3f}: setup drift, not policy merit"
+        )
+        findings.append(Finding(id="aa.setup_drift", severity=Severity.CRITICAL, message=message))
+    findings += _guardrails(spec, rollouts, conditions, limits)
+    primary = conditions[spec.primary_condition]
+    if primary["n"] < limits.min_n_claim:
+        findings.append(
+            _hard(
+                "claim.sample_size",
+                f"n = {primary['n']} < {limits.min_n_claim}: pilot, not a success-rate claim",
+            )
+        )
+    if primary["k"] < spec.success_k_min:
+        findings.append(
+            _hard(
+                "primary.success_rule",
+                f"{primary['k']}/{primary['n']} counted successes < preregistered "
+                f"{spec.success_k_min}",
+            )
+        )
+    return findings, measurements
