@@ -1,4 +1,4 @@
-Next task: G3 Task 3.12 Step 6.
+Next task: G3 Task 3.12 Step 11.
 
 # Implementation notes
 
@@ -127,3 +127,4 @@ public text: 0 problem(s).
 - Task 3.11 Steps 6–10: expected missing-read_jsonl import error observed; 8 passed; lint and format passed.
 - Task 3.11 Steps 11–15: expected missing-run_gate import error observed; 12 passed; lint and format passed.
 - Task 3.12 Steps 1–5: expected missing-fixture-module error observed; 1 passed; lint and format passed.
+- Task 3.12 Steps 6–10: expected missing-promotion-module error observed; 2 passed; lint and format passed.
