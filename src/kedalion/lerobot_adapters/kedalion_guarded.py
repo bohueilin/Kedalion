@@ -170,7 +170,7 @@ class KedalionGuarded(GuardedRobot):
 
     def connect(self, calibrate: bool = False) -> None:
         root, human, session, session_id = self._preconditions
-        require_energize(root, human, session_dir=session, session_id=session_id)
+        require_energize(root, human, session_dir=session, session_id=session_id, tier="block1")
         self._armed_guards()  # authorization may have expired while the policy was loading
         super().connect(calibrate=False)
         inner = self.inner.inner

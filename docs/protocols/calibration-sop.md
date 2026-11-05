@@ -13,14 +13,15 @@ bimanual classes look for (appendix Table 1.25; lerobot robots/bi_so_follower/bi
 it; lerobot scripts/lerobot_calibrate.py:96-99, motors/motors_bus.py:676-691). Preconditions for
 every step: the session's e-stop test `S2-01-estop-session` passed (S2), the supervising human
 holds the e-stop (S11), nobody else is inside 0.55 m of either base (S4), the other arm is
-unpowered or resting on the pad. The wrapper refuses to start otherwise. `lerobot-calibrate`
-is lerobot's own command line and holds the port while it runs, so no Kedalion loop feeds the
-D-08 heartbeat: the relay stays armed with its timer idle. Torque is on from `configure()`
-until calibration disables it, and stays on after Enter writes an existing file's values
-(robots/so_follower/so_follower.py:115-125) until lerobot's disconnect; a host that dies or
-hangs then leaves the follower holding until the supervising human presses the e-stop. S11,
-the supervising human with the e-stop in hand, is the only backstop for this step (the
-Kedalion measuring commands feed the heartbeat, plan Task 7.48).
+unpowered or resting on the pad. The wrapper requires all Week-0 gate rows, S4, this session's S2 and the named human.
+Calibration and the payload acceptance capture use the owner's narrow pre-EEM acceptance
+tier; every other powered Block-1 command requires the EEM freeze. Arm D-08 and press ARM
+before each command. The calibration wrapper runs an armed heartbeat while the interactive
+LeRobot subprocess owns the motor port, using the explicit-pause heartbeat mode for that
+operator wait; it sends `HB,STOP` on exit. The supervising human holds the e-stop throughout.
+Torque is on from `configure()` until calibration disables it, and may be on after an
+existing calibration file is applied, until LeRobot disconnects. These procedures are ready
+for the owner, not executed.
 
 1. Start a session: `SESSION=s-<date>-<letter>`, `mkdir -p $ARCHIVE/sessions/$SESSION`, arm the
    S1 relay (`uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, expected

@@ -28,6 +28,7 @@ from kedalion.bringup.gate import require_energize
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.lerobot_adapters.feetech_bus import LeRobotMotorBus, open_feetech_bus
+from kedalion.lerobot_adapters.torque_hw import beating
 from kedalion.safety.registers import RegisterManifest, load_write_policy
 
 
@@ -52,12 +53,18 @@ def _with_calibration(root: Path, bus: str, manifest: RegisterManifest) -> Regis
 def calibrate(args) -> int:
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="acceptance",
     )
     kind, arm_id = arm_ids(RigConfig.from_yaml(root / "configs/robots/rig.yaml"))[args.bus]
     command = calibrate_command(kind, _port(root, args.bus), arm_id)
     print(" ".join(command))
-    return subprocess.run(command, env=offline_env(os.environ), check=False).returncode
+    with beating(root) as link:
+        with link.paused():  # interactive calibration is a deliberate wait, with D-08 beating
+            return subprocess.run(command, env=offline_env(os.environ), check=False).returncode
 
 
 def snapshot(args) -> int:
@@ -96,7 +103,11 @@ def snapshot(args) -> int:
 def commission_write(args) -> int:
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
     )
     manifest = _manifest(root, args.bus, args.manifest)
     policy = load_write_policy(root / args.manifest)
@@ -110,7 +121,9 @@ def commission_write(args) -> int:
 
 def readback(args) -> int:
     root, session = Path(args.root), Path(args.session_dir)
-    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
+    require_energize(
+        root, args.supervising_human, session_dir=session, session_id=args.session_id, tier="block1"
+    )
     results, total = {}, 0
     for item in args.bus:
         name, manifest_path = item.split("=", 1)

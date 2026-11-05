@@ -79,7 +79,11 @@ def ask(link: Any, prompt: str) -> str:
 def hold_load(args: argparse.Namespace) -> int:
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
     )
     policy = load_write_policy(root / REGISTERS)
     from kedalion.sim.commissioning import build_commissioning_limiter
@@ -144,7 +148,11 @@ def jaw_sign(bus, link) -> int:
 def tip_force(args: argparse.Namespace) -> int:
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
     )
     rules = load_yaml(root / RULES)["torque_limit"]
     policy = load_write_policy(root / REGISTERS)

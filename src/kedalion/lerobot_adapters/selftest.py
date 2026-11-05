@@ -301,13 +301,18 @@ def _append(work: Path, trials: Sequence[dict[str, Any]]) -> None:
 
 def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool = False):
     """Energize-checked follower session in TELEOP_RECORD; returns what the commands need."""
+    from kedalion.bringup.gate import require_energize
+
+    root, session = Path(args.root), Path(args.session_dir)
+    require_energize(
+        root, args.supervising_human, session_dir=session, session_id=args.session_id, tier="block1"
+    )
     import yaml
     from lerobot.robots import make_robot_from_config
     from lerobot.teleoperators import make_teleoperator_from_config
     from lerobot.utils.utils import init_logging
     from serial.tools import list_ports
 
-    from kedalion.bringup.gate import require_energize
     from kedalion.bringup.limits import caps_for_mode
     from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
     from kedalion.bringup.supervision import SupervisorConfig
@@ -331,7 +336,6 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
 
     init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
     root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
-    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
     preflight(root, "TELEOP")
     from kedalion.sim.commissioning import build_commissioning_limiter
 
@@ -624,7 +628,13 @@ def relay(args: argparse.Namespace) -> int:
     from kedalion.safety.limiter import LimitsConfig
 
     root = Path(args.root)
-    require_energize(root, args.supervising_human)
+    require_energize(
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
+    )
     budget = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").park.timeout_s
     ids = load_port_identities(root / "configs/robots/ports.yaml")
     ports = bind_ports({n: ids[n] for n in FOLLOWERS.values()}, list_ports.comports())

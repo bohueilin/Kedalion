@@ -1,4 +1,4 @@
-Next item: Run 3 P1-5 (Block-1 and authorized pre-EEM acceptance tiers).
+Next item: Run 3 P1-6 (row-6 bus-loss scoring and external disconnect procedure).
 
 # Implementation notes
 
@@ -2305,3 +2305,26 @@ uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/h
 uv run python -m kedalion.bringup.speed_caps measure --session-dir "$ARCHIVE/sessions/$SESSION" --review "$ARCHIVE/pilot-review.json" --evidence-dir "$ARCHIVE/speed-caps" --run-id block1-speed-caps-1
 uv run python -m kedalion.bringup.speed_caps freeze --evidence-dir "$ARCHIVE/speed-caps" --frozen-by "$OPERATOR"
 ```
+
+### P1-5 — Block-1 gate and pre-EEM acceptance tier
+
+Added the `block1` tier in `configs/gates/week0.yaml`: every Week-0 gate row,
+`block1-00-eem-freeze`, `S4-01-exclusion-zone`, current-session S2 and a named supervising
+human. Commission-write/readback, torque/rest/grasp captures, record/SHADOW, self-tests
+(including the row-8 observer) and rollout connection explicitly select this tier. The
+Week-0 adapter retains its existing tier. Session evidence cannot be omitted from either
+new tier.
+
+Implemented the owner's authorized `acceptance` tier for calibration, requiring the same
+records except EEM. P1-7 will apply it only to payload acceptance as well. Calibration now
+runs inside an armed D-08 heartbeat and explicit pause while its interactive subprocess
+owns the motor bus, then closes with HB,STOP. Updated the calibration SOP's obsolete idle-
+heartbeat statement. No tier-selection flag is exposed by the hardware CLIs.
+
+Red: tier tests → 2 failed, 5 passed (unsupported tier); after fixing the new fixtures to
+name their supervising human, ten powered-entry regressions failed because they passed the
+old gate. Rollout likewise reached authorization; calibration's heartbeat test observed no
+heartbeat before its subprocess. Green: gate and adapter set → 19 passed in 0.24s. Full
+suite → 1023 passed, 2 deselected in 12.21s. Ruff check passed; format → 309 files already
+formatted; public-text scan → 0 problems. All device enumeration is replaced by a refusing
+sentinel in these tests. Hardware procedures are ready for the owner, not executed.

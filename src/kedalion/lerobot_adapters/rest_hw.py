@@ -45,7 +45,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
     )
     limits = LimitsConfig.from_yaml(root / LIMITS)
     rules = load_yaml(root / RULES)["rest"]

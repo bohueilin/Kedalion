@@ -53,10 +53,22 @@ def energize_refusals(
     session_dir: Path | None = None,
     session_id: str | None = None,
     config_path: Path | None = None,
+    *,
+    tier: str = "week0",
 ) -> list[str]:
     """Reasons servo torque may not be enabled; an empty list means the preconditions hold."""
-    config = _load(config_path or Path(root) / WEEK0_CONFIG)["energize"]
+    if tier not in ("week0", "block1", "acceptance"):
+        raise ValueError(f"unknown energize tier: {tier}")
+    source = _load(config_path or Path(root) / WEEK0_CONFIG)
+    config = source["energize" if tier == "week0" else tier]
     reasons = []
+    if config.get("requires_all_week0"):
+        for item in source["required"]:
+            row = _row(Path(root), item["id"], list(item["accept"]))
+            if not row.closed:
+                reasons.append(f"{row.criterion}: {row.status}")
+    if config.get("session_required") and (session_dir is None or not session_id):
+        reasons.append("current-session S2 record and session id required")
     if not (supervising_human or "").strip():
         reasons.append("no supervising human named (S11)")
     for criterion in config["requires"]:

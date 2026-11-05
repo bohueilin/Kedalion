@@ -30,3 +30,16 @@ energize:
     - week0-18-hb-relay-checks
     - week0-19-hb-relay-timeout
   session_record: S2-01-estop-session
+# Design 3.15 / Run 3 P1-5: the full gate opens Block 1.
+block1:
+  requires_all_week0: true
+  requires: [block1-00-eem-freeze, S4-01-exclusion-zone]
+  session_record: S2-01-estop-session
+  session_required: true
+# Owner-authorized Run 3 exception: calibration and payload acceptance only, before EEM.
+# Their adapters also require the armed D-08 heartbeat; no CLI exposes this tier switch.
+acceptance:
+  requires_all_week0: true
+  requires: [S4-01-exclusion-zone]
+  session_record: S2-01-estop-session
+  session_required: true

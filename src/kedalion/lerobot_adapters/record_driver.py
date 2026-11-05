@@ -270,7 +270,9 @@ def main(argv=None) -> int:
     root, session = Path(args.root), Path(args.session_dir)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ.pop("HF_TOKEN", None)
-    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
+    require_energize(
+        root, args.supervising_human, session_dir=session, session_id=args.session_id, tier="block1"
+    )
     readback_path = exit_record_path(session, "S7-01-register-readback")  # Table 8d guard 7
     readback = load_exit_record(readback_path) if readback_path.is_file() else None
     if readback is None or readback.outcome != "PASS" or readback.run_id != args.session_id:

@@ -48,7 +48,11 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     root = Path(args.root)
     require_energize(
-        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="block1",
     )
     modes = SessionModes.from_yaml(root / REGISTERS)
     cap = int(modes.values("TELEOP", ["gripper"])["Torque_Limit"]["gripper"])

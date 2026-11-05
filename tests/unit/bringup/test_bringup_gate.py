@@ -88,3 +88,27 @@ def test_energize_allowed_after_estop_rows_and_session_test(root, tmp_path_facto
     assert energize_refusals(root, "R. Roe", session, "sess-2") == [
         "session S2-01-estop-session: run_id sess-1 != sess-2"
     ]
+
+
+@pytest.mark.parametrize("tier", ["block1", "acceptance"])
+def test_block1_and_acceptance_require_all_week0_zone_and_current_session(root, tier):
+    session = root / "session"
+    reasons = energize_refusals(root, "R. Roe", session, "s1", tier=tier)
+    assert any("week0-01" in r for r in reasons)
+    assert any("S4-01-exclusion-zone" in r for r in reasons)
+    assert any("S2-01" in r for r in reasons)
+    assert any("block1-00-eem-freeze" in r for r in reasons) == (tier == "block1")
+    for row in week0_status(root)[1]:
+        write_exit_record(root, record(row.criterion, 0.0))
+    write_exit_record(root, record("S4-01-exclusion-zone", 0.0, supervising_human="R. Roe"))
+    write_exit_record(
+        session, record("S2-01-estop-session", 0.0, run_id="s1", supervising_human="R. Roe")
+    )
+    if tier == "block1":
+        assert "block1-00-eem-freeze: MISSING" in energize_refusals(
+            root, "R. Roe", session, "s1", tier=tier
+        )
+        write_exit_record(root, record("block1-00-eem-freeze", 0.0))
+    assert energize_refusals(root, "R. Roe", session, "s1", tier=tier) == []
+    assert energize_refusals(root, "R. Roe", session, "other", tier=tier)
+    assert energize_refusals(root, "R. Roe", tier=tier)  # session cannot be omitted
