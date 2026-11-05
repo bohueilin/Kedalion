@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 6.
+Next task: G7 Task 7.44 Step 11.
 
 # Implementation notes
 
@@ -796,3 +796,7 @@ Copied the record-driver cage option. Compile and lint passed, 1 file already fo
 ## G7 Task 7.44 Steps 1–5
 
 Checkpoint after Task 7.43: 929 passed, 2 deselected in 7.32s; lint passed; 282 files already formatted; public text: 0 problems. Copied the firmware state machine test, observed the missing-file collection error, then copied the implementation: 8 passed, lint passed, 2 files already formatted. No MCU accessed.
+
+## G7 Task 7.44 Steps 6–10
+
+Observed the expected 4 missing-file failures and 2 passes, then copied the board settings and shim. Combined tests: 14 passed; lint passed and 4 files already formatted. The board-only shim was parsed, never imported or executed.
