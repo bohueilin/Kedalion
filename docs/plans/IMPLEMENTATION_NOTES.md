@@ -1,4 +1,4 @@
-Next task: G7 Task 7.4 Step 11.
+Next task: G7 Task 7.5 Step 1.
 
 # Implementation notes
 
@@ -249,3 +249,4 @@ public text: 0 problem(s).
 - Task 7.3: expected missing-module collection error observed; then 5 passed; lint and format passed.
 - Task 7.4 Steps 1–5: expected missing-exit_cli collection error observed; then 4 passed; lint and format passed.
 - Task 7.4 Steps 6–10: expected seal dispatch failure observed (1 failed, 4 passed); then 5 passed; lint and format passed.
+- Task 7.4 Steps 11–15: expected status dispatch failure observed (1 failed, 5 passed); then 6 passed; lint and format passed.

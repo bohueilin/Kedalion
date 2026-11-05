@@ -122,6 +122,17 @@ def test_seal_then_record_a_manual_measurement(root, capsys):
     assert capsys.readouterr().out == "PASS exit/week0-08-camera-mass.json\n"
 
 
+def test_status_and_energize_check(root, capsys):
+    assert run(["exit", "status", "--root", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "  week0-12-estop-checks MISSING" in out
+    assert out.endswith("WEEK0 GATE OPEN\n")
+    assert (
+        run(["exit", "energize-check", "--supervising-human", "R. Roe", "--root", str(root)]) == 2
+    )
+    assert "REFUSED week0-12-estop-checks: MISSING" in capsys.readouterr().out
+
+
 def test_record_into_a_session_directory(root, capsys):
     session = root / "sessions" / "s-1"
     argv = record_args(
