@@ -24,19 +24,32 @@ verified read-only. The manifest values are in `configs/safety/registers.yaml` (
 **Hardware: servo power on, torque off.** Preconditions: S2 passed this session, the supervising
 human holds the e-stop (S11), nobody inside 0.55 m (S4), arms on the pad.
 
-1. Write, one bus at a time: `uv run python -m kedalion.lerobot_adapters.block1_hw
-   commission-write --bus follower_left --manifest configs/safety/registers.yaml
-   --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION`.
-   Expected: `written: Torque_Enable, Lock, <manifest registers>` and the power-cycle reminder.
-2. Power-cycle: press the e-stop, wait until the supply LEDs are off, release, run
-   `uv run python -m kedalion.hardware.mcu arm --supervising-human "<name>"`, press ARM.
-3. Read back all buses: `uv run python -m kedalion.lerobot_adapters.block1_hw readback --bus follower_left=configs/safety/registers.yaml
-   --bus follower_right=configs/safety/registers.yaml --evidence-dir $ARCHIVE/block1/regs-1
-   --run-id block1-regs-1 --supervising-human "<name>" --session-dir $ARCHIVE/sessions/$SESSION --session-id $SESSION`.
-   Expected: `PASS exit/block1-02-register-readback.json`.
-4. At every session start, before any driver connects, repeat step 3 with
-   `--per-session --run-id $SESSION`; it writes `S7-01-register-readback` into the session
-   directory, which the record driver and `eval_cli run` require (appendix Table 8d guard 7).
+1. Write the follower manifest on `follower_left`, then `follower_right`, using
+   `block1_hw commission-write --bus <bus> --manifest configs/safety/registers.yaml`
+   with the supervising-human and session arguments below. Freeze the required measured
+   values before these EEPROM writes.
+2. Commission both leaders, then power-cycle and read all four buses as follows.
+
+Leader buses are commissioned explicitly against the `leader` role of the same manifest
+(design 3.10); follower ceilings are not copied to the leaders. After the follower writes,
+run each leader write separately, with the global powered-command preconditions and D-08
+arming repeated after every close:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.block1_hw commission-write --bus leader_left --manifest configs/safety/registers.yaml --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+uv run python -m kedalion.lerobot_adapters.block1_hw commission-write --bus leader_right --manifest configs/safety/registers.yaml --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+```
+
+Power-cycle both follower 12 V and leader 5 V supplies, then re-arm D-08 and press ARM.
+Read all four buses into the one commissioning record (do this before any partial PASS):
+
+```sh
+uv run python -m kedalion.lerobot_adapters.block1_hw readback --bus follower_left=configs/safety/registers.yaml --bus follower_right=configs/safety/registers.yaml --bus leader_left=configs/safety/registers.yaml --bus leader_right=configs/safety/registers.yaml --evidence-dir "$ARCHIVE/block1/regs-1" --run-id block1-regs-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+```
+
+This produces `block1-02-register-readback`. Repeat the four-bus read-back with
+`--per-session --run-id "$SESSION"` at later session starts for `S7-01-register-readback`.
+Ready for the owner, not executed.
 
 Doc-stated (lerobot v0.6.1 robots/so_follower/so_follower.py:159-171,
 motors/feetech/feetech.py:209-225): every follower `connect()` runs `configure()`, which rewrites

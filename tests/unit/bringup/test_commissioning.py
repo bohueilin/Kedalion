@@ -65,3 +65,33 @@ def test_read_back_and_verify_use_the_g5_diff():
     assert [(m.motor, m.register, m.kind) for m in mismatches] == [
         ("shoulder_lift", "Max_Torque_Limit", "changed")
     ]
+
+
+@pytest.mark.parametrize("name", ["leader_left", "leader_right"])
+def test_leader_bus_uses_leader_manifest(name, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    def forbidden():
+        raise AssertionError("no device enumeration")
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=None))
+    monkeypatch.setitem(
+        sys.modules, "serial.tools", SimpleNamespace(list_ports=SimpleNamespace(comports=forbidden))
+    )
+    from kedalion.lerobot_adapters.block1_hw import _manifest
+
+    actual = _manifest(REGISTERS.parents[2], name, "configs/safety/registers.yaml")
+    expected = RegisterManifest.from_yaml(REGISTERS, "leader")
+    assert actual.role == "leader"
+    assert actual.expected == expected.expected
+    assert actual.expected != RegisterManifest.from_yaml(REGISTERS, "follower").expected
+
+
+def test_owner_procedures_commission_and_read_back_both_leaders():
+    root = REGISTERS.parents[2]
+    for name in ("docs/protocols/commissioning.md", "docs/plans/IMPLEMENTATION_NOTES.md"):
+        text = (root / name).read_text()
+        for bus in ("leader_left", "leader_right"):
+            assert f"commission-write --bus {bus} --manifest configs/safety/registers.yaml" in text
+            assert f"--bus {bus}=configs/safety/registers.yaml" in text

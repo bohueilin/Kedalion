@@ -1,4 +1,4 @@
-Next item: Run 3 P1-8 (leader register commissioning).
+Next item: Run 3 P1-9 (factory-register capture evidence).
 
 # Implementation notes
 
@@ -2385,3 +2385,37 @@ After implementation, the old gate fixture failed because it created EEM without
 prerequisites; added both PASS records without changing its assertions. Green: acceptance,
 torque, tier and gate tests → 34 passed in 0.59s. Ruff check passed; format → 312 files
 already formatted; public-text scan → 0 problems.
+
+### P1-8 — leader commissioning and four-bus read-back
+
+Added the explicit leader writes, both-supply power cycle and four-bus read-back to the
+commissioning protocol and owner handoff addition below. The existing adapter already
+selects the leader manifest for both leader bus names; the new regression locks that
+behavior and checks that its expected registers differ from the follower role. No runtime
+change was needed. The initial isolated test needed a serial enumeration sentinel, since
+pyserial is not a core dependency. With that fixture corrected, red → 1 failed, 5 passed
+(missing leader commands). Green → 6 passed in 0.08s; ruff check passed; format → 312 files already formatted;
+public-text scan → 0 problems.
+
+Owner handoff addition (P2 will fold this into the dependency list):
+
+Leader buses are commissioned explicitly against the `leader` role of the same manifest
+(design 3.10); follower ceilings are not copied to the leaders. After the follower writes,
+run each leader write separately, with the global powered-command preconditions and D-08
+arming repeated after every close:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.block1_hw commission-write --bus leader_left --manifest configs/safety/registers.yaml --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+uv run python -m kedalion.lerobot_adapters.block1_hw commission-write --bus leader_right --manifest configs/safety/registers.yaml --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+```
+
+Power-cycle both follower 12 V and leader 5 V supplies, then re-arm D-08 and press ARM.
+Read all four buses into the one commissioning record (do this before any partial PASS):
+
+```sh
+uv run python -m kedalion.lerobot_adapters.block1_hw readback --bus follower_left=configs/safety/registers.yaml --bus follower_right=configs/safety/registers.yaml --bus leader_left=configs/safety/registers.yaml --bus leader_right=configs/safety/registers.yaml --evidence-dir "$ARCHIVE/block1/regs-1" --run-id block1-regs-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+```
+
+This produces `block1-02-register-readback`. Repeat the four-bus read-back with
+`--per-session --run-id "$SESSION"` at later session starts for `S7-01-register-readback`.
+Ready for the owner, not executed.
