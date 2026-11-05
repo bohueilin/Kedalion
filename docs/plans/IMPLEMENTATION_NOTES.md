@@ -1,4 +1,4 @@
-Next task: G5 Task 5.11 Step 1.
+Next task: G5 Task 5.12 Step 1.
 
 # Implementation notes
 
@@ -197,3 +197,4 @@ public text: 0 problem(s).
   both registers on every write target. Three new fake-bus cases first failed
   (3 failed, 10 passed), then all 13 passed; lint and format passed. No existing
   assertion or threshold changed; no hardware was accessed.
+- Task 5.11: expected missing-module collection error observed; then 8 passed; lint and format passed.
