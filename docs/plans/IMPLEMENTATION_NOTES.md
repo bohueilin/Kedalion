@@ -1,4 +1,4 @@
-Next task: G2 Task 2.7 Step 1.
+Next task: G2 Task 2.8 Step 1.
 
 # Implementation notes
 
@@ -94,3 +94,4 @@ Next task: G2 Task 2.7 Step 1.
 - Task 2.4: expected missing-verify_bundle import error observed; 27 passed; lint and format passed.
 - Task 2.5: expected missing-SealError import error observed; 32 passed; lint and format passed.
 - Task 2.6: expected missing-scope-module error observed; 3 passed; lint and format passed.
+- Task 2.7: expected 2 missing-trust-module collection errors observed; 14 passed; lint and format passed.
