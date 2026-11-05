@@ -11,12 +11,17 @@ their range, 0); freeze_choice() binds that record (Task 7.38's bound_record) an
 value per register into roles.follower.per_motor of configs/safety/registers.yaml, the arm
 values on every motor but the gripper, through Task 7.38's freeze (config_version bump,
 frozen_by = the owner named in the sealed choice).
+
+`uv run python -m kedalion.bringup.owner_ranges record --protection-current N
+ --protective-torque N --overload-torque N --gripper-protection-time N --owner NAME
+ --evidence-dir E --run-id R`, then `... owner_ranges freeze --evidence-dir E`
 """
 
 from __future__ import annotations
 
+import argparse
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -108,3 +113,48 @@ def freeze_choice(root: Path, evidence_dir: Path) -> dict[str, Any]:
         check=lambda p: RegisterManifest.from_yaml(p, "follower"),
         frozen_by=sealed["owner"],
     )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="owner_ranges")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    rec = sub.add_parser("record", help="range-check, seal and record the owner's choice")
+    for flag in (
+        "--protection-current",
+        "--protective-torque",
+        "--overload-torque",
+        "--gripper-protection-time",
+    ):
+        rec.add_argument(flag, type=int, required=True)
+    for flag in ("--owner", "--run-id"):
+        rec.add_argument(flag, required=True)
+    frz = sub.add_parser("freeze", help="freeze the recorded choice into the follower manifest")
+    for command in (rec, frz):
+        command.add_argument("--evidence-dir", required=True, type=Path)
+        command.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "freeze":
+            entry = freeze_choice(args.root, args.evidence_dir)
+            print(f"froze {entry['config']} {entry['version'][0]} -> {entry['version'][1]}")
+            return 0
+        values = {
+            "arm_joints": {
+                "Protection_Current": args.protection_current,
+                "Protective_Torque": args.protective_torque,
+                "Overload_Torque": args.overload_torque,
+            },
+            GRIPPER: {"Protection_Time": args.gripper_protection_time},
+        }
+        record, path = record_choice(
+            args.root, values, owner=args.owner, evidence_dir=args.evidence_dir, run_id=args.run_id
+        )
+    except (OSError, ValueError, KeyError, FreezeRefused) as error:
+        print(f"owner_ranges: {error}")
+        return 2
+    print(f"{record.outcome} {path.as_posix()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

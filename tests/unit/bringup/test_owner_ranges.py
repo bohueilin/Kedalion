@@ -10,6 +10,7 @@ from kedalion.bringup.owner_ranges import (
     REGISTERS,
     choose,
     freeze_choice,
+    main,
     record_choice,
 )
 from kedalion.exit_criteria import exit_record_path, load_exit_record
@@ -82,3 +83,16 @@ def test_a_changed_choice_is_refused_before_the_manifest_is_touched(root):
     with pytest.raises(FreezeRefused, match="does not verify"):
         freeze_choice(root, evidence)
     assert (root / REGISTERS).read_bytes() == before
+
+
+def test_the_command_line_refuses_out_of_range_then_records_and_freezes(root, capsys):
+    args = ["--protective-torque", "25", "--overload-torque", "65", "--gripper-protection-time"]
+    args += ["30", "--owner", "O. Wner", "--run-id", "block1-owner-1", "--root", str(root)]
+    evidence = ["--evidence-dir", str(root / "archive" / CRITERION)]
+    assert main(["record", "--protection-current", "400", *args, *evidence]) == 2
+    assert "Protection_Current 400 outside Table 2 range 300-350" in capsys.readouterr().out
+    assert not (root / "archive").exists() and not exit_record_path(root, CRITERION).exists()
+    assert main(["record", "--protection-current", "320", *args, *evidence]) == 0
+    assert capsys.readouterr().out.startswith("RECORDED ")
+    assert main(["freeze", *evidence, "--root", str(root)]) == 0
+    assert capsys.readouterr().out.startswith(f"froze {REGISTERS} ")

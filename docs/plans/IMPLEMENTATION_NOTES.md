@@ -1,4 +1,4 @@
-Next task: G7 Task 7.45 Step 7.
+Next task: G7 Task 7.46.
 
 # Implementation notes
 
@@ -828,3 +828,7 @@ Copied the heartbeat relay precondition; compile and lint passed, 1 file already
 ## G7 Task 7.45 Steps 1–6
 
 Copied the range config and tests, observed the missing-module error, then copied the range check, record and freeze. Tests: 4 passed; lint passed and 2 files already formatted. All choice values are synthetic test data; the owner decision is still pending.
+
+## G7 Task 7.45 Steps 7–12
+
+Observed the missing-main error, then copied the command line. Combined tests: 30 passed; lint passed and 2 files already formatted. Step 12 requires the owner to supply all four Table 2 choices and is ready for the owner, not executed; no values guessed or frozen in shipped config.
