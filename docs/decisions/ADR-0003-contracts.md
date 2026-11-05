@@ -38,3 +38,11 @@ commit. The bundle domain string is `kedalion.bundle.v1`.
   dimensions) are listed as non-parity items in `CONTRACT_PARITY.md`.
 - The scheduled parity workflow of design section 4.3 (amendment 2) is not part of the
   foundation plan; until it exists, parity is re-checked by hand at every source pin change.
+
+## Owner permission for this fixture copy
+
+Date: 2026-11-05
+
+The owner authorized this copy under the Apache-2.0 redistribution terms recorded above:
+
+> OWNER DECISION, G2 Task 2.9 (Hephaestus fixture): **AUTHORIZED.** The owner owns Hephaestus and permits copying `tests/data/archived_v1_bundle` into Kedalion as a test fixture with its provenance file, as ADR-0003 records. Read Hephaestus only through `git archive`; never modify it.

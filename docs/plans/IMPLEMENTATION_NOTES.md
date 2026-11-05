@@ -1,4 +1,4 @@
-Next task: G2 Task 2.9 Step 1.
+Next task: G2 Task 2.10 Step 1.
 
 # Implementation notes
 
@@ -97,3 +97,11 @@ Next task: G2 Task 2.9 Step 1.
 - Task 2.7: expected 2 missing-trust-module collection errors observed; 14 passed; lint and format passed.
 - Task 2.8 Steps 1–5: expected 1 failure and 1 error observed; 2 passed; lint and format passed.
 - Task 2.8 Steps 6–10: expected 14 failures and 2 passes observed; then 16 passed; lint and format passed.
+- Task 2.9: expected 5 failures on the absent fixture observed; copied the pinned
+  tree through git archive, 12 files; 5 passed; standalone verifier reported
+  INTERNALLY_CONSISTENT with no mismatches. Owner permission dated 2026-11-05 is
+  quoted in ADR-0003 before the fixture commit.
+- Task 2.9 Step 3 adjustment: the plan includes a git cat-file precheck and clone
+  fallback. The owner restricted source reads to git archive and prohibited other
+  repositories, so used the existing sibling and git archive directly with pipeline
+  error propagation. No clone, other source read, source write or remote was used.
