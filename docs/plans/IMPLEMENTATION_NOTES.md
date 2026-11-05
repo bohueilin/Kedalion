@@ -1,4 +1,4 @@
-Next task: G7 Task 7.21 Step 1.
+Next task: G7 Task 7.21 Step 4.
 
 # Implementation notes
 
@@ -351,3 +351,5 @@ public text: 0 problem(s).
 - Task 7.20 Steps 6–10: expected missing-module error observed; then 22 session-register, citation and manifest tests passed; lint and format passed. Mode values requiring measurement remain TBD-measure.
 
 - Task 7.20 Steps 11–15: expected floor-validation failure observed (1 failed, 4 passed); then 23 passed; lint and format passed.
+
+- Task 7.21 Steps 1–3: calibration wrapper and snapshot compile, lint and format passed. Neither command was executed.
