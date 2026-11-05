@@ -1,4 +1,4 @@
-Next task: G7 Task 7.24 Step 16.
+Next task: G7 Task 7.24 Step 21.
 
 # Implementation notes
 
@@ -395,3 +395,5 @@ public text: 0 problem(s).
 - Task 7.24 Steps 6–10: expected missing-gate1_sidecar error observed; then 1 raw-tick conversion test passed; lint and format passed.
 
 - Task 7.24 Steps 11–15: expected missing-gate1_episode error observed; then 4 tests passed; lint and format passed.
+
+- Task 7.24 Steps 16–20: expected missing-gate1_records error observed; then 1 lock-config test passed; lint and format passed. Purchased-camera measurements remain TBD-measure.

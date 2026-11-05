@@ -1,0 +1,37 @@
+# Photometric lock per camera (appendix Table 6 photometric lock; design F20, D-05): written through
+# macuvc after every connect and read back with GET_CUR. Control keys are macuvc 0.1.0 display
+# names (uvc_avf/__init__.py:307-363), written in file order: exposure needs manual mode first
+# (uvc_avf/__init__.py:316). A camera exposes only the controls of its bmControls, so names and
+# values are read on the purchased camera (Week-0 row 07) before the TBD-measure values are set.
+schema_version: 1
+cameras:
+  wrist_left:
+    uvc_name: TBD-measure                # substring of the macuvc device name (uvc.device_list())
+    uvc_serial: TBD-measure              # its serialNumber; exactly one device must match
+    controls:
+      Auto Exposure Mode: 1              # uvc_avf/__init__.py:308-310: 1 = manual mode
+      Absolute Exposure Time: TBD-measure  # units of 0.0001 s (uvc_avf/__init__.py:316); bench light
+      White Balance temperature,Auto: 0  # uvc_avf/__init__.py:361 (range 0-1); 0 = off, unverified
+      White Balance temperature: TBD-measure  # Week-0 row 07 at bench light
+      Gain: TBD-measure                  # Week-0 row 07 at bench light
+    grey_card_roi: TBD-measure           # [x0, y0, x1, y1] pixels of the grey card at the start pose
+  wrist_right:
+    uvc_name: TBD-measure
+    uvc_serial: TBD-measure
+    controls:
+      Auto Exposure Mode: 1              # uvc_avf/__init__.py:308-310: 1 = manual mode
+      Absolute Exposure Time: TBD-measure  # units of 0.0001 s (uvc_avf/__init__.py:316); bench light
+      White Balance temperature,Auto: 0  # uvc_avf/__init__.py:361 (range 0-1); 0 = off, unverified
+      White Balance temperature: TBD-measure  # Week-0 row 07 at bench light
+      Gain: TBD-measure                  # Week-0 row 07 at bench light
+    grey_card_roi: TBD-measure           # [x0, y0, x1, y1] pixels of the grey card at the start pose
+  overhead:
+    uvc_name: TBD-measure
+    uvc_serial: TBD-measure
+    controls:
+      Auto Exposure Mode: 1              # uvc_avf/__init__.py:308-310: 1 = manual mode
+      Absolute Exposure Time: TBD-measure  # units of 0.0001 s (uvc_avf/__init__.py:316); bench light
+      White Balance temperature,Auto: 0  # uvc_avf/__init__.py:361 (range 0-1); 0 = off, unverified
+      White Balance temperature: TBD-measure  # Week-0 row 07 at bench light
+      Gain: TBD-measure                  # Week-0 row 07 at bench light
+    grey_card_roi: TBD-measure           # [x0, y0, x1, y1] pixels of the grey card at the start pose
