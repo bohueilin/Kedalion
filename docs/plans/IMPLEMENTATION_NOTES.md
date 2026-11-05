@@ -1,4 +1,4 @@
-Next task: G7 Task 7.15 Step 10.
+Next task: G7 Task 7.15 Step 13.
 
 # Implementation notes
 
@@ -319,3 +319,5 @@ public text: 0 problem(s).
 
 
 - Task 7.15 Steps 7–9: firmware and bus benchmark captures compile, lint and format passed; commands were not executed.
+
+- Task 7.15 Steps 10–12: soak and velocity-unit captures compile, lint and format passed; commands were not executed.

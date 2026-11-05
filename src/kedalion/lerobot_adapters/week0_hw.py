@@ -25,12 +25,15 @@ from kedalion.bringup.checks import (
     bus_bench_report,
     firmware_census,
     p999_criterion,
+    soak_checks,
+    velocity_unit_report,
 )
 from kedalion.bringup.config import Week0Config
 from kedalion.bringup.estop import analyze_estop_trace
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.gate import require_energize
-from kedalion.bringup.rig import bind_ports, load_port_identities
+from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+from kedalion.bringup.timing import loop_report
 from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, open_feetech_bus
 from kedalion.safety.liveness import LivenessConfig
 
@@ -292,3 +295,143 @@ def bench(args) -> int:
         run_id=args.run_id,
     )
     return 0 if outcome == "PASS" else 1
+
+
+def soak(args) -> int:
+    from lerobot.cameras.opencv import OpenCVCamera, OpenCVCameraConfig
+
+    root, cfg = (
+        Path(args.root),
+        Week0Config.from_yaml(Path(args.root) / "configs/bringup/week0.yaml"),
+    )
+    require_energize(root, args.supervising_human)
+    rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
+    buses = {name: open_feetech_bus(port) for name, port in _ports(root, ALL_BUSES).items()}
+    cams = {
+        c.name: OpenCVCamera(
+            OpenCVCameraConfig(
+                index_or_path=c.index_or_path, fps=c.fps, width=c.width, height=c.height
+            )
+        )
+        for c in rig.cameras
+    }
+    for cam in cams.values():
+        cam.connect()
+    period_ns = round(1e9 / cfg.soak.fps)
+    n_ticks = round(cfg.soak.duration_s * cfg.soak.fps)
+    ticks, crashed = [], None
+    t_zero = time.perf_counter_ns() + period_ns
+    try:
+        for k in range(n_ticks):
+            scheduled = t_zero + k * period_ns
+            delay = (scheduled - time.perf_counter_ns()) / 1e9
+            if delay > 0:
+                time.sleep(delay)
+            start = time.perf_counter_ns()
+            for bus in buses.values():
+                bus.sync_read("Present_Position", normalize=False)
+            tick = {"t_scheduled": scheduled, "t_loop_start": start}
+            for name, cam in cams.items():
+                with cam.frame_lock:
+                    stamp = cam.latest_timestamp
+                tick[f"t_cam_{name}"] = None if stamp is None else int(stamp * 1e9)
+            tick["t_work_end"] = time.perf_counter_ns()
+            ticks.append(tick)
+    except Exception as error:  # noqa: BLE001 (any crash is recorded; the soak then fails)
+        crashed = f"{type(error).__name__}: {error}"
+    finally:
+        for cam in cams.values():
+            cam.disconnect()
+    report = loop_report(ticks, period_ns, list(cams))
+    camera_fps = rig.cameras[0].fps
+    checks = soak_checks(report, cfg.soak, camera_fps, crashed is not None)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(
+        evidence,
+        {
+            "soak_ticks.json": {"ticks": ticks},
+            "soak_report.json": {
+                "checks": checks,
+                "crashed": crashed,
+                "period_ms": report.period_ms.__dict__,
+                "lateness_ms": report.lateness_ms.__dict__,
+                "overrun_fraction": report.overrun_fraction,
+                "camera_age_ms": {k: v.__dict__ for k, v in report.camera_age_ms.items()},
+            },
+        },
+    )
+    failed = [name for name, ok in checks.items() if not ok]
+    print(json.dumps({"failed": failed, "period_p99_ms": report.period_ms.p99}))
+    outcome = _record(
+        root,
+        evidence,
+        criterion="week0-16-soak-checks",
+        threshold=0.0,
+        unit="failed checks",
+        comparator="==",
+        run_id=args.run_id,
+        label="computed appendix Table 6 loop and camera-age rows",
+        measured_value=float(len(failed)),
+    )
+    return 0 if outcome == "PASS" else 1
+
+
+def velocity(args) -> int:
+    """Table 2 addr 46 unit check, torque off: Present_Velocity against the speed measured from
+    Present_Position while the operator turns one joint by hand; Phase bits 2 (speed unit) and
+    3 (meaning of speed 0) are recorded for every motor of the bus (Table 2 addr 18)."""
+    root = Path(args.root)
+    cfg = Week0Config.from_yaml(root / "configs/bringup/week0.yaml").velocity_unit
+    require_energize(root, args.supervising_human)
+    bus = open_feetech_bus(_ports(root, [cfg.bus])[cfg.bus])
+    if any(bus.sync_read("Torque_Enable", normalize=False).values()):
+        sys.exit(f"torque is on somewhere on {cfg.bus}; this check runs with torque off only")
+    phase = {m: int(v) for m, v in bus.sync_read("Phase", normalize=False).items()}
+    _confirm(
+        f"Supervising human {args.supervising_human!r} holds the e-stop; torque is off on "
+        f"{cfg.bus}; only {cfg.motor} is turned by hand, steadily in one direction (S11)"
+    )
+    stop = threading.Event()
+
+    def operator() -> None:
+        input(f"Turn {cfg.motor} steadily now; press Enter to stop the capture: ")
+        stop.set()
+
+    threading.Thread(target=operator, daemon=True).start()
+    samples = []
+    while not stop.is_set():
+        position = bus.sync_read("Present_Position", [cfg.motor], normalize=False)[cfg.motor]
+        speed = bus.sync_read("Present_Velocity", [cfg.motor], normalize=False)[cfg.motor]
+        samples.append((time.perf_counter_ns(), int(position), int(speed)))
+    bus.disconnect(disable_torque=False)
+    report = velocity_unit_report(samples)
+    bits = {
+        m: {"speed_unit_bit2": v >> 2 & 1, "speed_zero_bit3": v >> 3 & 1} for m, v in phase.items()
+    }
+    evidence = Path(args.evidence_dir)
+    seal_measurement(
+        evidence,
+        {
+            "velocity_unit.json": {
+                "bus": cfg.bus,
+                "motor": cfg.motor,
+                "phase": phase,
+                "phase_bits": bits,
+                "samples": samples,
+                "report": report,
+            }
+        },
+    )
+    print(json.dumps({"ratio": report["ratio"], "phase_bits": bits[cfg.motor]}))
+    _record(
+        root,
+        evidence,
+        criterion="week0-17-velocity-unit",
+        threshold="TBD-measure",
+        comparator="record",
+        unit="ratio",
+        label="TBD-measure appendix Table 2 addr 46 unit check (Present_Velocity / measured speed)",
+        measured_value=report["ratio"],
+        run_id=args.run_id,
+    )
+    return 0
