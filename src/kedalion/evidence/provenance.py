@@ -49,9 +49,22 @@ def capture(
         if path.is_file():
             data = path.read_bytes()
             value = yaml.safe_load(data) if path.suffix in (".yaml", ".yml", ".json") else None
+            # Preserve the source key as well as a common version projection; Gate 1,
+            # Gate 2 and the structural configs use different version field names.
+            version_fields = {
+                k: value[k]
+                for k in (
+                    "config_version",
+                    "qa_gate_version",
+                    "gate_thresholds_version",
+                    "schema_version",
+                )
+                if isinstance(value, dict) and k in value
+            }
             configs[path.relative_to(root).as_posix()] = {
                 "sha256": sha256_hex(data),
-                "config_version": value.get("config_version") if isinstance(value, dict) else None,
+                "config_version": next(iter(version_fields.values()), None),
+                "version_fields": version_fields,
             }
     top = _git(root, "rev-parse", "--show-toplevel")
     local = top is not None and Path(top).resolve() == root.resolve()

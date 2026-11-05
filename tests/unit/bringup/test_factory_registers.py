@@ -167,6 +167,9 @@ def test_each_capture_seals_both_follower_diffs_before_capture(
     else:
 
         def grip(bus, policy, goal, torque_limit, ticks, *args, **kwargs):
+            assert isinstance(kwargs["codec"], RawCodec)
+            assert kwargs["cap"] == 5.0
+            assert kwargs["clamp"] is clamp_step
             changed_after_start(bus)
             return [
                 {

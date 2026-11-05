@@ -255,6 +255,71 @@ def test_clean_27_of_30_run_gives_a_proven_post_session_bundle(root):
     assert "27/30 ID rollouts" in decision["claim"]
 
 
+@pytest.mark.parametrize("block", ["evidence_dir", "aa_evidence_dir"])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("session_id", "other-session"),
+        ("checkpoint_digest", "d" * 64),
+        ("task", "other-task"),
+        ("ic_set", ["other-ic"]),
+        ("supervising_human", "Other supervisor"),
+        ("issued_at", "2098-01-01T00:00:00Z"),
+        ("expires_at", "launch-start"),
+    ],
+)
+def test_bundle_refuses_foreign_or_out_of_scope_provenance_before_mkdir(root, block, field, value):
+    blocks, ics = evaluated_blocks(root)
+    folder = blocks[block]
+    packet_path = folder / "logs/slot_000.provenance.json"
+    packet = json.loads(packet_path.read_bytes())
+    if field == "session_id":
+        packet[field] = value
+    else:
+        if value == "launch-start":
+            value = json.loads((folder / "rollouts/slot_000.json").read_bytes())["started_at_utc"]
+        packet["authorization"][field] = value
+        # Matching copies are still invalid when the permission does not cover the actual slot.
+        armed_path = folder / "logs/slot_000.armed.json"
+        armed = json.loads(armed_path.read_bytes())
+        armed["authorization"][field] = value
+        armed_path.write_text(json.dumps(armed))
+    packet_path.write_text(json.dumps(packet))
+    bundle = root / "refused-provenance"
+    with pytest.raises(ValueError, match="provenance"):
+        write_eval_bundle(
+            bundle,
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not bundle.exists()
+
+
+def test_bundle_accepts_authorization_valid_at_launch_after_it_expires(root):
+    blocks, ics = evaluated_blocks(root)
+    for key in ("evidence_dir", "aa_evidence_dir"):
+        folder = blocks[key]
+        for record_path in (folder / "rollouts").glob("slot_*.json"):
+            record = json.loads(record_path.read_bytes())
+            record["started_at_utc"] = "2026-01-02T00:00:00Z"
+            record_path.write_text(json.dumps(record))
+            for suffix in ("provenance", "armed"):
+                path = folder / "logs" / f"{record_path.stem}.{suffix}.json"
+                packet = json.loads(path.read_bytes())
+                packet["authorization"]["expires_at"] = "2026-01-03T00:00:00Z"
+                path.write_text(json.dumps(packet))
+    verdict = write_eval_bundle(
+        root / "historical-bundle",
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    assert verdict["verdict"] == "PROVEN"
+
+
 def test_tampered_incomplete_or_foreign_checkpoint_bundle_is_invalid_evidence(root):
     blocks, ics = evaluated_blocks(root)
     bundle = root / "bundle"

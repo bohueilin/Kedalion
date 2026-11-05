@@ -597,6 +597,15 @@ def slew(args: argparse.Namespace) -> int:
     from kedalion.bringup.policy_link import PolicyLink
     from kedalion.lerobot_adapters.kedalion_guarded import follower_ranges
 
+    work = Path(args.work_dir)
+    current = (Path(args.root) / "configs/safety/limits.yaml").read_bytes()
+    snapshot = work / "limits.yaml"
+    if work.exists() and any(work.iterdir()):
+        if not snapshot.is_file() or snapshot.read_bytes() != current:
+            raise ValueError("limits changed or missing; use a new slew work directory")
+    else:
+        work.mkdir(parents=True, exist_ok=True)
+        snapshot.write_bytes(current)
     block1, classes = _limits(args)
     robot, supervisor, guards, link, _, _ = _open(args, commissioning_profile=args.profile)
     policy = None
@@ -635,10 +644,6 @@ def slew(args: argparse.Namespace) -> int:
             policy.close()
         _close(robot, supervisor, link, None)
     _append(Path(args.work_dir), trials)
-    # Record the actual profile/config alongside the raw sidecar and register reports.
-    import shutil
-
-    shutil.copy(Path(args.root) / "configs/safety/limits.yaml", Path(args.work_dir) / "limits.yaml")
     return 0
 
 

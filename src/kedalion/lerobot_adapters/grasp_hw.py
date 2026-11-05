@@ -35,6 +35,7 @@ from kedalion.lerobot_adapters.torque_hw import (
     period_s,
 )
 from kedalion.safety.config import load_yaml
+from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.registers import load_write_policy
 
 
@@ -55,6 +56,10 @@ def main(argv=None) -> int:
         session_id=args.session_id,
         tier="block1",
     )
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
     modes = SessionModes.from_yaml(root / REGISTERS)
     cap = int(modes.values("TELEOP", ["gripper"])["Torque_Limit"]["gripper"])
     rules = load_yaml(root / RULES)
@@ -76,7 +81,16 @@ def main(argv=None) -> int:
                             f"{name}: torque off; {obj} between the open jaws, hands out, Enter: ",
                         )
                         samples = grip_capture(
-                            bus, policy, closed, cap, ticks, period_s(root), sleep=fed(link.feed)
+                            bus,
+                            policy,
+                            closed,
+                            cap,
+                            ticks,
+                            period_s(root),
+                            sleep=fed(link.feed),
+                            codec=codec,
+                            cap=limits.caps_for_mode("PARK", ["gripper"], name)["gripper"],
+                            clamp=clamps[name],
                         )
                         entry = {"arm": name, "object": obj, "trial": trial}
                         grasps.append(entry | {"samples": samples})

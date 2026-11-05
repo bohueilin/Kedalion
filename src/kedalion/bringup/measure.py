@@ -160,14 +160,35 @@ def lift_capture(
 
 
 def grip_capture(
-    bus, policy, goal_raw, torque_limit, ticks, period_s, motor="gripper", sleep=time.sleep
+    bus,
+    policy,
+    goal_raw,
+    torque_limit,
+    ticks,
+    period_s,
+    motor="gripper",
+    sleep=time.sleep,
+    *,
+    codec,
+    cap,
+    clamp,
 ) -> list[Sample]:
-    """The gripper alone at one Torque_Limit: hold, stream the closing goal, read current, load
-    and Status (Table 8e row 10), torque off."""
+    """The gripper alone: hold, ramp with S6 commissioning limits, then stream the closing
+    goal and sample current/load/Status for the full Table 8e row-10 interval, torque off."""
     bus.sync_write("Torque_Limit", {motor: int(torque_limit)})
-    hold_here(bus, policy, [motor])
+    pose = codec.decode(bus.sync_read("Present_Position", list(codec.joints)))
+    present = hold_here(bus, policy, [motor])
+    pose.update(codec.decode(present))
+    target = dict(pose)
+    goal = pose | codec.decode({motor: int(goal_raw)})
+    caps = dict.fromkeys(pose, cap)
     registers = ("Present_Current", "Present_Load", "Status")
     try:
+        while target != goal:
+            target, _ = clamp(target, goal, caps)
+            # FK needs the full resting pose, but only the gripper is energized or written.
+            bus.sync_write("Goal_Position", codec.encode({motor: target[motor]}))
+            sleep(period_s)
         return stream(bus, [motor], registers, ticks, period_s, {motor: int(goal_raw)}, sleep)
     finally:
         torque_off(bus, policy, [motor])

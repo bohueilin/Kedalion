@@ -32,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from kedalion.bringup.evaluation import hw_session_failure
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
 from kedalion.evidence.provenance import seal_hardware_bundle
@@ -223,6 +224,8 @@ def aa_rows(evidence_dir: Path, grades_path: Path) -> list[dict[str, Any]]:
 def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str, Any]]:
     paths = [Path(evidence_dir) / name for name in ("plan.json", SEALED, "schedule.json")]
     paths += sorted((Path(evidence_dir) / ROLLOUTS).glob("slot_*.json"))
+    for suffix in ("armed", "provenance"):
+        paths += sorted((Path(evidence_dir) / "logs").glob(f"slot_*.{suffix}.json"))
     steps = [
         {"step": "input", "block": block, "file": f"{path.parent.name}/{path.name}"}
         | {"sha256": sha256_hex(path.read_bytes())}
@@ -248,6 +251,41 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.write_bytes(b"".join(canonical_json_bytes(dict(row)) + b"\n" for row in rows))
 
 
+def _provenance_packets(evidence_dir: Path, aa_evidence_dir: Path) -> dict:
+    """Join execution packets to their launcher records, at launch time rather than assembly."""
+    packets = {}
+    for block, folder in (("evaluation", evidence_dir), ("aa", aa_evidence_dir)):
+        folder = Path(folder)
+        for slot in _read(folder / "schedule.json"):
+            name = f"slot_{slot['order']:03d}"
+            try:
+                record = _read(folder / ROLLOUTS / f"{name}.json")
+                armed = _read(folder / "logs" / f"{name}.armed.json")
+                packet = _read(folder / "logs" / f"{name}.provenance.json")
+                scope = armed["scope"]
+                matches = (
+                    packet["session_id"] == record["session_id"] == armed["session_id"]
+                    and packet["authorization"] == armed["authorization"]
+                    and record["order"] == armed["slot"] == slot["order"]
+                    and record["ic_id"] == scope["ic_id"] == slot["ic_id"]
+                    and scope["checkpoint_digest"] == record["checkpoint_sha256"]
+                )
+                failure = hw_session_failure(
+                    packet["authorization"],
+                    checkpoint_digest=record["checkpoint_sha256"],
+                    task=scope["task"],
+                    ic_id=slot["ic_id"],
+                    supervising_human=scope["supervising_human"],
+                    now=datetime.fromisoformat(record["started_at_utc"]),
+                )
+                if not matches or failure:
+                    raise ValueError("execution packet does not cover its launch")
+            except (OSError, TypeError, ValueError, KeyError) as error:
+                raise ValueError(f"{block}/{name}: provenance differs from its launch") from error
+            packets[f"{block}/{name}"] = packet
+    return packets
+
+
 def write_eval_bundle(
     bundle_dir: Path,
     *,
@@ -264,6 +302,7 @@ def write_eval_bundle(
     check_frozen(spec, spec_path)  # the frozen file holds exactly this spec's canonical bytes
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
+    packets = _provenance_packets(evidence_dir, aa_evidence_dir)
     bundle_dir = Path(bundle_dir)
     bundle_dir.mkdir(parents=True, exist_ok=False)
     session = {
@@ -282,11 +321,6 @@ def write_eval_bundle(
         *_inputs(evidence_dir, grades_path, "evaluation"),
         *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
     ]
-    packets = {}
-    for block, folder in (("evaluation", evidence_dir), ("aa", aa_evidence_dir)):
-        for slot in _read(Path(folder) / "schedule.json"):
-            name = f"slot_{slot['order']:03d}"
-            packets[f"{block}/{name}"] = _read(Path(folder) / "logs" / f"{name}.provenance.json")
     result = seal_hardware_bundle(
         bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict(), steps, packets
     )

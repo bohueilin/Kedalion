@@ -54,7 +54,39 @@ def test_lift_and_grip_captures_on_fakebus():
     assert capture["load"] == [dict.fromkeys(MOTORS, -120)] * 3
     assert capture["position"] == [capture["lifted"]] * 3
     assert capture["calibration"]["gripper"]["range_max"] == 3000
-    samples = grip_capture(bus, POLICY, 2900, 400, 4, 0.0, sleep=lambda s: None)
+    from kedalion.safety.limiter import clamp_step
+
+    seen = []
+
+    def checked_clamp(last, proposed, caps):
+        assert set(last) == set(MOTORS) == set(proposed)
+        seen.append(dict(last))
+        return clamp_step(last, proposed, caps)
+
+    before = len(bus.writes("Goal_Position"))
+    samples = grip_capture(
+        bus,
+        POLICY,
+        2900,
+        400,
+        4,
+        0.0,
+        sleep=lambda s: None,
+        codec=codec,
+        cap=5.0,
+        clamp=checked_clamp,
+    )
+    grip_goals = bus.writes("Goal_Position")[before:]
+    assert seen
+    assert all(set(g) == {"gripper"} for g in grip_goals)
+    assert (
+        max(
+            abs(b["gripper"] - a["gripper"])
+            for a, b in zip(grip_goals, grip_goals[1:], strict=False)
+        )
+        <= 100
+    )
+
     assert bus.writes("Torque_Limit") == [{"gripper": 400}]
     assert bus.writes("Torque_Enable")[-2:] == [{"gripper": 1}, {"gripper": 0}]
     assert bus.writes("Goal_Position")[-4:] == [{"gripper": 2900}] * 4

@@ -83,3 +83,25 @@ def test_sealed_trust_preserves_each_session_and_digests(tmp_path):
         )
     (tmp_path / "trust.json").write_text("{}")
     assert verify_bundle(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("qa_gate_version", "qa-v1"),
+        ("gate_thresholds_version", 2),
+        ("schema_version", 1),
+        ("config_version", "limits-v1"),
+    ],
+)
+def test_config_provenance_keeps_the_actual_version_keys(tmp_path, key, value):
+    from kedalion.evidence.provenance import capture
+
+    root = tmp_path / "repo"
+    config = root / "configs/fixture.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({key: value}))
+    packet = capture(root, tmp_path / "session", "s1", AUTH, {})
+    actual = packet["hardware_snapshot"]["configs"]["configs/fixture.json"]
+    assert actual["config_version"] == value
+    assert actual["version_fields"] == {key: value}

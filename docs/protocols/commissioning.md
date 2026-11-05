@@ -1,7 +1,8 @@
 # Commissioning (Block 1)
 
 S6 commissioning motion uses `record_driver record --commissioning` (also enabled by
-`--cage`), every in-process self-test, and the hold-load lift/lower ramps. The limiter
+`--cage`), every in-process self-test, the hold-load lift/lower ramps and tip-force/grasp
+closing ramps. The limiter
 checks link origins, geometry centres and model sites against 0.25 m/s divided by the
 configured loop rate (Table 8a S6). Identify the per-unit joint maps passively after
 calibration and before the acceptance payload or other commissioning motion; this does
@@ -153,7 +154,7 @@ promotion bundle (Task 7.35) reads it from the sealed directory. Row 10 is writt
 |---|---|---|
 | `8e-row2-01-slew-limiter` | Table 8e row 2 | action with abs(delta) above the cap; clamped goal and SLEW_CLAMP (1 tick) |
 | `8e-row3-01-virtual-cage` | Table 8e row 3 | after the S9 gripper-vs-gripper threshold is frozen (Task 7.46 Step 12), two kinds of 20 trials each. Jogs: the leader arms toward each cage face and the gripper-gripper threshold in commissioning runs of the record driver with G6's cage on (`record_driver record --cage`, Task 7.43 Steps 11-13; its own repo id, never training data); each cage HOLD ends the run, and the next run is a new session with its own S2 test (Table 8c ARMED row). Out-of-cage chunks: `selftest cage-chunk` (Task 7.47; see the self-test list below), 20 seeded probe chunks emitted by the policy process in one session. Then `injection_logs --row 3` over the jog runs' sidecars with `--chunk-work-dir` (Task 7.43 Step 14), which counts the shortfall below 20 for each kind. Expected reaction: rejected before the sync-write, CAGE_REJECT / HOLD (1 tick) |
-| `8e-row6-01-servo-bus-loss` | Table 8e row 6 | unplug the cable between motors 2 and 3, forearm resting on a padded block; HOLD both arms within 2 ticks + 2 timeouts and FAULT_LATCHED within 5 ticks (about 150 ms / 400 ms), no goal write after the first failed read |
+| `8e-row6-01-servo-bus-loss` | Table 8e row 6; ADR-0004 | owner-built inline disconnect in the motor 2–3 lead, operated from outside the 0.55 m zone; physical setup unverified. One trial per session, 20 sessions, forearm supported on the pad; HOLD within 2 ticks + 2 timeouts, FAULT_LATCHED within 5 ticks, zero goal writes after first failed read; use the procedure below |
 | `8e-row7-01-policy-process-death` | Table 8e row 7 | `kill -9` the policy process mid-chunk (`selftest policy-death`); the committed chunk plays to its last action, HOLD within 2 ticks of the deadline (the first empty tick + 2), FAULT_LATCHED after the grace (`policy_grace_s`, Table 8e row 7: 0.5-1.0 s); arm never limp |
 | `8e-row8-01-control-process-death` | Table 8e row 8, D-08 | `kill -9` the control process (`selftest hold` and `relay`); servos hold until the hardware heartbeat relay opens, no earlier than the PARK budget (`park.timeout_s`); the drop lands on the pad |
 | `8e-row9-01-thermal-guard` | Table 8e row 9, S8 | host PARK threshold lowered to ambient + 5 C (`selftest thermal`); THERMAL_PARK (CLASS_B_FAULT with TEMP_HI, then PARKED); never heat a servo to 70 C |

@@ -226,6 +226,8 @@ def jaw_sign(bus, link) -> int:
 
 
 def tip_force(args: argparse.Namespace) -> int:
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
     root = Path(args.root)
     require_energize(
         root,
@@ -235,6 +237,8 @@ def tip_force(args: argparse.Namespace) -> int:
         tier="block1",
     )
     rules = load_yaml(root / RULES)["torque_limit"]
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
     policy = load_write_policy(root / REGISTERS)
     ticks = round(rules["stream_s"] / period_s(root))
     readings, samples, signs, factory = [], {}, {}, {}
@@ -263,6 +267,9 @@ def tip_force(args: argparse.Namespace) -> int:
                             ticks,
                             period_s(root),
                             sleep=fed(link.feed),
+                            codec=codec,
+                            cap=limits.caps_for_mode("PARK", ["gripper"], name)["gripper"],
+                            clamp=clamps[name],
                         )
                         grams = float(ask(link, "Peak scale reading in grams: "))
                         force = grams / 1000.0 * STANDARD_GRAVITY

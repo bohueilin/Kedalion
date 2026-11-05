@@ -165,3 +165,29 @@ def test_row2_record_seals_both_profiles_and_keeps_failed_trial(tmp_path):
         json.loads(s) for s in (tmp_path / "evidence/injections.jsonl").read_text().splitlines()
     ]
     assert len(injections) == 60 and injections[20]["reaction_tick"] is None
+
+
+@pytest.mark.parametrize("snapshot", ["changed", "missing"])
+def test_slew_refuses_stale_work_before_connect(tmp_path, monkeypatch, snapshot):
+    import sys
+    from types import SimpleNamespace
+
+    from kedalion.lerobot_adapters import selftest
+    from tests.unit.bringup.test_injection_logs import REPO
+
+    (tmp_path / "trials.jsonl").write_text('{"row":2,"cap_profile":"AUTONOMOUS"}\n')
+    if snapshot == "changed":
+        (tmp_path / "limits.yaml").write_text("old limits")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("must refuse stale trials before connecting")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "kedalion.lerobot_adapters.kedalion_guarded",
+        SimpleNamespace(follower_ranges=forbidden),
+    )
+    monkeypatch.setattr(selftest, "_open", forbidden)
+    args = SimpleNamespace(root=REPO, work_dir=tmp_path, profile="TELEOP")
+    with pytest.raises(ValueError, match="new slew work directory"):
+        selftest.slew(args)

@@ -2482,3 +2482,37 @@ The handoff distinguishes the preregistration semantic digest from its file-byte
 P2-1/P2-2 share the five red handoff contracts above because the order and commands are one
 rewrite; no plan code block was rewritten. Parent handoff/leader verification → 12 passed
 in 0.10s; scoped ruff check and format passed; public-text scan → 0 problems.
+
+### P1 review follow-up — closing ramps, evidence reuse and provenance versions
+
+P1-4: tip-force and grasp still sent a full closing goal in one tick. Both now pass the
+per-arm commissioning FK limiter and configured PARK gripper step to the capture. The
+full resting pose supplies FK, but only the gripper receives goal/torque writes; the
+full row-10 sampling interval follows the closing ramp. Existing sample and torque
+assertions remain intact. Red → 3 failed, 14 passed; green capture/FK set → 18 passed
+in 0.91s. Scoped ruff check passed; format → 5 files already formatted.
+
+P1-10: reusing a slew work directory after a freeze could overwrite its limits snapshot
+and relabel old trials. The adapter now preserves the initial snapshot and refuses
+changed or missing limits in a nonempty directory before connecting. After isolating
+the optional adapter import in the fixture, red → 2 failed, 6 deselected; green slew
+and injection set → 22 passed in 0.43s. Scoped lint and format passed.
+
+P1-3: config snapshots now retain actual named version fields and a common version
+projection, including qa_gate_version, gate_thresholds_version and schema_version.
+Red → 4 failed, 2 deselected (null or absent metadata); green → 6 passed in 0.11s.
+Scoped lint and format passed. P1-6/P2-3: the commissioning summary table now matches
+ADR-0004's externally operated inline disconnect, 20 sessions and unverified setup;
+red → 1 failed, 3 deselected; green documentation set → 4 passed in 0.01s.
+
+P1-3 EVAL assembly also now joins each packet to its saved armed/slot record before creating
+the bundle: session id, complete authorization, checkpoint, task, IC, supervising human
+and authorization validity at launch must match. Assembly later than the authorization's
+expiry remains allowed; no later timestamp is substituted for execution. Both armed and
+provenance inputs are named and hashed in steps. Red → 14 failed, 8 passed; green EVAL set
+→ 22 passed in 4.42s. Gate-2 verdict rules and the foreign-spec INVALID_EVIDENCE assertion
+are unchanged. The SHADOW packet binding is the remaining review follow-up.
+
+Parent verification of the integrated capture, handoff, slew and core provenance set →
+41 passed in 1.09s; EVAL set → 22 passed in 4.81s; scoped ruff check passed, format →
+11 files already formatted, public-text scan → 0 problems.
