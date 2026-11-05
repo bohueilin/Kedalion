@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44.
+Next task: G7 Task 7.44 Step 6.
 
 # Implementation notes
 
@@ -792,3 +792,7 @@ Observed the expected missing-main import error, then copied the sealed-record p
 ## G7 Task 7.43 Steps 11–14
 
 Copied the record-driver cage option. Compile and lint passed, 1 file already formatted; boundary tests: 22 passed. Step 14 derivation and evidence commit require owner session sidecars and are ready for the owner, not executed.
+
+## G7 Task 7.44 Steps 1–5
+
+Checkpoint after Task 7.43: 929 passed, 2 deselected in 7.32s; lint passed; 282 files already formatted; public text: 0 problems. Copied the firmware state machine test, observed the missing-file collection error, then copied the implementation: 8 passed, lint passed, 2 files already formatted. No MCU accessed.
