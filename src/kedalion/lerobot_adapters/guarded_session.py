@@ -1,8 +1,9 @@
 """Bring a guarded follower session up (record driver, rollout plugin, commissioning self-tests).
 
 preflight() refuses before any servo is energized: without the Week-0 row-15 records, or with a
-TBD-measure value in the follower manifests or in the session registers of the session's mode
-and of PARK. heartbeat() then starts McuLink to the e-stop MCU (D-08: one HB per control period
+TBD-measure value in the follower manifests, in the session registers of the session's mode
+and of PARK, or in the class C pinch latch (configs/safety/pinch.yaml). heartbeat() then starts
+McuLink to the e-stop MCU (D-08: one HB per control period
 while the loop feeds it), still before any servo is energized. After robot.connect(), in this
 order:
 1. apply_timeouts: the appendix Table 5 serial timeout of each follower bus from its Week-0
@@ -31,6 +32,7 @@ from serial.tools import list_ports
 from kedalion.bringup.calibration import arm_ids, calibration_snapshot
 from kedalion.bringup.checks import serial_timeouts_s
 from kedalion.bringup.commissioning import by_register, verify
+from kedalion.bringup.pinch import PINCH, PinchConfig, PinchLatch
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.session_registers import SessionModes, after_connect, change_mode, with_mode
 from kedalion.bringup.supervision import (
@@ -72,6 +74,7 @@ def preflight(root: Path, mode: str) -> dict[str, float]:
     for name in FOLLOWERS.values():
         for needed in dict.fromkeys((mode, "PARK")):
             by_register(with_mode(_manifest(root, name), modes, needed))
+    PinchConfig.from_yaml(root / PINCH).measured()  # Table 8b class C latch threshold
     return serial_timeouts_s(root, liveness, FOLLOWERS.values())
 
 
@@ -198,4 +201,5 @@ def start_supervisor(
     open_session(machine, start, guards)
     limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
     liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
-    return Supervisor(machine, cfg, limits, liveness)
+    pinch = PinchLatch(PinchConfig.from_yaml(root / PINCH))  # Table 8b class C, S10
+    return Supervisor(machine, cfg, limits, liveness, pinch=pinch)

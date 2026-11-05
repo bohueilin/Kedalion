@@ -1,4 +1,4 @@
-Next task: G7 Task 7.42 Step 19.
+Next task: G7 Task 7.42 Step 22.
 
 # Implementation notes
 
@@ -772,3 +772,7 @@ Plan: pool every grasp record and require only one distinct closing sign, then f
 ## G7 Task 7.42 Steps 13–18
 
 Observed the expected two Supervisor pinch-argument failures (12 existing tests passed). Copied the supervisor and guarded-robot integration; 40 passed (plan 30 plus 3 prior register-poll regressions and 7 grasp-freeze regressions). Lint passed and 3 files already formatted.
+
+## G7 Task 7.42 Steps 19–21
+
+Added current polling and the measured pinch preflight/latch as planned. The import replacement retained the verify import required by the Task 7.34 READY read-back correction. Compile and lint passed; 1 file already formatted. No hardware executed.
