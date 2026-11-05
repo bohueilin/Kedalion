@@ -1,4 +1,4 @@
-Next item: Run 3 P0-2 (macOS camera receipt). Pending owner decision: pre-EEM calibration/payload acceptance tier; other work continues.
+Next item: Run 3 P0-3 (row-7 grace scoring). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2094,3 +2094,15 @@ Preflight open question: P1-5 requires EEM before calibration and torque capture
 but P1-7 requires the calibrated, powered payload gate before EEM. Owner asked
 to choose a narrowly scoped acceptance tier or retain that dependency as blocked.
 No exception has been implemented without the owner's answer.
+
+### P0-2 — camera receipt with an unreported FOURCC
+
+A complete capture whose backend reports FOURCC 0 now records null and
+fourcc_reported=false and prints the observer limitation. Nonzero mismatches and
+short captures still refuse. The existing empty-format refusal expectation was
+replaced because AVFoundation cannot supply that value, not because format
+acceptance was relaxed: Task 7.8 Step 4 now requires a separate negotiated-format
+observer (for example AVFoundation active-format media subtype), explicitly
+unverified. No dependency added. Red: 2 failed, 4 passed. Green: 6 passed in
+0.32s; lint passed; 297 files already formatted. The receipt tests inspect the
+actual sealed JSON. Hardware format observation is ready for the owner, not executed.

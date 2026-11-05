@@ -43,14 +43,23 @@ def main(argv=None) -> int:
             break
         stamps.append(time.perf_counter_ns())
         shapes.add(tuple(frame.shape))
+    reported_fourcc = cap.get(cv2.CAP_PROP_FOURCC)
     negotiated = {
         "width": cap.get(cv2.CAP_PROP_FRAME_WIDTH),
         "height": cap.get(cv2.CAP_PROP_FRAME_HEIGHT),
         "fps": cap.get(cv2.CAP_PROP_FPS),
-        "fourcc": _fourcc(cap.get(cv2.CAP_PROP_FOURCC)),
+        "fourcc": _fourcc(reported_fourcc) if reported_fourcc else None,
+        "fourcc_reported": bool(reported_fourcc),
     }
     cap.release()
-    if len(stamps) != cam.receipt_frames or negotiated["fourcc"] != cam.fourcc:
+    if not reported_fourcc:
+        print(
+            "OpenCV/AVFoundation cannot report the negotiated format; "
+            "D-05 format acceptance needs a separate observer and remains unverified"
+        )
+    if len(stamps) != cam.receipt_frames or (
+        reported_fourcc and negotiated["fourcc"] != cam.fourcc
+    ):
         print(
             f"received {len(stamps)}/{cam.receipt_frames} frames in {negotiated['fourcc']!r}; "
             f"D-05 requires a complete capture in {cam.fourcc}"

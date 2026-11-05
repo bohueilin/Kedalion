@@ -1,6 +1,7 @@
 """D-05 receipt acceptance over a fake capture; no camera library or device access."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,10 +15,10 @@ REPO = Path(__file__).resolve().parents[3]
 
 @pytest.mark.parametrize(
     ("frames", "fourcc", "expected"),
-    [(0, "MJPG", 1), (1, "MJPG", 1), (2, "MJPG", 1), (4, "YUYV", 1), (4, "", 1), (4, "MJPG", 0)],
+    [(0, "MJPG", 1), (1, "MJPG", 1), (2, "MJPG", 1), (4, "YUYV", 1), (4, "", 0), (4, "MJPG", 0)],
 )
 def test_acceptance_needs_complete_capture_and_configured_format(
-    tmp_path, monkeypatch, frames, fourcc, expected
+    tmp_path, monkeypatch, capsys, frames, fourcc, expected
 ):
     camera = Week0Config.from_yaml(REPO / "configs/bringup/week0.yaml").camera
     camera = camera.model_copy(update={"receipt_frames": 4})  # test-only sample count
@@ -69,7 +70,6 @@ def test_acceptance_needs_complete_capture_and_configured_format(
     )
     stamps = iter(i * 33_333_333 for i in range(camera.receipt_frames))
     monkeypatch.setattr(module, "time", SimpleNamespace(perf_counter_ns=lambda: next(stamps)))
-    monkeypatch.setattr(module, "seal_measurement", lambda *args: None)
     recorded = []
 
     def record(root, evidence, **fields):
@@ -94,3 +94,11 @@ def test_acceptance_needs_complete_capture_and_configured_format(
     )
     assert capture.released
     assert len(recorded) == (1 if expected == 0 else 0)
+    if expected == 0:
+        receipt = json.loads((tmp_path / "evidence/camera_receipt.json").read_text())
+        assert receipt["negotiated"]["fourcc_reported"] is bool(fourcc)
+        assert receipt["negotiated"]["fourcc"] == (fourcc or None)
+        if not fourcc:
+            assert (
+                "OpenCV/AVFoundation cannot report the negotiated format" in capsys.readouterr().out
+            )

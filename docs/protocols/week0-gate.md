@@ -144,3 +144,10 @@ and set it on each follower bus. lerobot 0.6.1's `FeetechMotorsBus` replaces the
 one that uses the derived value. Row 17 fills no gate row: its ratio decides whether Table 2's
 `Goal_Velocity` values go into `session_modes` of `configs/safety/registers.yaml` (Task 7.15
 Step 21).
+
+D-05 format acceptance (Task 7.8 Step 4): OpenCV/AVFoundation may report FOURCC 0.
+The receipt then records negotiated.fourcc as null and fourcc_reported as false;
+arrival-gap acceptance does not verify the negotiated media subtype. A separate
+observer, for example the AVFoundation device's active-format media subtype,
+must establish it. Retain that observation with the camera receipt. This physical
+format check is unverified and ready for the owner, not executed.
