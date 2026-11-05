@@ -17,6 +17,7 @@ from kedalion import __version__
 REGISTRARS: tuple[str, ...] = (
     "kedalion.evidence.verify_cli:register",
     "kedalion.experiments.prereg_cli:register",
+    "kedalion.gates.gate2_cli:register",
 )
 
 
