@@ -1,0 +1,22 @@
+# USB-serial identity of each servo bus (plan group G5). Bind by (vid, pid, unique serial)
+# and resolve the /dev/cu.* node at every start; refuse to start on 0 or > 1 matches
+# (Table 1.27). The serials are recorded in the Week-0 serial-binding step; quote each
+# one (serial: '5A7A000111') so YAML keeps it a string.
+schema_version: 1
+buses:
+  follower_left:
+    vid: 0x1A86  # Table 1.27: CH343 vid 0x1A86
+    pid: 0x55D3  # Table 1.27: CH343 pid 0x55D3 default; unverified on the delivered boards
+    serial: TBD-measure  # Table 1.27 CH343 unique serial; Week-0 serial binding
+  follower_right:
+    vid: 0x1A86  # Table 1.27: CH343 vid 0x1A86
+    pid: 0x55D3  # Table 1.27: CH343 pid 0x55D3 default; unverified on the delivered boards
+    serial: TBD-measure  # Table 1.27 CH343 unique serial; Week-0 serial binding
+  leader_left:
+    vid: 0x1A86  # Table 1.27: CH343 vid 0x1A86
+    pid: 0x55D3  # Table 1.27: CH343 pid 0x55D3 default; unverified on the delivered boards
+    serial: TBD-measure  # Table 1.27 CH343 unique serial; Week-0 serial binding
+  leader_right:
+    vid: 0x1A86  # Table 1.27: CH343 vid 0x1A86
+    pid: 0x55D3  # Table 1.27: CH343 pid 0x55D3 default; unverified on the delivered boards
+    serial: TBD-measure  # Table 1.27 CH343 unique serial; Week-0 serial binding

@@ -1,4 +1,4 @@
-Next task: G5 Task 5.13 Step 1.
+Next task: G5 Task 5.14 Step 1.
 
 # Implementation notes
 
@@ -199,3 +199,4 @@ public text: 0 problem(s).
   assertion or threshold changed; no hardware was accessed.
 - Task 5.11: expected missing-module collection error observed; then 8 passed; lint and format passed.
 - Task 5.12: expected missing-module collection error observed; then 7 passed; lint and format passed.
+- Task 5.13: expected missing-module collection error observed; then 10 passed; lint and format passed.
