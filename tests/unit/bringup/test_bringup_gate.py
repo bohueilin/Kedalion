@@ -108,6 +108,8 @@ def test_block1_and_acceptance_require_all_week0_zone_and_current_session(root, 
         assert "block1-00-eem-freeze: MISSING" in energize_refusals(
             root, "R. Roe", session, "s1", tier=tier
         )
+        for prerequisite in ("block1-00a-pose-source-bench", "block1-00b-payload-gate"):
+            write_exit_record(root, record(prerequisite, 0.0))
         write_exit_record(root, record("block1-00-eem-freeze", 0.0))
     assert energize_refusals(root, "R. Roe", session, "s1", tier=tier) == []
     assert energize_refusals(root, "R. Roe", session, "other", tier=tier)

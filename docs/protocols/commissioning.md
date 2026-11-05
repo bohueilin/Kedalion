@@ -260,3 +260,68 @@ HOLD within two ticks plus two timeouts derived from both Week-0 row-15 records,
 FAULT_LATCHED within five ticks, with zero subsequent writes. It seals the sidecars,
 transition logs, timing records and thresholds; `8e-row6-01-servo-bus-loss` records the
 missed-trial count (PASS only at zero). Do not include unrelated sessions in a work folder.
+
+## EEM acceptance before the Block-1 freeze
+
+Ready for the owner, not executed. The owner-authorized pre-EEM tier permits calibration
+and `torque_hw payload-gate` after all Week-0 gate rows, S4, current-session S2, the named
+supervising human and D-08 arming. Other Block-1 powered commands still require EEM.
+After calibration, identify the joint maps passively for the S6 commissioning limiter.
+Establish S5 before handling the EEM payload. The owner must provide EEM sign-off before
+recording its freeze; code and test results do not supply that sign-off.
+
+D-06 pose-source bench: compare rigidly mounted iPhone/ARKit and the multi-face ArUco solid
+with an appropriate global-shutter observer. Use ten demonstrations of 45–60 s per option
+(Table 10b). Against ChArUco ground truth, apply the measured lever-arm transform to the TCP.
+For the selected source require p95 position error <= 3.3 mm, p95 orientation error <= 3.3°,
+no tracking loss longer than 1/6 s in any demonstration, and drift <= 5 mm at 60 s (design
+3.11; the values are recorded under `eem` in `configs/bringup/freeze_rules.yaml`). Preserve
+both options' traces, ground truth, transforms, metrics, failures and the selection rationale.
+`POSE_FAILED_CHECKS` is the measured count of failed acceptance checks; no value is supplied
+by this repository. With the report and source evidence available:
+
+```sh
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/pose-source-bench" --value failed_checks="$POSE_FAILED_CHECKS" --attach "$POSE_REPORT" --attach "$POSE_TRACE" --attach "$POSE_GROUND_TRUTH" --attach configs/bringup/freeze_rules.yaml
+uv run kedalion exit record --criterion block1-00a-pose-source-bench --threshold 0 --comparator '==' --unit 'failed checks' --label 'doc-stated design 3.11 D-06 and Table 10b' --measured "$POSE_FAILED_CHECKS" --run-id block1-pose-bench-1 --supervising-human "$SUPERVISOR" --evidence-dir "$ARCHIVE/pose-source-bench"
+```
+
+Table 10b payload gate: verify the 12 V C018 follower units and the complete mounted EEM
+mass, with the heaviest permitted task payload. Place each supported arm below horizontal
+with torque off; the owner-measured `LIFT_DEG` must bring the loaded arm to unsupported
+horizontal extension. Observe that the support carries no load during the held interval,
+from outside the exclusion zone; retain the pose photos/video and mass record for EEM
+review. Arm the MCU and press ARM before the capture:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.torque_hw payload-gate --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --evidence-dir "$ARCHIVE/payload-gate" --run-id block1-payload-1 --lift-deg "$LIFT_DEG"
+```
+
+The capture uses the configured per-motor Table 2 torque ceilings as RAM `Torque_Limit`,
+checks them against EEPROM `Max_Torque_Limit`, reads the RAM values back, and refuses a
+lower EEPROM ceiling or a mismatch. It writes no EEPROM. It lifts/lowers through the S6
+limiter and samples the actual held interval for at least 60 s at the configured loop rate.
+Both followers must keep shoulder_lift `Present_Load` <= 60% (Table 10b). The command seals
+the captures/configs and writes `block1-00b-payload-gate`; its numeric PASS still needs the
+owner's review of unsupported horizontal extension and payload identity for EEM sign-off.
+
+For an independent owner capture, before this criterion has a PASS record, the equivalent
+explicit seal/record procedure is below. `PAYLOAD_FAILED_CHECKS` includes any short held
+interval, incomplete trace, excess shoulder load or failed horizontal/payload observation.
+Use this path or the automated record above; an existing PASS is immutable.
+
+```sh
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/payload-owner-acceptance" --value failed_checks="$PAYLOAD_FAILED_CHECKS" --attach "$PAYLOAD_REPORT" --attach "$PAYLOAD_TRACE" --attach "$PAYLOAD_POSE_EVIDENCE" --attach configs/bringup/freeze_rules.yaml
+uv run kedalion exit record --criterion block1-00b-payload-gate --threshold 0 --comparator '==' --unit 'failed checks' --label 'doc-stated Table 10b payload gate' --measured "$PAYLOAD_FAILED_CHECKS" --run-id block1-payload-owner-1 --supervising-human "$SUPERVISOR" --evidence-dir "$ARCHIVE/payload-owner-acceptance"
+```
+
+After both records PASS and the owner signs off on D-05/D-06/D-16 and the mechanical design:
+
+```sh
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/eem-freeze" --value open_items="$EEM_OPEN_ITEMS" --attach exit/block1-00a-pose-source-bench.json --attach exit/block1-00b-payload-gate.json --attach "$EEM_SIGNOFF" --attach "$EEM_DRAWING" --attach "$PAYLOAD_POSE_EVIDENCE"
+uv run kedalion exit record --criterion block1-00-eem-freeze --threshold 0 --comparator '==' --unit 'open items' --label 'doc-stated design 3.15 EEM freeze' --measured "$EEM_OPEN_ITEMS" --run-id block1-eem-1 --supervising-human "$SUPERVISOR" --evidence-dir "$ARCHIVE/eem-freeze"
+```
+
+The writer and Block-1 energize tier require both acceptance records to be PASS. Full
+recording-camera ChArUco intrinsics and the Phase-2 camera-pose contract (table registration,
+lever-arm/extrinsic transforms and their versioned per-session evidence) remain Phase-2
+items; this bench comparison does not complete that pipeline.

@@ -137,3 +137,60 @@ def test_calibration_acceptance_runs_with_armed_heartbeat(args, monkeypatch):
     monkeypatch.setattr(target.subprocess, "run", run)
     assert target.calibrate(args) == 0
     assert events[-2:] == ["resumed", "HB STOP"]
+
+
+def test_payload_acceptance_uses_configured_ram_ceiling_before_eem(args, monkeypatch):
+    from contextlib import contextmanager
+
+    from kedalion.hardware.bus import FakeBus
+    from kedalion.safety.limiter import clamp_step
+    from kedalion.safety.units import RawCodec
+    from tests.unit.bringup.test_torque_caps import CALIBRATION
+
+    target = importlib.import_module("kedalion.lerobot_adapters.torque_hw")
+    from kedalion.sim import commissioning
+
+    for rel in (
+        "tools/verify_bundle.py",
+        "configs/safety/registers.yaml",
+        "configs/safety/limits.yaml",
+        "configs/safety/liveness.yaml",
+        "configs/bringup/freeze_rules.yaml",
+    ):
+        path = Path(args.root) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, path)
+    write_exit_record(
+        Path(args.root), record("S4-01-exclusion-zone", 0.0, supervising_human="R. Roe")
+    )
+    args.evidence_dir, args.run_id, args.lift_deg = str(Path(args.root) / "payload"), "payload", 2.0
+
+    @contextmanager
+    def beating(root):
+        yield SimpleNamespace(feed=lambda: None)
+
+    monkeypatch.setattr(target, "beating", beating)
+    monkeypatch.setattr(target, "ask", lambda *args: "")
+    monkeypatch.setattr(commissioning, "build_commissioning_limiter", lambda *args: clamp_step)
+    buses = []
+
+    def follower(root, name):
+        bus = FakeBus({"Max_Torque_Limit": dict.fromkeys(target.MOTORS, 1000)})
+        buses.append(bus)
+        return (
+            SimpleNamespace(disconnect=lambda **kwargs: None),
+            bus,
+            RawCodec.from_lerobot_calibration(CALIBRATION),
+        )
+
+    monkeypatch.setattr(target, "follower", follower)
+
+    def lift(*a, **kw):
+        assert a[6] == 1800 and a[7] == 1 / 30
+        assert a[0].registers["Torque_Limit"]["shoulder_lift"] == 800
+        return {"hold_elapsed_s": 60.0, "load": [{"shoulder_lift": 600}] * 1800}
+
+    monkeypatch.setattr(target, "lift_capture", lift)
+    assert target.payload_gate(args) == 0
+    assert (Path(args.root) / "exit/block1-00b-payload-gate.json").is_file()
+    assert all(not bus.writes("Max_Torque_Limit") for bus in buses)

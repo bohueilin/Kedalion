@@ -18,7 +18,8 @@ from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 EXIT_DIR = "exit"
 TBD = "TBD-measure"
 CRITERION_PATTERN = (
-    r"^(week0|block1|S(?:[1-9]|1[0-4])|8e-row(?:[1-9]|10))-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$"
+    r"^(?:block1-00a-pose-source-bench|block1-00b-payload-gate|"
+    r"(?:week0|block1|S(?:[1-9]|1[0-4])|8e-row(?:[1-9]|10))-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)$"
 )
 # Run-id pattern copied from Hermes artifacts.py:64 (recorded in docs/contracts/CONTRACT_PARITY.md).
 RUN_ID_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
@@ -79,6 +80,11 @@ def exit_record_path(root: Path, criterion: str) -> Path:
 def write_exit_record(dir: Path, record: ExitRecord) -> Path:
     """Write <dir>/exit/<criterion>.json. A PASS is final; any other earlier record is kept
     under exit/superseded/<criterion>--<k>.json (never deleted) before the new one is written."""
+    if record.criterion == "block1-00-eem-freeze":
+        for criterion in ("block1-00a-pose-source-bench", "block1-00b-payload-gate"):
+            dependency = exit_record_path(dir, criterion)
+            if not dependency.is_file() or load_exit_record(dependency).outcome != "PASS":
+                raise ValueError(f"EEM freeze requires PASS {criterion}")
     path = exit_record_path(dir, record.criterion)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():

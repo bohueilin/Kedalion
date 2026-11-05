@@ -33,7 +33,7 @@ energize:
 # Design 3.15 / Run 3 P1-5: the full gate opens Block 1.
 block1:
   requires_all_week0: true
-  requires: [block1-00-eem-freeze, S4-01-exclusion-zone]
+  requires: [block1-00-eem-freeze, block1-00a-pose-source-bench, block1-00b-payload-gate, S4-01-exclusion-zone]
   session_record: S2-01-estop-session
   session_required: true
 # Owner-authorized Run 3 exception: calibration and payload acceptance only, before EEM.

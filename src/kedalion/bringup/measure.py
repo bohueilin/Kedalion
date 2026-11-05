@@ -118,7 +118,17 @@ def rest_capture(bus, policy, motors, off_ticks, on_ticks, period_s, sleep=time.
 
 
 def lift_capture(
-    bus, policy, codec, motors, lift_deg, cap, ticks, period_s, sleep=time.sleep, clamp=clamp_step
+    bus,
+    policy,
+    codec,
+    motors,
+    lift_deg,
+    cap,
+    ticks,
+    period_s,
+    sleep=time.sleep,
+    clamp=clamp_step,
+    clock=time.perf_counter_ns,
 ) -> dict:
     """From a padded support at the worst pose: hold, lift by lift_deg (LeRobot degrees) at
     `cap` per period, sample Present_Load while the lifted goal streams, lower, torque off."""
@@ -128,14 +138,17 @@ def lift_capture(
     goal = codec.encode(lifted)
     try:
         ramp(bus, codec, start, lifted, cap, period_s, sleep, clamp)
+        hold_start = clock()
         samples = stream(
             bus, motors, ("Present_Load", "Present_Position"), ticks, period_s, goal, sleep
         )
+        hold_end = clock()
         ramp(bus, codec, lifted, start, cap, period_s, sleep, clamp)
     finally:
         torque_off(bus, policy, motors)
     return {
         "start": present,
+        "hold_elapsed_s": (hold_end - hold_start) / 1_000_000_000,  # ns to s
         "lifted": goal,
         "load": [s["Present_Load"] for s in samples],
         "position": [s["Present_Position"] for s in samples],

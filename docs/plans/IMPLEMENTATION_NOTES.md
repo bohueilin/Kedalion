@@ -1,4 +1,4 @@
-Next item: Run 3 P1-7 (EEM pose-source and payload acceptance).
+Next item: Run 3 P1-8 (leader register commissioning).
 
 # Implementation notes
 
@@ -2360,3 +2360,28 @@ Ruff check passed; format → 310 files already formatted; public-text scan → 
 Owner handoff addition: after EEM, calibration, register read-back and the supported S3 drop
 test, run the row-6 procedure in `docs/protocols/commissioning.md` once per new session, then
 seal/score all 20 paired logs. The P2 rewrite will place it in the numbered dependency list.
+
+### P1-7 — EEM acceptance prerequisites and payload capture
+
+EEM freeze now requires PASS records `block1-00a-pose-source-bench` and
+`block1-00b-payload-gate`; Block-1 energizing also checks both records. Added the exact
+acceptance identifiers to the record schema. The commissioning protocol gives D-06's
+10-demo comparison, design 3.11 error/loss/drift bounds, explicit seal/record commands,
+and the owner EEM sign-off. Recording-camera ChArUco intrinsics and the camera pose
+contract remain Phase-2 work.
+
+Added `torque_hw payload-gate` under the authorized acceptance tier. Both followers hold
+the complete payload at the operator-verified horizontal extension for at least 60 s;
+shoulder load must stay at or below 60 percent (Table 10b). The capture measures the held
+segment separately from its ramps and retains all samples. It uses the configured
+Table 2 ceiling in RAM, verifies read-back, and refuses if the EEPROM ceiling is lower;
+it performs no EEPROM commissioning. This avoids requiring the later measured register
+freeze before acceptance. Pose/payload identity remains owner-reviewed evidence attached
+to EEM freeze. Procedures are ready for the owner, not executed.
+
+Red: acceptance tests → 4 failed (missing prerequisite checks and report module);
+held-duration/payload adapter tests → 2 failed, 21 deselected (missing clock and capture).
+After implementation, the old gate fixture failed because it created EEM without its new
+prerequisites; added both PASS records without changing its assertions. Green: acceptance,
+torque, tier and gate tests → 34 passed in 0.59s. Ruff check passed; format → 312 files
+already formatted; public-text scan → 0 problems.

@@ -37,7 +37,7 @@ from kedalion.lerobot_adapters.guarded_session import heartbeat
 from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
-from kedalion.safety.registers import load_write_policy
+from kedalion.safety.registers import RegisterManifest, load_write_policy
 from kedalion.safety.units import RawCodec
 
 FOLLOWERS = ("follower_left", "follower_right")  # G5 bus names (configs/robots/ports.yaml)
@@ -138,6 +138,83 @@ def hold_load(args: argparse.Namespace) -> int:
     return 0
 
 
+def payload_gate(args: argparse.Namespace) -> int:
+    """Owner-authorized pre-EEM Table 10b capture; no EEPROM commissioning."""
+    from kedalion.bringup.eem import payload_report
+    from kedalion.sim.commissioning import build_commissioning_limiter
+
+    root = Path(args.root)
+    require_energize(
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="acceptance",
+    )
+    rules = load_yaml(root / RULES)["eem"]
+    policy = load_write_policy(root / REGISTERS)
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    manifest = RegisterManifest.from_yaml(root / REGISTERS, "follower")
+    ceilings = {m: int(v["Max_Torque_Limit"]) for m, v in manifest.expected.items()}
+    clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
+    hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
+    captures = {}
+    with beating(root) as link:
+        for name in FOLLOWERS:
+            ask(
+                link,
+                f"{name}: torque off; support the calibrated pose below horizontal. The "
+                "measured lift must leave the complete EEM payload at unsupported horizontal "
+                "extension. Verify the 12 V C018 unit and S5 mass; "
+                "hands out of the 0.55 m zone. Enter: ",
+            )
+            raw, bus, codec = follower(root, name)
+            try:
+                torque_off(bus, policy, MOTORS)
+                maximum = bus.sync_read("Max_Torque_Limit", MOTORS)
+                if any(maximum[m] < ceilings[m] for m in MOTORS):
+                    raise ValueError("EEPROM ceiling is below the configured payload limit")
+                bus.sync_write("Torque_Limit", ceilings)  # RAM only; configured Table 2 ceiling
+                if bus.sync_read("Torque_Limit", MOTORS) != ceilings:
+                    raise ValueError("payload Torque_Limit read-back differs")
+                captures[name] = lift_capture(
+                    bus,
+                    policy,
+                    codec,
+                    MOTORS,
+                    {"shoulder_lift": args.lift_deg},
+                    limits.caps_for_mode("PARK", MOTORS, name),
+                    round(rules["payload_hold_s"] * hz),
+                    1.0 / hz,
+                    sleep=fed(link.feed),
+                    clamp=clamps[name],
+                )
+                captures[name] |= {"torque_limit": ceilings, "max_torque_readback": maximum}
+            finally:
+                raw.disconnect(disable_torque=False)
+    report = payload_report(captures, rules, hz)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(
+        evidence,
+        {"payload.json": report, "hold_load.json": captures},
+        {"registers.yaml": root / REGISTERS, "freeze_rules.yaml": root / RULES},
+    )
+    record, path = record_measurement(
+        root,
+        evidence,
+        criterion="block1-00b-payload-gate",
+        threshold=0.0,
+        comparator="==",
+        unit="failed checks",
+        label="doc-stated Table 10b payload gate",
+        measured_value=float(report["failed_checks"]),
+        run_id=args.run_id,
+        supervising_human=args.supervising_human,
+    )
+    print(f"{record.outcome} {path.as_posix()} {report}")
+    return 0 if record.outcome == "PASS" else 1
+
+
 def jaw_sign(bus, link) -> int:
     ask(link, "Torque is off. Open the jaws fully by hand, take the hand out, then Enter: ")
     open_raw = bus.sync_read("Present_Position", ["gripper"])["gripper"]
@@ -216,7 +293,11 @@ def tip_force(args: argparse.Namespace) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="torque_hw")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("hold-load", hold_load), ("tip-force", tip_force)):
+    for name, fn in (
+        ("hold-load", hold_load),
+        ("tip-force", tip_force),
+        ("payload-gate", payload_gate),
+    ):
         p = sub.add_parser(name)
         p.set_defaults(func=fn)
         p.add_argument("--root", default=".")
@@ -224,7 +305,8 @@ def main(argv=None) -> int:
             p.add_argument(flag, required=True)
         p.add_argument("--evidence-dir", required=True)
         p.add_argument("--run-id", required=True)
-    sub.choices["hold-load"].add_argument("--lift-deg", type=float, required=True)
+    for name in ("hold-load", "payload-gate"):
+        sub.choices[name].add_argument("--lift-deg", type=float, required=True)
     args = parser.parse_args(argv)
     return args.func(args)
 

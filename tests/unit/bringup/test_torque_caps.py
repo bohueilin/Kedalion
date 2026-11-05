@@ -204,3 +204,32 @@ def test_freeze_torque_refuses_incomplete_hold_evidence(root, missing):
         freeze_torque(root, hold, force, "R. Roe")
     assert (root / REGISTERS).read_bytes() == before
     assert not (root / FREEZE_LOG).exists()
+
+
+def test_lift_capture_times_only_the_held_segment():
+    now = [0]
+    bus = FakeBus(
+        {
+            "Present_Position": dict.fromkeys(MOTORS, 2000),
+            "Present_Load": dict.fromkeys(MOTORS, 100),
+        },
+        track_goal=True,
+    )
+
+    def sleep(seconds):
+        now[0] += round(seconds * 1_000_000_000)
+
+    capture = lift_capture(
+        bus,
+        POLICY,
+        RawCodec.from_lerobot_calibration(CALIBRATION),
+        MOTORS,
+        {"shoulder_lift": 2.5},
+        1.0,
+        3,
+        0.1,
+        sleep=sleep,
+        clock=lambda: now[0],
+    )
+    assert capture["hold_elapsed_s"] == 0.3
+    assert now[0] > 300_000_000  # ramp time is not credited to the held interval

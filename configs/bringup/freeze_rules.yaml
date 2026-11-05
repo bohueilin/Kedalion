@@ -45,3 +45,14 @@ speed_caps:
   min_ticks: 10000  # Table 5: >= 10,000 samples for a p99.9
   min_episodes: 10  # Table 6 pilot: 10 reviewer-kept episodes; Run 3 D-D
   tracking_factor: 1.5  # Table 8a S6: fault detector above 1.5 x measured holding error
+eem:
+  payload_hold_s: 60.0  # Table 10b payload gate: hold horizontal extension >= 60 s
+  payload_shoulder_load_percent: 60.0  # Table 10b payload gate: shoulder_lift Present_Load <= 60 %
+  pose_demos_per_option: 10  # Table 10b D-06 acceptance: ten demonstrations per option
+  pose_demo_min_s: 45.0  # Table 10b D-06 acceptance: 45-60 s demonstrations
+  pose_demo_max_s: 60.0  # Table 10b D-06 acceptance: 45-60 s demonstrations
+  pose_p95_mm: 3.3  # Design 3.11 D-06 acceptance at TCP after lever-arm transform
+  pose_p95_deg: 3.3  # Design 3.11 D-06 acceptance at TCP after lever-arm transform
+  pose_loss_max_s: 0.16666666666666666  # Design 3.11 D-06: no loss > 1/6 s
+  pose_drift_max_mm: 5.0  # Design 3.11 D-06: <= 5 mm drift at 60 s
+  pose_drift_interval_s: 60.0  # Design 3.11 D-06 drift interval
