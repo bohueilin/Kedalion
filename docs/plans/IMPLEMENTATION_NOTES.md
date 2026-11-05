@@ -1,4 +1,4 @@
-Next task: G7 Task 7.31 Step 6.
+Next task: G7 Task 7.32 Step 1.
 
 # Implementation notes
 
@@ -484,4 +484,19 @@ public text: 0 problem(s).
 
 
 - Task 7.31 Steps 1–5: expected missing-eval_cli import error observed; then 2 tests passed; lint and format passed.
+
+
+- Task 7.31 Steps 6–10: expected missing-run_slot failure observed (1 failed,
+  2 passed). Copying Step 8 exposed the four required scope arguments introduced
+  by Task 7.30's correction; supplied them from the selected slot/checkpoint,
+  frozen ExperimentSpec task identifier and named supervising human. The
+  planned 3 tests then passed, with lint and format.
+  Correction: promotion was bound only to plan.checkpoints, but launch selected
+  its checkpoint from assignment.sealed.json. A substituted assignment with its
+  own valid authorization could therefore launch an unpromoted checkpoint.
+  Bound the selected digest to promotion and the frozen spec, and carried the
+  validated authorization and scope into the arming receipt for the later
+  pre-connect check. Two fake-launch regressions first failed (substitution
+  launched; receipt omitted authorization), then all 5 tests passed. Final lint
+  and format passed after formatting the added test. No rollout was launched.
 

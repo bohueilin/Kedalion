@@ -14,17 +14,24 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
+import subprocess
 from pathlib import Path
 
+from kedalion.bringup.commands import offline_env, rollout_command
 from kedalion.bringup.config import Block1Config
 from kedalion.bringup.evaluation import (
+    LAUNCHER_GUARDS,
     Outcome,
+    arming_failures,
     assign_aliases,
     draw_schedule,
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+from kedalion.gates.promotion import evaluate_promotion
 
 SEALED = "assignment.sealed.json"
 
@@ -49,6 +56,99 @@ def schedule(args: argparse.Namespace) -> int:
     for slot in slots:
         print(f"{slot.order:03d} bundle {slot.bundle:02d} {slot.ic_id} {slot.alias}")
     return 0
+
+
+def _launch(command: list[str], log: Path) -> int:
+    log.parent.mkdir(exist_ok=True)
+    with log.open("w", encoding="utf-8") as handle:  # the driver's output names the checkpoint
+        return subprocess.run(
+            command,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            env=offline_env(os.environ),
+            check=False,
+        ).returncode
+
+
+def _promotion_verdict(root: Path, bundle: Path, plan: dict, checkpoint_digest: str) -> str:
+    """Table 8d guard 1: G3's promotion gate re-run on the stored bytes (never a copied verdict
+    key), bound to this plan's one checkpoint digest; INVALID_EVIDENCE on any mismatch."""
+    try:
+        thresholds = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH)
+        result = evaluate_promotion(bundle, thresholds)
+        bound = json.loads((bundle / "promotion.json").read_bytes())["checkpoint_digest"]
+    except (OSError, ValueError, KeyError):
+        return "INVALID_EVIDENCE"
+    if {c["sha256"] for c in plan["checkpoints"]} != {bound} or checkpoint_digest != bound:
+        return "INVALID_EVIDENCE"
+    return str(result.verdict)
+
+
+def run_slot(args: argparse.Namespace, launch=_launch) -> int:
+    root, evidence = Path(args.root), Path(args.evidence_dir)
+    plan = json.loads((evidence / "plan.json").read_bytes())
+    slot = json.loads((evidence / "schedule.json").read_bytes())[args.slot]
+    checkpoint = json.loads((evidence / SEALED).read_bytes())[slot["alias"]]
+    spec = json.loads((root / plan["experiment_spec"]).read_bytes())
+    authorization = json.loads(Path(args.hw_session).read_bytes())
+    failures = arming_failures(
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        promotion_verdict=_promotion_verdict(
+            root, Path(args.promotion_verdict_file).parent, plan, checkpoint["sha256"]
+        ),
+        hw_session=authorization,
+        cage_acceptance_root=root,
+        spec_path=root / plan["experiment_spec"],
+        spec_sha256=plan["experiment_spec_sha256"],
+        checkpoint_digest=checkpoint["sha256"],
+        task=spec.get("task", ""),
+        ic_id=slot["ic_id"],
+        supervising_human=args.supervising_human,
+    )
+    if spec.get("checkpoint_digest") != checkpoint["sha256"]:
+        failures.append("selected checkpoint differs from the frozen ExperimentSpec")
+    if failures:
+        for failure in failures:
+            print(f"NOT ARMED {failure}")
+        return 2
+    armed = evidence / "logs" / f"slot_{slot['order']:03d}.armed.json"  # read by kedalion_guarded
+    armed.parent.mkdir(exist_ok=True)
+    guards = dict.fromkeys(sorted(LAUNCHER_GUARDS), True)
+    _write(
+        armed,
+        {
+            "session_id": args.session_id,
+            "slot": slot["order"],
+            "guards": guards,
+            "authorization": authorization,
+            "scope": {
+                "checkpoint_digest": checkpoint["sha256"],
+                "task": spec["task"],
+                "ic_id": slot["ic_id"],
+                "supervising_human": args.supervising_human,
+            },
+        },
+    )
+    command = rollout_command(
+        policy_path=checkpoint["path"],
+        checkpoint_sha256=checkpoint["sha256"],
+        repo_id=f"{plan['repo_id']}_{slot['order']:03d}",
+        dataset_root=f"{plan['dataset_root']}/{slot['order']:03d}",
+        task=plan["task"],
+        fps=plan["fps"],
+        episode_time_s=plan["episode_time_s"],
+        session_args=[
+            f"--session-dir={args.session_dir}",
+            f"--session-id={args.session_id}",
+            f"--supervising-human={args.supervising_human}",
+            f"--armed-guards={armed}",
+        ],
+    )
+    print(f"slot {slot['order']:03d}: IC {slot['ic_id']} alias {slot['alias']} (log hidden)")
+    code = launch(command, evidence / "logs" / f"slot_{slot['order']:03d}.log")
+    print(f"slot {slot['order']:03d} finished with exit code {code}")
+    return code
 
 
 def summarize(args: argparse.Namespace) -> int:
@@ -118,6 +218,18 @@ def main(argv=None) -> int:
     s.add_argument("--plan", required=True)
     s.add_argument("--evidence-dir", required=True)
     s.set_defaults(func=schedule)
+    r = sub.add_parser("run")
+    r.add_argument("--evidence-dir", required=True)
+    r.add_argument("--slot", type=int, required=True)
+    r.add_argument("--session-dir", required=True)
+    r.add_argument("--session-id", required=True)
+    r.add_argument("--supervising-human", required=True)
+    r.add_argument(
+        "--promotion-verdict-file", required=True, help="verdict.json of the Gate 2 bundle"
+    )
+    r.add_argument("--hw-session", required=True, help="HW_SESSION authorization JSON (Table 8f)")
+    r.add_argument("--root", default=".")
+    r.set_defaults(func=run_slot)
     m = sub.add_parser("summarize")
     m.add_argument("--evidence-dir", required=True)
     m.add_argument("--grades", required=True)
