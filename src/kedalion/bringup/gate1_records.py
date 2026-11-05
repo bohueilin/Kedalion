@@ -23,12 +23,14 @@ EpisodeMeta and invents nothing:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict
+
+from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE
 
 TBD = "TBD-measure"
 
@@ -77,3 +79,30 @@ def apply_lock(controls: Mapping[str, Any], settings: Mapping[str, int]) -> dict
     for name, value in settings.items():
         controls[name].value = value
     return read_lock(controls, settings)
+
+
+def baseline_wait_s(telemetry_log: Sequence[tuple[int, Mapping[str, Any]]], now_ns: int) -> float:
+    """Seconds until a Present_Temperature reading at least BASELINE_S old exists (0 once it
+    does); kedalion.bringup.gate1_sidecar.episode_meta takes the rise from the latest such one."""
+    stamps = [t for t, values in telemetry_log if isinstance(values.get(TEMPERATURE), Mapping)]
+    if not stamps:
+        return float(BASELINE_S)
+    return max(0.0, (min(stamps) + BASELINE_S * NS_PER_S - now_ns) / NS_PER_S)
+
+
+def count_in_window(stamps_s: Iterable[float], from_s: float, to_s: float, fps: int) -> int:
+    """Frames whose presentation time lies in the segment [from_s, to_s) of a video file, with
+    half a frame period of tolerance; stops at the first frame past the segment."""
+    half = 0.5 / fps
+    count = 0
+    for stamp in stamps_s:
+        if stamp >= to_s - half:
+            break
+        if stamp >= from_s - half:
+            count += 1
+    return count
+
+
+def encoder_mismatch(recorded_frames: int, decoded: Mapping[str, int]) -> dict[str, int]:
+    """G4's encoder_dropped_frames per camera: abs(recorded - decoded), 0 when they agree."""
+    return {camera: abs(recorded_frames - count) for camera, count in decoded.items()}

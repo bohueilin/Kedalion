@@ -1,4 +1,4 @@
-Next task: G7 Task 7.24 Step 21.
+Next task: G7 Task 7.24 Step 26.
 
 # Implementation notes
 
@@ -397,3 +397,5 @@ public text: 0 problem(s).
 - Task 7.24 Steps 11–15: expected missing-gate1_episode error observed; then 4 tests passed; lint and format passed.
 
 - Task 7.24 Steps 16–20: expected missing-gate1_records error observed; then 1 lock-config test passed; lint and format passed. Purchased-camera measurements remain TBD-measure.
+
+- Task 7.24 Steps 21–25: expected missing-baseline_wait_s import error observed; then 2 tests passed; lint and format passed.

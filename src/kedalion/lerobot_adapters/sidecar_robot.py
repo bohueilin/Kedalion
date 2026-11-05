@@ -188,6 +188,14 @@ class SidecarRobot:
             values.update({f"{arm}/{motor}": int(v) for motor, v in read.items()})
         return values
 
+    def read_telemetry(self) -> dict[str, Any]:
+        """One telemetry reading outside the control loop (the Table 6 thermal baseline before an
+        episode), kept in telemetry_log with its clock stamp like the in-loop readings."""
+        stamp = self._clock()
+        reading = {reg: self._registers(reg) for reg in self._telemetry_registers}
+        self.telemetry_log.append((stamp, reading))
+        return reading
+
     def get_observation(self) -> dict[str, Any]:
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
         start = self._clock()
