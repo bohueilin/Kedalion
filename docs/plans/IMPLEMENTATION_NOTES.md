@@ -1,4 +1,4 @@
-Next task: G1 Task 1.9 Step 1.
+Next task: G1 Task 1.10 Step 1.
 
 # Implementation notes
 
@@ -32,6 +32,11 @@ Next task: G1 Task 1.9 Step 1.
 - G1 Task 1.8: expected 3 missing-ADR failures observed, then 18 boundary tests
   passed; public text: 0 problem(s).
 
+- G1 Task 1.9: expected 3 missing-design failures observed. Source and output
+  digests matched their pins; 21 boundary tests passed; public text: 0 problem(s).
+  Full word diff reviewed: 37 insertions and 41 deletions, with only prescribed
+  redactions. The redaction script remains ignored.
+
 ## Plan corrections
 
 - G1 Task 1.3 Step 5: the plan expected 6 files already formatted; actual output
@@ -43,6 +48,15 @@ Next task: G1 Task 1.9 Step 1.
 - G1 Task 1.4 Step 5: omit `rmdir docs` after removing the planted probe because
   this required progress document already occupies `docs/plans/`. Preserve it; the
   probe alone is removed. This changes only empty-directory cleanup.
+
+- G1 Task 1.9: the redaction inventory omitted original line 78 although the
+  prescribed script and pinned output both change its workstation wording. Added
+  78 to the matching inventory row in the source plan; Task 1.10 carries that same
+  correction into the repository copy. No script, design output or digest changed.
+- G1 Task 1.9 Step 6: the tracked notes make `git status --short` show the full new
+  design path instead of an untracked parent directory; the only new files remain
+  the design copy and its boundary test. Task 1.10 directory listings also include
+  the requested notes file.
 
 ## STOP gates
 
