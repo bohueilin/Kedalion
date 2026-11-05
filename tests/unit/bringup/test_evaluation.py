@@ -6,9 +6,11 @@ import pytest
 
 from kedalion.bringup.evaluation import (
     COMMISSIONING_RECORDS,
+    Outcome,
     arming_failures,
     assign_aliases,
     draw_schedule,
+    stage_summary,
 )
 from kedalion.exit_criteria import ExitRecord, write_exit_record
 
@@ -153,3 +155,15 @@ def test_hw_session_time_and_scope_must_match(field, value):
         supervising_human="R. Roe",
         now=datetime(2026, 12, 1, 12, tzinfo=UTC),
     )
+
+
+def test_stage_summary_counts_interventions_as_failures():
+    outcomes = [
+        Outcome(k, "alias-a", success=k < 28, intervened=k == 0, fault=False, timed_out=False)
+        for k in range(30)
+    ]
+    summary = stage_summary(outcomes, 30)
+    assert (summary["k"], summary["n"], summary["intervened"]) == (27, 30, 1)
+    assert [round(x, 3) for x in summary["wilson95"]] == [0.744, 0.965]
+    with pytest.raises(ValueError, match="exactly 30"):
+        stage_summary(outcomes[:29], 30)

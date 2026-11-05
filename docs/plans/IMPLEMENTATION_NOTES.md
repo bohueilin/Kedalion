@@ -1,4 +1,4 @@
-Next task: G7 Task 7.30 Step 11.
+Next task: G7 Task 7.31 Step 1.
 
 # Implementation notes
 
@@ -478,4 +478,7 @@ public text: 0 problem(s).
   The plan fixture used a string IC-set label, contrary to G2's IC-id tuple:
   changed it to a JSON IC-id list and injected a fixed time inside its window.
   Every existing assertion is retained; no actual authorization was issued.
+
+
+- Task 7.30 Steps 11–15: expected missing-Outcome error observed; then 12 tests passed (4 planned plus 8 authorization regressions); lint and format passed.
 

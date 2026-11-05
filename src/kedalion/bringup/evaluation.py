@@ -16,6 +16,7 @@ from pathlib import Path
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.evidence.trust import HwSession
 from kedalion.exit_criteria import exit_record_path, load_exit_record
+from kedalion.stats import wilson_interval
 
 
 @dataclass(frozen=True)
@@ -171,3 +172,33 @@ def arming_failures(
     if sha256_hex(Path(spec_path).read_bytes()) != spec_sha256:
         failures.append("ExperimentSpec bytes differ from the frozen digest")
     return failures
+
+
+@dataclass(frozen=True)
+class Outcome:
+    order: int
+    alias: str
+    success: bool
+    intervened: bool
+    fault: bool
+    timed_out: bool
+
+    @property
+    def counted_success(self) -> bool:
+        return self.success and not (self.intervened or self.fault or self.timed_out)
+
+
+def stage_summary(outcomes: Sequence[Outcome], n_required: int) -> dict:
+    """k/n with the Wilson 95 % interval for one alias in one condition (never a bare rate)."""
+    if len(outcomes) != n_required:
+        raise ValueError(f"need exactly {n_required} graded rollouts, got {len(outcomes)}")
+    k = sum(o.counted_success for o in outcomes)
+    low, high = wilson_interval(k, n_required)
+    return {
+        "k": k,
+        "n": n_required,
+        "wilson95": [low, high],
+        "intervened": sum(o.intervened for o in outcomes),
+        "fault_terminated": sum(o.fault for o in outcomes),
+        "timed_out": sum(o.timed_out for o in outcomes),
+    }
