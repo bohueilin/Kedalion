@@ -1,4 +1,4 @@
-Next task: G1 Task 1.8 Step 1.
+Next task: G1 Task 1.9 Step 1.
 
 # Implementation notes
 
@@ -28,6 +28,9 @@ Next task: G1 Task 1.8 Step 1.
 - G1 Task 1.7: expected 3 missing-workflow failures and 3 passes observed, then
   6 passed. Local CI commands resolved 123 packages, audited 22 packages, passed
   lint and format (14 files including this record), and yielded 70 passed in 0.36s.
+
+- G1 Task 1.8: expected 3 missing-ADR failures observed, then 18 boundary tests
+  passed; public text: 0 problem(s).
 
 ## Plan corrections
 
