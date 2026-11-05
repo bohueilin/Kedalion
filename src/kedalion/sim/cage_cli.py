@@ -74,66 +74,24 @@ def _calibrations(pairs: list[str]) -> dict[str, Path]:
 
 
 def _build_replay(args: argparse.Namespace) -> dict[str, Any]:
-    from kedalion.sim.cage import CageChecker, CageConfig
-    from kedalion.sim.hygiene import ModelSettings
-    from kedalion.sim.model import (
-        JointMapping,
-        bimanual_model,
-        load_arm,
-        load_unit_maps,
-    )
-    from kedalion.sim.replay_gate import (
-        ReplayLimits,
-        ReplaySettings,
-        limits_from_calibration,
-    )
+    from kedalion.sim.replay_setup import build_replay
 
-    settings = ModelSettings.from_yaml(args.sim_config)
-    replay = ReplaySettings.from_yaml(args.sim_config)
-    units = load_unit_maps(args.mapping)
-    calibrations = _calibrations(args.calibration)
-    payload = replay.payload_kg if args.payload_kg is None else args.payload_kg
-    if payload is None:
-        raise UsageError("replay.payload_kg is TBD-measure; pass --payload-kg (0 for no object)")
-    placement: dict[str, Any] = {"arms": args.arms}
-    if args.arms == "bimanual":
-        offset = settings.right_base_offset_m if args.base_offset_m is None else args.base_offset_m
-        yaw = settings.right_base_yaw_rad if args.right_yaw_rad is None else args.right_yaw_rad
-        if offset is None or yaw is None:
-            raise UsageError(
-                "model.right_base_offset_m / right_base_yaw_rad are TBD-measure; "
-                "pass --base-offset-m X Y Z and --right-yaw-rad R"
-            )
-        model = bimanual_model(settings.xml, offset, yaw)
-        mapping = JointMapping.bimanual(units["left"], units["right"])
-        prefixes = {"left": "left_", "right": "right_"}
-        placement |= {"right_base_offset_m": list(offset), "right_base_yaw_rad": yaw}
-    else:
-        model = load_arm(settings.xml)
-        mapping = JointMapping.single(units[args.arms])
-        prefixes = {args.arms: ""}
-    missing = sorted(set(prefixes) - set(calibrations))
-    if missing:
-        raise UsageError(f"--calibration UNIT=PATH needed for {missing}")
-    calib_range: dict[str, tuple[float, float]] = {}
-    for unit, prefix in prefixes.items():
-        calibration = json.loads(calibrations[unit].read_text(encoding="utf-8"))
-        calib_range |= limits_from_calibration(calibration, prefix)
-    limits = ReplayLimits(
-        joint_mapping=mapping,
-        calib_range=calib_range,
-        rated_torque_nm=replay.rated_torque_nm,
-        torque_joints=replay.torque_joints,
-        grasp_site=replay.grasp_site,
-        payload_kg=payload,
+    setup = build_replay(
+        args.arms,
+        _calibrations(args.calibration),
+        sim_config=args.sim_config,
+        mapping=args.mapping,
+        base_offset_m=args.base_offset_m,
+        right_yaw_rad=args.right_yaw_rad,
+        payload_kg=args.payload_kg,
     )
     return {
-        "settings": settings,
-        "model": model,
-        "limits": limits,
-        "checker": CageChecker(model, CageConfig.from_yaml(args.sim_config)),
-        "calibrations": {unit: calibrations[unit] for unit in prefixes},
-        "placement": placement | {"payload_kg": payload},
+        "settings": setup.settings,
+        "model": setup.model,
+        "limits": setup.limits,
+        "checker": setup.checker,
+        "calibrations": setup.calibrations,
+        "placement": setup.placement,
     }
 
 

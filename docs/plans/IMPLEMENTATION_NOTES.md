@@ -1,4 +1,4 @@
-Next task: G6 Task 6.10 Step 1.
+Next task: G7 Task 7.1 Step 1.
 
 # Implementation notes
 
@@ -224,3 +224,13 @@ public text: 0 problem(s).
 - Task 6.8: expected missing-claim_sentence collection error observed; then 2 passed.
 - Task 6.9 Steps 1–5: expected cage dispatch failure observed; then 1 passed; lint and format passed.
 - Task 6.9 Steps 6–10: expected replay dispatch failures observed (4 failed, 1 passed); then 5 passed; lint and format passed.
+- Task 6.10: 53 passed in 0.48s; lint passed; 18 files already formatted;
+  forbidden imports: []; installed hygiene command exited 0 with the pinned XML
+  hash, MuJoCo 3.17.0, implicitfast, 1/300 s, zero contacts and unmeasured scale masses.
+- Task 6.11: planned missing-module error observed; then 2 setup tests passed and
+  7 setup/CLI tests passed after routing, with lint and format passing.
+  Correction: Step 3 omitted the actual model XML hash from ReplaySetup.inputs.
+  Table 9 Determinism and evidence requires the XML SHA-256. Added that field,
+  retained every existing expected field, and added an XML-change regression.
+  Before the correction: 2 failed, 1 passed; afterward: 8 setup/CLI tests passed
+  (planned 7 plus one regression), with lint and format passing.
