@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 13.
+Next task: G7 Task 7.27 Step 16.
 
 # Implementation notes
 
@@ -423,4 +423,15 @@ public text: 0 problem(s).
 
 
 - Task 7.27 Steps 10–12: encoder check and UVC lock helpers compile, lint and format passed; no camera or decode procedure ran.
+
+
+- Task 7.27 Steps 13–15: planned record helpers compile, lint and format passed.
+  Correction: the planned thermal helper only waited for an old reading, allowing
+  an episode with rising temperatures below the absolute cutoff. Design F14 and
+  appendix Table 6 require non-rising temperatures over the pre-start baseline.
+  The helper now compares the current motor readings with the latest reading at
+  least 60 s old and refuses a rising or incomplete baseline. Two rising cases
+  first failed and two non-rising controls passed; after correction all 4 passed.
+  The new code needed one formatter adjustment; final compile, lint and format
+  passed. All observations and clocks were fakes.
 
