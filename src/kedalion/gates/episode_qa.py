@@ -9,8 +9,9 @@ one monotonic host clock.
 
 from __future__ import annotations
 
+import itertools
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
@@ -254,3 +255,93 @@ def _channel(series: list[float], joint: str, cfg: EpisodeQAConfig) -> list[floa
     if joint_matches(joint, cfg.unwrap_joint_suffixes):
         return unwrap_deg(series)
     return series
+
+
+@dataclass
+class _Report:
+    findings: list[Finding] = field(default_factory=list)
+    metrics: dict[str, float] = field(default_factory=dict)
+    trim_start_index: int = 0
+
+    def add(self, finding_id: str, severity: str, message: str) -> None:
+        self.findings.append(Finding(id=finding_id, severity=severity, message=message))
+
+
+def evaluate_episode(
+    ticks: Sequence[SidecarTick], meta: EpisodeMeta, cfg: EpisodeQAConfig
+) -> Gate1Result:
+    report = _Report()
+    _structure(ticks, meta, report)
+    if not report.findings:
+        for check in _CHECKS:
+            check(ticks, meta, cfg, report)
+    return Gate1Result(
+        verdict=verdict_from_findings(report.findings),
+        findings=tuple(report.findings),
+        metrics=dict(report.metrics),
+        qa_gate_version=cfg.qa_gate_version,
+        trim_start_index=report.trim_start_index,
+        episode_index=meta.episode_index,
+        session_id=meta.session_id,
+    )
+
+
+def _structure(ticks: Sequence[SidecarTick], meta: EpisodeMeta, report: _Report) -> None:
+    """Evidence-shape checks; a failure voids every metric (INVALID_EVIDENCE)."""
+    if len(ticks) < 2:
+        report.add("sidecar.too_short", CRITICAL, f"{len(ticks)} tick(s); intervals need 2")
+        return
+    if [tick.frame_index for tick in ticks] != list(range(len(ticks))):
+        report.add("sidecar.frame_index", CRITICAL, "frame_index is not 0..n-1 without gaps")
+    t = [tick.t_loop_start_s for tick in ticks]
+    if any(later <= earlier for earlier, later in itertools.pairwise(t)):
+        report.add("sidecar.time_order", CRITICAL, "t_loop_start_s is not strictly increasing")
+    if not meta.t_start_s <= t[0] < t[-1] <= meta.t_end_s:
+        report.add(
+            "sidecar.episode_window",
+            CRITICAL,
+            "ticks fall outside [t_start_s, t_end_s]",
+        )
+    joints, buses = set(ticks[0].q_follower_deg), set(ticks[0].buses)
+    for tick in ticks:
+        keys = (set(tick.q_follower_deg), set(tick.a_raw), set(tick.a_clamped))
+        if (
+            keys != (joints, joints, joints)
+            or set(tick.buses) != buses
+            or set(tick.cameras) != set(meta.cameras)
+        ):
+            report.add("sidecar.keys", CRITICAL, f"frame {tick.frame_index}: keys differ")
+            return
+    for name in sorted(meta.cameras):
+        bad = _first_inconsistent_camera_tick(ticks, name)
+        if bad is not None:
+            report.add(
+                "camera.log_mismatch",
+                CRITICAL,
+                f"{name} frame {bad}: seq, arrival log, frame stamp and hash disagree",
+            )
+
+
+def _first_inconsistent_camera_tick(ticks: Sequence[SidecarTick], name: str) -> int | None:
+    previous = None
+    for tick in ticks:
+        cam = tick.cameras[name]
+        log = cam.arrivals_s if previous is None else [previous.t_frame_s, *cam.arrivals_s]
+        ordered = all(later > earlier for earlier, later in itertools.pairwise(log))
+        if cam.arrivals_s:
+            newest_ok = cam.t_frame_s == cam.arrivals_s[-1]
+        else:
+            newest_ok = previous is None or (
+                cam.t_frame_s == previous.t_frame_s and cam.frame_hash == previous.frame_hash
+            )
+        delivered_ok = previous is None or cam.seq - previous.seq == len(cam.arrivals_s)
+        if not (ordered and newest_ok and delivered_ok and cam.t_frame_s <= tick.t_loop_start_s):
+            return tick.frame_index
+        previous = cam
+    return None
+
+
+Check = Callable[[Sequence[SidecarTick], EpisodeMeta, EpisodeQAConfig, _Report], None]
+
+
+_CHECKS: tuple[Check, ...] = ()
