@@ -87,6 +87,7 @@ class ChunkInference(_Model):
 
 
 class SelfTest(_Model):
+    bus_loss_timeout_reads: int
     stall_ticks: tuple[int, ...]
     stall_long_s: float
     trials_per_kind: int

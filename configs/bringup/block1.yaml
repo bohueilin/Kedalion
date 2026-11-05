@@ -14,6 +14,7 @@ shadow:
 chunk_inference:
   budget_factor: 0.5        # appendix Table 5: ACT chunk turnaround <= 0.5 x n_action_steps / fps
 selftest:
+  bus_loss_timeout_reads: 2  # Table 8e row 6: HOLD within 2 ticks + 2 timeouts
   stall_ticks: [1, 2, 3]    # appendix Table 8e row 4: time.sleep in the policy wrapper for 1, 2, 3 ticks
   stall_long_s: 0.5         # appendix Table 8e row 4: and 500 ms
   trials_per_kind: 20       # appendix Table 8e preamble: >= 20 injections per transition

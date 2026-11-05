@@ -159,3 +159,128 @@ def test_row3_needs_both_the_jog_and_the_chunk_trials():
     assert row3_missed(jog, written, THRESHOLDS) == 1  # a chunk that reached the sync-write
     clockless = chunk_rows([trials[0] | {"missed": True}] + trials[1:])
     assert row3_missed(jog, clockless, THRESHOLDS) == 1  # scored missed (no time constraint)
+
+
+def loss_trace():
+    ticks = [
+        dict(
+            tick(n),
+            t_loop_start=n * 33 * MS,
+            t_bus_read_start=n * 33 * MS,
+            t_bus_read_end=n * 33 * MS + 20 * MS,
+            read_error="ConnectionError: motor absent" if n >= 2 else None,
+            t_send_start=None,
+            t_send_end=None,
+        )
+        for n in range(10)
+    ]
+    transitions = [
+        {"accepted": True, "to": "HOLD", "t_mono_ns": 90 * MS},
+        {"accepted": True, "to": "FAULT_LATCHED", "t_mono_ns": 210 * MS},
+    ]
+    return ticks, transitions
+
+
+@pytest.mark.parametrize("defect", [None, "late_hold", "late_fault", "goal_write", "unaccepted"])
+def test_bus_loss_scores_both_reactions_and_no_writes(defect):
+    from kedalion.bringup.injection_logs import bus_loss_trial
+    from kedalion.safety.liveness import LivenessConfig
+
+    ticks, transitions = loss_trace()
+    if defect == "late_hold":
+        transitions[0]["t_mono_ns"] = 160 * MS  # > 2 ticks + 2 x 10 ms from tick 2
+    if defect == "late_fault":
+        transitions[1]["t_mono_ns"] = 280 * MS
+    if defect == "goal_write":
+        ticks[3]["t_send_start"] = 100 * MS
+        ticks[3]["a_clamped"] = {PAN: 0.0}
+    if defect == "unaccepted":
+        transitions[1]["accepted"] = False
+    trial = bus_loss_trial(
+        ticks,
+        transitions,
+        LivenessConfig.from_yaml(REPO / "configs/safety/liveness.yaml"),
+        timeout_s=0.010,
+        timeout_reads=2,
+    )
+    assert trial["deadline_tick"] == 2
+    assert trial["missed"] is (defect is not None)
+    if defect is None:
+        assert trial["reaction"] == "FAULT_LATCHED" and trial["reaction_tick"] == 6
+        assert trial["hold_tick"] == 2 and trial["goal_writes_after_failure"] == 0
+
+
+@pytest.mark.parametrize("layout", ["session", "selftest"])
+def test_row6_seals_twenty_distinct_sessions_and_checks_later_files(tmp_path, layout):
+    from kedalion.bringup.checks import p999_criterion
+    from kedalion.exit_criteria import ExitRecord, write_exit_record
+
+    root = tmp_path / "repo"
+    for rel in (
+        "tools/verify_bundle.py",
+        str(DEFAULT_THRESHOLDS_PATH),
+        "configs/safety/liveness.yaml",
+        "configs/bringup/block1.yaml",
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, root / rel)
+    for bus in ("follower_left", "follower_right"):
+        write_exit_record(
+            root,
+            ExitRecord(
+                criterion=p999_criterion(bus),
+                threshold="TBD-measure",
+                comparator="record",
+                unit="ms",
+                label="TBD-measure fixture",
+                measured_value=1.0,
+                run_id="timing",
+                sha256sums_digest="b" * 64,
+                verifier_exit_code=0,
+            ),
+        )
+    args = [
+        "--row",
+        "6",
+        "--root",
+        str(root),
+        "--session-dir",
+        str(tmp_path),
+        "--session-id",
+        "aggregate",
+        "--supervising-human",
+        "R. Roe",
+        "--run-id",
+        "row6",
+    ]
+    for seed in range(20):
+        session = tmp_path / f"s{seed:02d}"
+        sidecar = session / (
+            "sidecar/hold.jsonl" if layout == "session" else "work/sidecar_hold.jsonl"
+        )
+        transitions = session / (
+            "transitions.jsonl" if layout == "session" else "work/transitions_hold.jsonl"
+        )
+        sidecar.parent.mkdir(parents=True)
+        ticks, events = loss_trace()
+        sidecar.write_text("".join(json.dumps(t) + "\n" for t in ticks))
+        transitions.write_text("".join(json.dumps(t) + "\n" for t in events))
+        args += ["--sidecar", str(sidecar), "--transitions", str(transitions)]
+    evidence = tmp_path / "row6"
+    assert main(args + ["--evidence-dir", str(evidence)]) == 0
+    summary = json.loads((evidence / "summary.json").read_bytes())
+    assert summary["trials"] == 20 and summary["missed"] == 0
+    assert (root / "exit/8e-row6-01-servo-bus-loss.json").is_file()
+    # Reuse of the source session after the first failed read is not hidden by choosing hold.jsonl.
+    later = (
+        tmp_path
+        / "s00"
+        / ("sidecar/shutdown.jsonl" if layout == "session" else "work/sidecar_shutdown.jsonl")
+    )
+    later.write_text(
+        json.dumps(tick(0, 1, 1) | {"t_loop_start": 1000 * MS, "t_send_start": 1001 * MS}) + "\n"
+    )
+    assert (
+        main(args + ["--evidence-dir", str(tmp_path / "row6-bad")]) == 2
+    )  # existing PASS is immutable
+    assert json.loads((tmp_path / "row6-bad/summary.json").read_bytes())["missed"] == 1

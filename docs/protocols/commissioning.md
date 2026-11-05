@@ -221,3 +221,42 @@ it does not replace the in-process per-session trials. A generic bus failure wit
 a fresh selected-camera stamp is not row-5 evidence.
 `eval_cli run` refuses when any commissioning record or either per-session row is
 missing or not PASS. All procedures here are ready for the owner, not executed.
+
+## Row 6: servo/bus loss, one trial per session
+
+Ready for the owner, not executed. The inline motor 2–3 disconnect of
+[ADR-0004](../decisions/ADR-0004-row6-injection.md) is owner-built and unverified. Route its
+switch/connector outside the 0.55 m zone; support links 3–6 on the padded fixture before
+power. No hand enters the powered envelope. With power off, the owner verifies continuity,
+lead identity, support and routing and stores photos and a signed verification note.
+
+Repeat for 20 distinct sessions. Complete current-session S2 and S7, name the supervising
+human holding the e-stop, establish S4, arm the MCU and press ARM. Use a new work directory:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.selftest hold --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/row6/$SESSION"
+```
+
+This command holds the supported followers and continues observation after HOLD. The
+supervising human operates the external disconnect. In a second terminal, observe the
+accepted transitions in the work directory's `transitions_hold_*.jsonl`. Keep the log
+through FAULT_LATCHED and a subsequent completed observation tick (needed to bound the
+transition's timestamp), then press the e-stop and interrupt the holding process. It
+writes no further goals after the first failed bus read; bus loss skips PARK. The
+subsequent tick establishes the timestamp interval, not another threshold. A missed
+reaction remains a failed trial. Reconnect only with power off and begin a new session.
+
+After all sessions, pair one `--sidecar` with one `--transitions` in matching order,
+repeating both arguments for each session, then score offline:
+
+```sh
+uv run python -m kedalion.bringup.injection_logs --row 6 --sidecar "$SIDECAR_01" --transitions "$TRANSITIONS_01" --sidecar "$SIDECAR_02" --transitions "$TRANSITIONS_02" --session-dir "$ARCHIVE/row6" --session-id row6-aggregate --supervising-human "$SUPERVISOR" --run-id block1-row6-1 --evidence-dir "$ARCHIVE/8e-row6"
+```
+
+The two-pair example must be extended to all 20 session pairs before it can pass. The
+scorer also includes every raw sidecar sibling, so a shutdown goal cannot be hidden by
+selecting only the initial hold log. It derives the first failed-read deadline, requires
+HOLD within two ticks plus two timeouts derived from both Week-0 row-15 records, and
+FAULT_LATCHED within five ticks, with zero subsequent writes. It seals the sidecars,
+transition logs, timing records and thresholds; `8e-row6-01-servo-bus-loss` records the
+missed-trial count (PASS only at zero). Do not include unrelated sessions in a work folder.

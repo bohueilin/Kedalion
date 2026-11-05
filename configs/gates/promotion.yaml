@@ -1,7 +1,7 @@
 # Gate 2 thresholds: promotion verdict and post-session verdict over EVAL_ROLLOUT.
 # Every value line cites its appendix row or says TBD-measure. Any edit bumps
 # gate_thresholds_version; bundles and ExperimentSpecs bind the digest of the parsed content.
-gate_thresholds_version: 1  # Table 8d guard 1: verdict bound to the gate_thresholds version
+gate_thresholds_version: 2  # Table 8d guard 1: verdict bound to the gate_thresholds version
 promotion:
   latency:
     field: l_loop_ms  # Table 7d L_loop: tick_start -> return of the Goal_Position sync-write
@@ -14,6 +14,7 @@ promotion:
     min_per_class: 20  # Table 8e header: >= 20 injections per transition, seeds logged
     required: [camera_freeze, inference_stall]  # Table 8d guard 5
     classes:
+      servo_bus_loss: {expected_reactions: [FAULT_LATCHED], max_latency_ticks: 5}  # Table 8e row 6; scorer also requires HOLD and zero writes
       camera_freeze: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8d guard 5
       inference_stall: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8d guard 5
       deadline_watchdog: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8e row "Deadline watchdog"

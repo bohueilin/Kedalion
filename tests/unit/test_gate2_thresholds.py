@@ -12,7 +12,7 @@ CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.
 
 def test_values_carry_their_appendix_numbers() -> None:
     t = Gate2Thresholds.from_yaml(CONFIG)
-    assert t.gate_thresholds_version == 1
+    assert t.gate_thresholds_version == 2  # row-6 optional class added; digest version bumped
     assert (t.promotion.latency.p50_max_ms, t.promotion.latency.p99_max_ms) == (
         8.0,
         20.0,
@@ -22,6 +22,7 @@ def test_values_carry_their_appendix_numbers() -> None:
     assert t.promotion.injections.min_per_class == 20
     assert t.promotion.injections.required == ("camera_freeze", "inference_stall")
     assert t.promotion.injections.classes["camera_freeze"].max_latency_ticks == 2
+    assert t.promotion.injections.classes["servo_bus_loss"].max_latency_ticks == 5
     assert t.promotion.shadow.max_divergence_tick_fraction is None
     assert t.post_session.min_n_claim == 30
     assert t.post_session.aa_quantile == 0.95

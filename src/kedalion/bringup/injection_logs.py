@@ -1,4 +1,4 @@
-"""Table 8e rows 2, 3 and 5: injection logs derived from the session sidecar, never typed.
+"""Table 8e rows 2, 3, 5 and 6: injection logs derived from the session sidecar, never typed.
 
 Trials are found in SidecarRobot's raw tick log (Task 7.22: tick, flags, a_raw, a_clamped,
 t_cam_<name>, t_cam_snapshot); each becomes one G3 InjectionRecord (an injection_class of
@@ -41,9 +41,12 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from kedalion.bringup.checks import p999_criterion, serial_timeouts_s
+from kedalion.bringup.config import Block1Config
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.limits import caps_for_mode
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.exit_criteria import exit_record_path
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.safety.liveness import LivenessConfig
 
@@ -53,6 +56,7 @@ ROWS = {
     2: ("slew_limiter", "8e-row2-01-slew-limiter"),
     3: ("virtual_cage", "8e-row3-01-virtual-cage"),
     5: ("camera_freeze", "8e-row5-01-camera-freeze"),
+    6: ("servo_bus_loss", "8e-row6-01-servo-bus-loss"),
 }
 CAMERA_REACTIONS = {
     "HOLD_LIVENESS_HOLD": "HOLD",
@@ -134,6 +138,100 @@ def camera_rows(ticks: Sequence[Mapping[str, Any]], camera: str, hold_s: float) 
     return rows
 
 
+def bus_loss_trial(ticks, transitions, liveness, *, timeout_s, timeout_reads):
+    """One session's first failed bus read; ticks are chronological across its sidecars.
+
+    Reaction stamps must fall between two observed loop starts; an unbounded final
+    interval is not evidence of a five-tick reaction. No writes, including shutdown
+    writes, are permitted after the failure.
+    """
+    ticks = sorted(ticks, key=lambda t: t["t_loop_start"])
+
+    def failed(t):
+        return (
+            t.get("read_error") is not None
+            or isinstance(t.get("status_byte"), str)
+            or any(isinstance(v, str) for v in (t.get("telemetry") or {}).values())
+        )
+
+    deadline = next((i for i, t in enumerate(ticks) if failed(t)), None)
+    if deadline is None:
+        return None
+    t0 = ticks[deadline]["t_bus_read_start"]
+
+    def reaction(state):
+        for event in transitions:
+            if (
+                event.get("accepted") is not True
+                or event.get("to") != state
+                or event["t_mono_ns"] < t0
+            ):
+                continue
+            stamp = event["t_mono_ns"]
+            for i, (before, after) in enumerate(zip(ticks, ticks[1:], strict=False)):
+                if before["t_loop_start"] <= stamp < after["t_loop_start"]:
+                    return i, stamp
+        return None, None
+
+    hold_tick, hold_ns = reaction("HOLD")
+    fault_tick, _ = reaction("FAULT_LATCHED")
+    writes = sum(
+        bool(t.get("a_clamped")) or t.get("t_send_start") is not None for t in ticks[deadline:]
+    )
+    hold_budget = liveness.motor_absent_hold_ticks / liveness.loop_hz + timeout_reads * timeout_s
+    timely_hold = hold_ns is not None and 0 <= (hold_ns - t0) / NS_PER_S <= hold_budget
+    timely_fault = (
+        fault_tick is not None and 0 <= fault_tick - deadline <= liveness.motor_absent_fault_ticks
+    )
+    failed_trial = not timely_hold or not timely_fault or writes != 0
+    return _row(
+        "servo_bus_loss",
+        0,
+        deadline,
+        None if failed_trial else fault_tick,
+        None if failed_trial else "FAULT_LATCHED",
+    ) | {
+        "hold_tick": hold_tick,
+        "fault_tick": fault_tick,
+        "hold_latency_s": None if hold_ns is None else (hold_ns - t0) / NS_PER_S,
+        "hold_budget_s": hold_budget,
+        "goal_writes_after_failure": writes,
+        "missed": failed_trial,
+    }
+
+
+def _bus_loss_inputs(root, sidecars, transitions):
+    if len(sidecars) != len(transitions):
+        raise ValueError("row 6 needs one --transitions file per --sidecar, in matching order")
+    folders = [p.parent.resolve() for p in sidecars]
+    if len(set(folders)) != len(folders):
+        raise ValueError("row 6 needs one distinct session per trial")
+    live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+    buses = ("follower_left", "follower_right")
+    timeout = max(serial_timeouts_s(root, live, buses).values())
+    reads = Block1Config.from_yaml(
+        root / "configs/bringup/block1.yaml"
+    ).selftest.bus_loss_timeout_reads
+    trials, files = [], {}
+    for seed, (sidecar, events) in enumerate(zip(sidecars, transitions, strict=True)):
+        pattern = "sidecar_*.jsonl" if sidecar.name.startswith("sidecar_") else "*.jsonl"
+        siblings = sorted(sidecar.parent.glob(pattern))
+        ticks = [t for p in siblings for t in read_ticks(p)]
+        trial = bus_loss_trial(
+            ticks, read_ticks(events), live, timeout_s=timeout, timeout_reads=reads
+        )
+        if trial is not None:
+            trials.append(trial | {"seed": seed})
+        files[f"transitions_{seed:03d}.jsonl"] = events
+        files |= {f"session_{seed:03d}_{p.name}": p for p in siblings}
+    files |= {f"{bus}_timing.json": exit_record_path(root, p999_criterion(bus)) for bus in buses}
+    files |= {
+        "liveness.yaml": root / "configs/safety/liveness.yaml",
+        "block1.yaml": root / "configs/bringup/block1.yaml",
+    }
+    return trials, files
+
+
 def missed(rows: Sequence[Mapping[str, Any]], thresholds: Gate2Thresholds, cls: str) -> int:
     """Trials G3's class rule fails plus the trials short of min_per_class."""
     rule = thresholds.promotion.injections.classes[cls]
@@ -198,13 +296,18 @@ def record_row(
     camera: str | None = None,
     calibrations: Mapping[str, Path] | None = None,
     chunk_work_dir: Path | None = None,
+    transitions: Sequence[Path] = (),
 ):
     """Derive the row's log, seal it with its sidecar files, write the exit record (row 5 into
     the session directory with the session id as run id, as eval_cli run reads it)."""
     root = Path(root)
     cls, criterion = ROWS[row]
     logs = [read_ticks(path) for path in sidecars]
-    if row == 2:
+    bus_trials, bus_files = [], {}
+    if row == 6:
+        bus_trials, bus_files = _bus_loss_inputs(root, sidecars, transitions)
+        how = {}
+    elif row == 2:
         keys = sorted({k for ticks in logs for t in ticks for k in t.get("a_clamped") or {}})
         how: dict[str, Any] = {"caps": caps_for_mode(root / LIMITS, mode, keys)}
     elif row == 3:
@@ -220,10 +323,17 @@ def record_row(
     else:
         liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
         how = {"camera": camera, "hold_s": liveness.camera_hold_s}
-    rows = derive(row, logs, **how)
+    keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
+    rows = (
+        [{key: t[key] for key in keys} for t in bus_trials]
+        if row == 6
+        else derive(row, logs, **how)
+    )
     thresholds = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH)
     count, summary = missed(rows, thresholds, cls), {"row": row}
-    files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)}
+    files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)} | bus_files
+    if row == 6:
+        summary["bus_loss_trials"] = bus_trials
     if row == 3:  # the jog trials above and the chunk trials of `selftest cage-chunk`
         work = Path(chunk_work_dir)
         chunk = chunk_rows(read_ticks(work / "trials.jsonl"))
@@ -259,6 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for flag in ("--session-dir", "--session-id", "--supervising-human", "--evidence-dir"):
         parser.add_argument(flag, required=True)
     parser.add_argument("--run-id")
+    parser.add_argument("--transitions", action="append", default=[], type=Path)
     parser.add_argument("--mode", default="TELEOP", choices=("TELEOP", "AUTONOMOUS"))
     parser.add_argument("--camera")
     parser.add_argument("--calibration", action="append", default=[], metavar="UNIT=PATH")
@@ -267,9 +378,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     calibrations = dict(pair.split("=", 1) for pair in args.calibration)
     if (args.row == 5) != bool(args.camera) or (args.row != 5) != bool(args.run_id):
-        parser.error("row 5 needs --camera (run id = session id); rows 2 and 3 need --run-id")
+        parser.error("row 5 needs --camera (run id = session id); rows 2, 3 and 6 need --run-id")
     if (args.row == 3) != bool(args.chunk_work_dir):
         parser.error("row 3 needs --chunk-work-dir (the selftest cage-chunk trials), only row 3")
+    if (args.row == 6) != bool(args.transitions):
+        parser.error("row 6 needs --transitions for each sidecar, only row 6")
     try:
         record, path = record_row(
             args.root,
@@ -284,6 +397,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             camera=args.camera,
             calibrations={unit: Path(p) for unit, p in calibrations.items()},
             chunk_work_dir=args.chunk_work_dir,
+            transitions=args.transitions,
         )
     except (OSError, ValueError, KeyError) as error:
         print(f"injection_logs: {error}")

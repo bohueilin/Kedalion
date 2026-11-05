@@ -1,4 +1,4 @@
-Next item: Run 3 P1-6 (row-6 bus-loss scoring and external disconnect procedure).
+Next item: Run 3 P1-7 (EEM pose-source and payload acceptance).
 
 # Implementation notes
 
@@ -2328,3 +2328,35 @@ heartbeat before its subprocess. Green: gate and adapter set → 19 passed in 0.
 suite → 1023 passed, 2 deselected in 12.21s. Ruff check passed; format → 309 files already
 formatted; public-text scan → 0 problems. All device enumeration is replaced by a refusing
 sentinel in these tests. Hardware procedures are ready for the owner, not executed.
+
+### P1-6 — row-6 bus-loss evidence and external disconnect
+
+Added `injection_logs --row 6` with paired `--sidecar` / `--transitions` inputs from distinct
+session directories. It derives the first failed-read deadline, accepted HOLD within two
+configured loop ticks plus two measured bus timeouts, accepted FAULT_LATCHED within five
+ticks, and zero goal writes after the failure. It includes later raw sidecar siblings,
+including shutdown logs, and keeps transition timestamps bounded by observed loop starts.
+A subsequent observation tick is needed to bound the final transition; an unbounded final
+interval is not guessed. Sidecars, transitions, timing records, liveness and row rules are
+sealed with the detailed trial report and `8e-row6-01-servo-bus-loss`. Twenty distinct-session
+trials are required. The optional `servo_bus_loss` class was added to the promotion schema;
+the required classes and verdict logic are unchanged. Its config version was bumped to 2.
+
+Recorded owner decision D-E in ADR-0004: an inline disconnect in the motor 2–3 lead, operated
+from outside the 0.55 m zone with links 3–6 supported. The owner builds and verifies it;
+physical implementation is unverified. The commissioning protocol contains the 20-session
+`selftest hold` observation procedure and paired offline-scoring command. No hand enters a
+powered envelope; reconnect only with power off. Ready for the owner, not executed.
+
+Red: five bus-loss cases failed on the missing scorer (7 existing tests passed); the CLI
+regression refused unsupported row 6. The actual self-test folder layout then exposed a
+transition-log/sidecar glob collision (1 failed, 1 passed); filtering the raw-sidecar naming
+contract fixed the cause. Green: injection and threshold tests → 18 passed in 0.31s. Full
+suite initially found the old exact threshold-version assertion (1 versus the required bump
+to 2); replaced it with exact version 2 and added the row-6 five-tick assertion, preserving
+all existing numerical assertions. Final full suite → 1030 passed, 2 deselected in 12.89s.
+Ruff check passed; format → 310 files already formatted; public-text scan → 0 problems.
+
+Owner handoff addition: after EEM, calibration, register read-back and the supported S3 drop
+test, run the row-6 procedure in `docs/protocols/commissioning.md` once per new session, then
+seal/score all 20 paired logs. The P2 rewrite will place it in the numbered dependency list.
