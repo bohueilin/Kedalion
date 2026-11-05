@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 46.
+Next task: G7 Task 7.35.
 
 # Implementation notes
 
@@ -643,4 +643,12 @@ public text: 0 problem(s).
   all 11 self-test cases passed; combined boundary scope 33 passed. Lint and
   format passed after formatting the added calls and binding fake-clock closures.
   All clocks, buses and process state in these tests were fake; no rig command ran.
+
+
+- Task 7.34 Steps 46–48: record command and entry point compile, lint and
+  format passed; 22 boundary tests passed. All 18 adapter modules, including
+  selftest, imported in the isolated offline robot environment. Step 49 is
+  ready for the owner, not executed; no commissioning exit records were created.
+- Checkpoint after Task 7.34: 874 passed, 2 deselected in 5.39s; ruff check
+  passed; 261 files already formatted; public text: 0 problem(s).
 

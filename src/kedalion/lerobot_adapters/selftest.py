@@ -42,6 +42,8 @@ from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.rt_clock import Pacer, clocked
 from kedalion.bringup.selftest import (
     death_trial,
+    injection_lines,
+    missed_count,
     relay_trial,
     stall_trial,
     thermal_trial,
@@ -526,3 +528,79 @@ def thermal(args: argparse.Namespace) -> int:
     trial = thermal_trial(supervisor.reactions, park_c=cfg.temperature_c.park, seed=args.seed)
     _append(Path(args.work_dir), [trial])
     return 0
+
+
+def record(args: argparse.Namespace) -> int:
+    from kedalion.bringup.evidence import record_measurement, seal_measurement
+    from kedalion.safety.liveness import LivenessConfig
+
+    cfg = _limits(args)[0].selftest
+    root, work = Path(args.root), Path(args.work_dir)
+    criterion, per_session = ROWS[args.row]
+    text = (work / "trials.jsonl").read_text(encoding="utf-8")
+    trials = [json.loads(line) for line in text.splitlines()]
+    trials = [t for t in trials if t["row"] == args.row]
+    if args.row == 4:  # >= 20 trials of every stall length (Table 8e preamble)
+        loop_hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
+        kinds = [*cfg.stall_ticks, round(cfg.stall_long_s * loop_hz)]
+        missed = missed_count(trials, cfg.trials_per_kind, "stall_ticks", kinds)
+        lines = b"".join(canonical_json_bytes(x) + b"\n" for x in injection_lines(trials))
+        (work / "injections.jsonl").write_bytes(lines)
+    else:
+        missed = missed_count(trials, cfg.trials_per_kind)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(
+        evidence,
+        {"summary.json": {"row": args.row, "trials": len(trials), "missed": missed}},
+        attachments={f.name: f for f in sorted(work.iterdir()) if f.is_file()},
+    )
+    session = Path(args.session_dir)
+    record_, path = record_measurement(
+        root,
+        evidence,
+        write_to=session if per_session else None,
+        criterion=criterion,
+        threshold=0.0,
+        comparator="==",
+        unit="missed reactions",
+        label=f"doc-stated appendix Table 8e row {args.row}",
+        measured_value=float(missed),
+        run_id=args.session_id if per_session else args.run_id,
+        supervising_human=args.supervising_human,
+    )
+    print(f"{record_.outcome} {path.as_posix()}")
+    return 0 if record_.outcome == "PASS" else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="selftest")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    commands = {
+        "stall": stall,
+        "policy-death": policy_death,
+        "hold": hold,
+        "relay": relay,
+        "thermal": thermal,
+        "record": record,
+    }
+    for name, fn in commands.items():
+        p = sub.add_parser(name)
+        p.add_argument("--root", default=".")
+        p.add_argument("--session-dir", required=True)
+        p.add_argument("--session-id", required=True)
+        p.add_argument("--supervising-human", required=True)
+        p.add_argument("--work-dir", required=True)
+        if name not in ("hold", "record"):
+            p.add_argument("--seed", type=int, required=True)
+        p.set_defaults(func=fn)
+    sub.choices["relay"].add_argument("--pid", type=int, required=True)
+    sub.choices["thermal"].add_argument("--ambient-c", type=float, required=True)
+    sub.choices["record"].add_argument("--row", type=int, choices=sorted(ROWS), required=True)
+    sub.choices["record"].add_argument("--evidence-dir", required=True)
+    sub.choices["record"].add_argument("--run-id", required=True)
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
