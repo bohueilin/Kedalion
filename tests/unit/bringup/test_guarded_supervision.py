@@ -1,5 +1,9 @@
+import json
 from pathlib import Path
 
+import pytest
+
+from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.supervision import (
     Level,
     Supervisor,
@@ -7,8 +11,10 @@ from kedalion.bringup.supervision import (
     fault_cleared,
     open_session,
     ready_voltage,
+    resume_session,
     telemetry_level,
 )
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.machine import ARMED_GUARDS, FAULT_CLEARED, READY_GUARDS, SupervisorMachine
@@ -77,3 +83,145 @@ def test_supervisor_applies_levels_and_the_deadline_through_the_machine(tmp_path
     hold.deadline(0, 4 * SLOT, 4, fresh=True)  # 3 missed ticks
     assert hold.state is State.HOLD
     assert fresh("refusal").episode_start_refusal(temps(55)).startswith("TEMP_HI")
+
+
+def session(tmp_path, fake_bimanual, limits=LIMITS, release=None, on_mode=None):
+    machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
+    open_session(machine, State.TELEOP_RECORD, GUARDS)
+    supervisor = Supervisor(machine, CFG, limits, LIVENESS)
+    clock = Clock()
+    robot = GuardedRobot(
+        fake_bimanual,
+        caps_for_mode(REPO / "configs/safety/limits.yaml", "TELEOP", KEYS),
+        supervisor=supervisor,
+        release=release,
+        on_mode=on_mode,
+        clock=clock,
+    )
+    robot.get_observation()
+    return robot, machine, clock
+
+
+def events(tmp_path):
+    lines = (tmp_path / "transitions.jsonl").read_text().splitlines()
+    return [(json.loads(x)["event"], json.loads(x)["to"]) for x in lines]
+
+
+def test_thermal_park_runs_g5_park_to_parked_then_releases(tmp_path, fake_bimanual):
+    rest = {"follower_left": {"shoulder_pan": 0.0, "gripper": 10.0}}
+    park = LIMITS.park.model_copy(
+        update={
+            "rest_pose": rest,
+            "rest_tolerance_gripper": 1.0,
+            "still_max_step_arm_deg": 0.1,
+            "still_max_step_gripper": 0.1,
+        }
+    )
+    released, modes = [], []
+    robot, machine, _ = session(
+        tmp_path,
+        fake_bimanual,
+        limits=LIMITS.model_copy(update={"park": park}),
+        release=released.append,
+        on_mode=modes.append,
+    )
+    action = {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    fake_bimanual.last_tick = {"telemetry": temps(61), "status_byte": None}
+    robot.get_observation()
+    assert machine.state is State.PARKING
+    for _ in range(LIMITS.ticks(LIMITS.park.still_s) + 2):
+        robot.get_observation()
+        robot.send_action({"left_shoulder_pan.pos": 30.0, "left_gripper.pos": 10.0})
+    assert machine.state is State.PARKED
+    assert released == [State.PARKED]
+    assert modes == ["PARK"]  # D-09: PARK session registers written on the mode change
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+    sent = len(fake_bimanual.sent)
+    robot.send_action(action)
+    assert len(fake_bimanual.sent) == sent  # no Goal_Position write after torque off
+    assert ("CLASS_B_FAULT", "PARKING") in events(tmp_path)
+    assert ("AT_REST", "PARKED") in events(tmp_path)
+
+
+def test_park_without_a_measured_rest_pose_times_out_to_hold(tmp_path, fake_bimanual):
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    fake_bimanual.last_tick = {"telemetry": {"Present_Voltage": {"left/gripper": 104}}}
+    robot.get_observation()
+    for _ in range(LIMITS.ticks(LIMITS.park.timeout_s)):
+        robot.send_action({"left_shoulder_pan.pos": 3.0, "left_gripper.pos": 10.0})
+    assert machine.state is State.HOLD
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+    assert robot.hold_reason == "VOLT_OUT_OF_BAND"
+
+
+def test_status_fault_latches_via_hold_and_needs_the_fault_cleared(tmp_path, fake_bimanual):
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    fake_bimanual.last_tick = {"status_byte": {"left/gripper": 8}}
+    robot.get_observation()
+    assert machine.state is State.FAULT_LATCHED
+    assert events(tmp_path)[-2:] == [("CLASS_A_FAULT", "HOLD"), ("LATCH_FAULT", "FAULT_LATCHED")]
+    robot.send_action({"left_shoulder_pan.pos": 3.0, "left_gripper.pos": 10.0})
+    assert fake_bimanual.sent[-1]["left_shoulder_pan.pos"] == 0.0
+    with pytest.raises(RuntimeError):
+        robot.resume()
+    resume_session(machine, State.TELEOP_RECORD, GUARDS)
+    robot.resume()
+    robot.send_action({"left_shoulder_pan.pos": 3.0, "left_gripper.pos": 10.0})
+    assert fake_bimanual.sent[-1]["left_shoulder_pan.pos"] == 3.0
+
+
+def test_deadline_watchdog_holds_after_more_than_two_missed_ticks(tmp_path, fake_bimanual):
+    robot, machine, clock = session(tmp_path, fake_bimanual)
+    action = {"left_shoulder_pan.pos": 1.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    for stall in (1, 2):  # Table 8e row 4: 1 and 2 missed ticks keep running
+        clock.now += (stall + 1) * SLOT
+        robot.send_action(action)
+        assert machine.state is State.TELEOP_RECORD
+    clock.now += 4 * SLOT  # 3 missed ticks
+    robot.send_action({"left_shoulder_pan.pos": 4.0, "left_gripper.pos": 10.0})
+    assert machine.state is State.HOLD
+    assert robot.hold_reason == "DEADLINE_MISS"
+    assert fake_bimanual.sent[-1]["left_shoulder_pan.pos"] == 1.0  # the late action is dropped
+
+
+def test_policy_grace_then_fault_latched_never_torque_off(tmp_path, fake_bimanual):
+    released = []
+    robot, machine, clock = session(tmp_path, fake_bimanual, release=released.append)
+    robot.send_action({"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0})
+    states = []
+    for _ in range(round(CFG.policy_grace_s * LIVENESS.loop_hz) + 1):
+        clock.now += SLOT
+        robot.get_observation()
+        robot.hold_tick()
+        states.append(machine.state)
+    hold_at = states.index(State.HOLD)
+    assert hold_at == LIVENESS.policy_deadline_miss_ticks  # the third tick without an action
+    assert states[-1] is State.FAULT_LATCHED
+    assert released == []
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+
+
+def test_no_new_episode_at_55_c(tmp_path, fake_bimanual):
+    robot, _, _ = session(tmp_path, fake_bimanual)
+    assert "no Present_Temperature" in robot.episode_start_refusal()
+    fake_bimanual.last_tick = {"telemetry": temps(54)}
+    robot.get_observation()
+    assert robot.episode_start_refusal() is None
+    fake_bimanual.last_tick = {"telemetry": temps(55)}
+    robot.get_observation()
+    assert robot.episode_start_refusal().startswith("TEMP_HI:left/shoulder_pan=55")
+
+
+def test_a_failed_mode_write_falls_back_to_hold(tmp_path, fake_bimanual):
+    def broken(mode):
+        raise RuntimeError(f"{mode}: Acceleration read-back 254")
+
+    robot, machine, _ = session(tmp_path, fake_bimanual, on_mode=broken)
+    fake_bimanual.last_tick = {"telemetry": temps(60)}
+    robot.get_observation()
+    robot.send_action({"left_shoulder_pan.pos": 3.0, "left_gripper.pos": 10.0})
+    assert machine.state is State.HOLD
+    assert events(tmp_path)[-1] == ("TIMEOUT_10s", "HOLD")
+    assert fake_bimanual.sent[-1]["left_shoulder_pan.pos"] == 0.0

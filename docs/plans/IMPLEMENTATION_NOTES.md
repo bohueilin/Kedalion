@@ -1,4 +1,4 @@
-Next task: G7 Task 7.23 Step 21.
+Next task: G7 Task 7.23 Step 26.
 
 # Implementation notes
 
@@ -373,3 +373,5 @@ public text: 0 problem(s).
 - Task 7.23 Steps 11–15: expected missing-fault_cleared import error observed; then 2 tests passed; lint and format passed.
 
 - Task 7.23 Steps 16–20: expected missing-Supervisor import error observed; then 3 tests passed; lint and format passed.
+
+- Task 7.23 Steps 21–25: expected 7 failed, 3 passed observed; then 10 supervision tests passed and 40 combined guard/supervision/boundary tests passed; lint and format passed.

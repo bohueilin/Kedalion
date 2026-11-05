@@ -4,19 +4,32 @@ GuardedRobot wraps an object with the lerobot Robot surface (normally a SidecarR
 BiSOFollower) and, on every send_action: clamps each target against the last applied target
 (kedalion.safety.limiter.clamp_step), screens the clamped target with an optional cage check
 (OK / SLOW / HOLD), and honours an enabling input. Any HOLD reaction latches q_hold = the last
-applied target and re-sends it every tick (Table 8b HOLD); the latch clears only when a new
-GuardedRobot is built (operator ACK starts a new session). A read timeout or bus error in
+applied target and re-sends it every tick (Table 8b HOLD). A read timeout or bus error in
 get_observation becomes a HOLD instead of an exception that would end in torque-off (Table 5).
+
+Without a supervisor the latch clears only when a new GuardedRobot is built. With a
+kedalion.bringup.supervision.Supervisor, G5's state machine is the state: every reaction goes
+through it (liveness, cage, enabling input, the 1 Hz telemetry and Status of Table 8a S8/S14,
+the policy deadline and grace of Table 8e rows 4 and 7), PARKING streams G5's PARK step, PARKED
+calls `release` (torque off, Table 8c) and sends nothing more, `on_mode` writes and reads back
+the session registers whenever the state's mode changes (D-09; HOLD keeps them, Table 8b), and
+resume() clears the latch after the operator's ACK has brought the machine back to a streaming
+state. supervise() attaches the supervisor after connect(), once the session registers are
+written. hold_tick() is a tick without a fresh action (the policy is late): the deadline is
+checked and q_hold re-sent.
 The policy and the operator never see the unguarded path. No lerobot import here.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
 from kedalion.bringup.liveness_ticks import liveness_tick
-from kedalion.safety.limiter import clamp_step
+from kedalion.bringup.supervision import STREAMING, TORQUE_OFF, Level, Supervisor
+from kedalion.safety.limiter import MODE_FOR_STATE, clamp_step
+from kedalion.safety.states import Event, Owner, State
 
 SLOW_SPEED_FACTOR = 0.5  # appendix Table 8a S9: "halve speed at 2x threshold"
 _READ_ERRORS = (TimeoutError, ConnectionError)
@@ -33,6 +46,11 @@ class GuardedRobot:
         enable_input: Callable[[], bool] = lambda: True,
         clamp: Callable = clamp_step,
         slot_ns: int | None = None,
+        *,
+        supervisor: Supervisor | None = None,
+        release: Callable[[State], None] | None = None,
+        on_mode: Callable[[str], None] | None = None,
+        clock: Callable[[], int] = time.perf_counter_ns,
     ) -> None:
         self.inner = inner
         self._caps = dict(caps)
@@ -41,9 +59,25 @@ class GuardedRobot:
         self._slot_ns = slot_ns
         self._enable_input = enable_input
         self._clamp = clamp
+        self._clock = clock
         self._last_obs: dict[str, Any] | None = None
         self._last_sent: dict[str, float] | None = None
+        self._observed: Any = None
+        self._t_fresh: int | None = None
+        self._released = False
+        self.ticks = 0
+        self.flags: list[str] = []
         self.hold_reason: str | None = None
+        self.supervise(supervisor, release, on_mode)
+
+    def supervise(
+        self,
+        supervisor: Supervisor | None,
+        release: Callable[[State], None] | None = None,
+        on_mode: Callable[[str], None] | None = None,
+    ) -> None:
+        self._supervisor, self._release, self._on_mode = supervisor, release, on_mode
+        self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
 
     name = property(lambda self: self.inner.name)
     robot_type = property(lambda self: getattr(self.inner, "robot_type", self.inner.name))
@@ -61,11 +95,23 @@ class GuardedRobot:
 
     @property
     def holding(self) -> bool:
+        if self._supervisor is not None:
+            return self._supervisor.state not in STREAMING
         return self.hold_reason is not None
 
-    def _latch(self, reason: str) -> None:
+    def _react(self, level: Level, reason: str) -> None:
         if self.hold_reason is None:
-            self.hold_reason = reason
+            self.hold_reason = reason.split(":")[0]
+        if self._supervisor is None:
+            return
+        machine = self._supervisor.machine
+        if reason == "ENABLE_RELEASED" and machine.can_fire(Event.ENABLE_RELEASED):
+            machine.fire(Event.ENABLE_RELEASED, Owner.OPERATOR, reason_code=reason)
+        else:
+            self._supervisor.react(level, reason, self.ticks)
+
+    def _latch(self, reason: str) -> None:
+        self._react(Level.HOLD, reason)
 
     def get_observation(self) -> dict[str, Any]:
         try:
@@ -79,21 +125,102 @@ class GuardedRobot:
         if self._liveness is not None and last_tick is not None:
             reaction = str(self._liveness.observe(liveness_tick(last_tick, self._slot_ns)))
             if reaction in _HOLD_REACTIONS:
-                self._latch(f"LIVENESS_{reaction}")
+                self._react(Level(reaction), f"LIVENESS_{reaction}")
+        if (
+            self._supervisor is not None
+            and last_tick is not None
+            and last_tick is not self._observed
+        ):
+            self._observed = last_tick
+            level, _ = self._supervisor.observe(last_tick, self.ticks)
+            if level in (Level.WARN, Level.NO_NEW_EPISODE):
+                self.flags.append(f"TEMP_{level}")
         self._last_obs = obs
         return obs
 
+    @property
+    def state(self) -> State | None:
+        return self._supervisor.state if self._supervisor is not None else None
+
+    def episode_start_refusal(self, telemetry: dict | None = None) -> str | None:
+        """Why no new episode may start (Table 8a S8), or None; needs a supervisor."""
+        if self._supervisor is None:
+            return None
+        return self._supervisor.episode_start_refusal(telemetry)
+
+    def idle(self) -> None:
+        """The driver pauses the loop on purpose (an operator prompt, the thermal baseline): the
+        followers keep the last applied goal and the deadline restarts at the next action."""
+        self._t_fresh = None
+
+    def resume(self) -> None:
+        """After the operator's ACK returned the machine to a streaming state: clear the latch."""
+        if self._supervisor is None or self._supervisor.state not in STREAMING:
+            raise RuntimeError("resume needs a supervisor machine back in a streaming state")
+        self.hold_reason, self._t_fresh = None, None
+
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+        """A fresh action from the policy or the leader arms."""
         proposed = {k: float(v) for k, v in action.items() if k in self._caps}
+        now = self._clock()
+        if self._supervisor is not None and self._t_fresh is not None:
+            self._supervisor.deadline(self._t_fresh, now, self.ticks, fresh=True)
+        self._t_fresh = now
+        return self._apply(proposed)
+
+    def hold_tick(self) -> dict[str, Any]:
+        """A tick without a fresh action: deadline and grace checks, then q_hold (or PARK)."""
+        if self._supervisor is not None and self._t_fresh is not None:
+            self._supervisor.deadline(self._t_fresh, self._clock(), self.ticks, fresh=False)
+        return self._apply(None)
+
+    def _mode_change(self, state: State) -> None:
+        """D-09: the session registers follow the mode; a failed write falls back to HOLD."""
+        mode = MODE_FOR_STATE.get(state)
+        if mode is None or mode == self._mode:
+            return
+        self._mode = mode
+        try:
+            if self._on_mode is not None:
+                self._on_mode(mode)
+        except Exception as error:  # noqa: BLE001 (any write or read-back failure holds)
+            reason = f"MODE_WRITE_FAILED:{mode} {type(error).__name__}"
+            machine = self._supervisor.machine
+            if machine.can_fire(Event.TIMEOUT_10S):  # PARKING falls back to HOLD (Table 8b)
+                machine.fire(Event.TIMEOUT_10S, Owner.SUPERVISOR, reason_code=reason)
+            else:
+                self._react(Level.HOLD, reason)
+
+    def _apply(self, proposed: dict[str, float] | None) -> dict[str, Any]:
         if self._last_sent is None:
             present = self._last_obs or {}
-            self._last_sent = {k: float(present.get(k, v)) for k, v in proposed.items()}
-        flags: list[str] = []
+            if proposed is None:
+                self._last_sent = {k: float(present[k]) for k in self._caps}
+            else:
+                self._last_sent = {k: float(present.get(k, v)) for k, v in proposed.items()}
+        flags, self.flags = self.flags, []
         if not self._enable_input():
             self._latch("ENABLE_RELEASED")
-        if self.holding:
+        state = None
+        if self._supervisor is not None:
+            state = self._supervisor.begin_tick()
+            self._mode_change(state)
+            state = self._supervisor.state
+            if self.hold_reason is None and state not in STREAMING and self._supervisor.reactions:
+                self.hold_reason = self._supervisor.reactions[-1]["reason"].split(":")[0]
+        if state is not None and state in TORQUE_OFF:
+            if not self._released and self._release is not None:
+                self._release(state)
+                self._released = True
+            return dict(self._last_sent)  # a Goal_Position write would switch torque on again
+        if state is State.PARKING:
+            target = self._supervisor.park_step(self._last_sent, self._last_obs or {}, self.ticks)
+            flags.append("PARK")
+        elif self.holding or proposed is None:
             target = dict(self._last_sent)
-            flags.append(f"HOLD_{self.hold_reason}")
+            flags.append(f"HOLD_{self.hold_reason}" if self.hold_reason else "NO_ACTION")
+            if self._supervisor is not None:
+                self._supervisor.hold_tick(self.ticks)
         else:
             target, clamped = self._clamp(self._last_sent, proposed, self._caps)
             if clamped:
@@ -108,7 +235,8 @@ class GuardedRobot:
                 target = dict(self._last_sent)
                 flags.append("HOLD_CAGE_HIT")
         if hasattr(self.inner, "note"):
-            self.inner.note(raw=proposed, flags=flags)
+            self.inner.note(raw=proposed if proposed is not None else {}, flags=flags)
         sent = self.inner.send_action(target)
         self._last_sent = {k: float(sent[k]) for k in target}
+        self.ticks += 1
         return sent
