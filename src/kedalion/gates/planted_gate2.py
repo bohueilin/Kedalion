@@ -394,3 +394,159 @@ def build_post_session_bundle(
     if planted is not None and planted.after_seal is not None:
         planted.after_seal(bundle_dir)
     return bundle_dir
+
+
+def _id_rows(c: PostSessionContent) -> list[dict[str, Any]]:
+    return [r for r in _rows(c.rollouts) if r["condition"] == "ID"]
+
+
+def _fail_seven_id_successes(
+    field: str, value: Any
+) -> Callable[[PostSessionContent, Gate2Thresholds], None]:
+    """Turn 7 of the 27 ID successes into counted failures: 20/30 < the preregistered 21."""
+
+    def mutate(c: PostSessionContent, _: Gate2Thresholds) -> None:
+        for row in _id_rows(c)[20:27]:
+            row[field] = value(c) if callable(value) else value
+
+    return mutate
+
+
+def _swap_spec(c: PostSessionContent, t: Gate2Thresholds) -> None:
+    c.spec = fixture_spec(t, success_k_min=10)
+
+
+def _pilot(c: PostSessionContent, t: Gate2Thresholds) -> None:
+    c.spec = fixture_spec(t, n_primary=10, success_k_min=7)
+    c.session["spec_digest"] = c.spec.digest()
+    c.rollouts = fixture_rollouts(c.spec, {"ID": 9, "OOD-L": 6})
+    c.aa_rows = fixture_aa_rows(c.spec, 16, 15)
+
+
+def _early_rollout(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[0]["started_at_utc"] = "2026-12-01T08:59:59Z"
+
+
+def _foreign_checkpoint(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[3]["checkpoint_digest"] = "9" * 64
+
+
+def _missing_rollout(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts).pop()
+
+
+def _unscheduled_ic(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[0]["ic_id"] = "ic-99"
+
+
+def _episode_gap(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[5]["episode_ix"] = 99
+
+
+def _corrupt_rollout(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[2]["success"] = 1
+
+
+def _aa_drift(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    c.aa_rows = fixture_aa_rows(c.spec, 20, 10)
+
+
+def _aa_missing_pair(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    rows = _rows(c.aa_rows)
+    rows.remove(next(r for r in rows if r["alias"] == "AA_2"))
+
+
+def _drop_aa_file(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    c.aa_rows = None
+
+
+def _wrong_session_thresholds(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    c.session["gate_thresholds_digest"] = "0" * 64
+
+
+def _hard_interventions(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    for row in _id_rows(c)[:4]:
+        row["hard_intervention"] = True
+
+
+def _hot_motor(c: PostSessionContent, t: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[7]["max_motor_temp_c"] = t.post_session.motor_temp_max_c
+
+
+def _calibration_drift(c: PostSessionContent, _: Gate2Thresholds) -> None:
+    _rows(c.rollouts)[8]["calibration_hash"] = "8" * 64
+
+
+def _truncate_rollouts(bundle_dir: Path) -> None:
+    path = bundle_dir / "rollouts.jsonl"
+    lines = path.read_bytes().splitlines(keepends=True)
+    path.write_bytes(b"".join(lines[:-1]))
+
+
+def _timeout(c: PostSessionContent) -> float:
+    return c.spec.timeout_s + 1.0
+
+
+POST_SESSION_PLANTED: tuple[Planted, ...] = (
+    Planted(
+        "tampered_after_seal",
+        INVALID,
+        "evidence.integrity",
+        after_seal=_truncate_rollouts,
+    ),
+    Planted("missing_aa_block", INVALID, "evidence.topology", _drop_aa_file),
+    Planted("corrupt_rollout_line", INVALID, "evidence.parse", _corrupt_rollout),
+    Planted(
+        "thresholds_digest_mismatch",
+        INVALID,
+        "thresholds.version",
+        _wrong_session_thresholds,
+    ),
+    Planted("spec_swapped_after_freeze", INVALID, "spec.digest", _swap_spec),
+    Planted("rollout_before_freeze", INVALID, "spec.after_rollout", _early_rollout),
+    Planted("episode_sequence_gap", INVALID, "rollouts.sequence", _episode_gap),
+    Planted("foreign_checkpoint", INVALID, "rollouts.checkpoint", _foreign_checkpoint),
+    Planted("missing_scheduled_rollout", INVALID, "rollouts.schedule", _missing_rollout),
+    Planted("unscheduled_ic", INVALID, "rollouts.schedule", _unscheduled_ic),
+    Planted("aa_missing_pair", INVALID, "aa.block_shape", _aa_missing_pair),
+    Planted("aa_setup_drift", INVALID, "aa.setup_drift", _aa_drift),
+    Planted(
+        "forged_verdict_below_rule",
+        INVALID,
+        "bundle.verdict",
+        _fail_seven_id_successes("success", False),
+        forge_proven_verdict("post_session"),
+    ),
+    Planted(
+        "hard_interventions",
+        NOT_PROVEN,
+        "guardrail.hard_interventions",
+        _hard_interventions,
+    ),
+    Planted("hot_motor", NOT_PROVEN, "guardrail.motor_temperature", _hot_motor),
+    Planted(
+        "calibration_drift",
+        NOT_PROVEN,
+        "guardrail.calibration_hash",
+        _calibration_drift,
+    ),
+    Planted("pilot_sample", NOT_PROVEN, "claim.sample_size", _pilot),
+    Planted(
+        "below_rule",
+        NOT_PROVEN,
+        "primary.success_rule",
+        _fail_seven_id_successes("success", False),
+    ),
+    Planted(
+        "timeouts_count_as_failures",
+        NOT_PROVEN,
+        "primary.success_rule",
+        _fail_seven_id_successes("duration_s", _timeout),
+    ),
+    Planted(
+        "faults_count_as_failures",
+        NOT_PROVEN,
+        "primary.success_rule",
+        _fail_seven_id_successes("fault_terminated", True),
+    ),
+)
