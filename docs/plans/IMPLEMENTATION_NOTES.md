@@ -1,4 +1,4 @@
-Next task: G7 Task 7.15 Step 1.
+Next task: G7 Task 7.15 Step 4.
 
 # Implementation notes
 
@@ -298,3 +298,5 @@ public text: 0 problem(s).
 - Task 7.13: expected missing-module error observed; then 5 passed; lint and format passed. Checks used synthetic observations only.
 
 - Task 7.14: expected missing-module error observed; then 3 fake-bus tests passed; lint and format passed. No serial device was opened.
+
+- Task 7.15 Steps 1–3: shared module compile, lint and format passed.
