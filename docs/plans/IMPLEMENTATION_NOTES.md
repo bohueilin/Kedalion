@@ -2516,3 +2516,33 @@ are unchanged. The SHADOW packet binding is the remaining review follow-up.
 Parent verification of the integrated capture, handoff, slew and core provenance set →
 41 passed in 1.09s; EVAL set → 22 passed in 4.81s; scoped ruff check passed, format →
 11 files already formatted, public-text scan → 0 problems.
+
+### P2-3 — accepted session limits
+
+The collection SOP and the handoff state the accepted one-retry Status/telemetry bus-loss
+behavior: latch, no further goals, e-stop prompt, new session after resolving the cause.
+They retain TELEOP/SHADOW saturation HOLD at more than 15 clamped ticks in one second or
+ten consecutive with a non-decreasing gap, and require natural row-2 motions to stay below
+that sustained condition. The SOP now names the full Week-0/EEM/S4 prerequisites as well.
+The row-6 summary table correction is recorded in the review follow-up above.
+Red collection contract → 1 failed, 2 deselected; green documentation set → 4 passed in 0.01s.
+Scoped lint and format passed; public-text scan → 0 problems.
+
+### P2-4 — superseded plan-code notice
+
+Added a short notice near the plan index top: Tasks 5.2, 5.5, 5.10, 6.11 and corrected G7
+code blocks are superseded by their matching implementation notes. Tasks 7.49, 7.50 and
+Run 3 items exist here; original plan code blocks are retained. Red index/artifact contracts
+→ 2 failed, 1 deselected (missing notice and missing worksheets); green documentation set
+→ 4 passed in 0.01s. Scoped lint and format passed; public-text scan → 0 problems.
+
+### P2-5 — owner hardware worksheets
+
+Added the design 4.6 BOM fields (part, quantity, source, date, price, lead time), with no
+invented procurement values, and two Mermaid wiring skeletons. S1 shows the mushroom's
+separate coil/monitoring contacts, self-holding contactor, ARM and D-08 coil interlock;
+S14 shows each follower's separate supply, servo-1/servo-4 injections and 5 A fused branches.
+Sources are appendix Table 1.15 and Table 8a S1/S14. Both are owner-to-complete and physically
+unverified, referenced by handoff preparation and row 01. They are worksheets, not completed
+wiring or acceptance evidence. Red/green is the artifact contract in P2-4 above; all four
+documentation contracts pass, scoped lint/format pass and public-text scan reports 0 problems.

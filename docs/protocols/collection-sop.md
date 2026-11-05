@@ -6,7 +6,7 @@ with the appendix Table 6 records: the photometric lock, a temperature reading a
 before the first frame, and a decode check of every video of the saved episode.
 
 **Hardware: followers energized and moving under teleop.** Preconditions, checked by the driver
-before connecting: Week-0 e-stop rows PASS and `S2-01-estop-session` PASS for this session (S2);
+before connecting: all Week-0 gate rows, EEM acceptance/freeze and S4 PASS, and `S2-01-estop-session` PASS for this session (S2);
 the supervising human holds the e-stop for the whole session (S11); no hand inside either
 follower envelope while powered, resets only with the arms parked or the e-stop pressed (S4);
 the codec is frozen (`configs/data/recording.yaml`), the calibration snapshot is committed,
@@ -20,6 +20,15 @@ open). After connect it writes back the Table 2 values lerobot's `configure()` o
 writes the TELEOP session registers and reads every register back into `registers/` of the
 session directory (any mismatch ends the session before the first action), and logs every state
 change of G5's machine to `transitions/`.
+
+Accepted operating limits (Table 8b class A, Table 8c, Table 8e row 6): a failed Status
+or telemetry poll after LeRobot's one retry latches bus loss, writes no further goals and
+ends the session through the e-stop prompt. PARK is skipped on that path because the lost
+bus cannot support a controlled move; a fresh session is required after resolving the cause.
+TELEOP and SHADOW sessions HOLD on clamp saturation: more than 15 clamped ticks in 1 s,
+or 10 consecutive clamped ticks with a non-decreasing gap. Natural row-2 over-cap motions
+must stay below that sustained condition. The synthetic row-2 self-test spaces individual
+probes by the configured clamp window; it keeps the saturation detector enabled.
 
 Pre-run checklist (S12): cables routed with service loops; adapters and hub fixed; workspace
 cleared; supply labels checked ("12V" followers, "5V LEADER ONLY" leaders); calibration hash

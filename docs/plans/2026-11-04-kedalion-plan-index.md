@@ -1,5 +1,11 @@
 # Kedalion Implementation Plan (index)
 
+> **Implementation status — Run 3:** The code blocks of Tasks 5.2, 5.5, 5.10, 6.11
+> and every corrected G7 task are superseded by the matching entries in
+> [IMPLEMENTATION_NOTES.md](IMPLEMENTATION_NOTES.md). The original code blocks below and
+> in the part files remain historical plan text. Tasks 7.49 and 7.50 and the Run 3 review
+> items exist only in those implementation notes; use the current owner handoff there.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Build the Kedalion repository's hardware-free evidence, gate, supervisor and simulation foundation, then run the Week-0 procurement and bring-up gate and the Block-1 bring-up of the bimanual SO-ARM101 bench up to a preregistered Stage A evaluation of ACT on Task 1 (n = 30 in-distribution rollouts).
