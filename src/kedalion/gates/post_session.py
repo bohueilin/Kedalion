@@ -74,6 +74,10 @@ class RolloutRecord(_Record):
     fault_terminated: bool
     max_motor_temp_c: float
     calibration_hash: Sha256
+    # Table 6 / 8c descriptive fields; G3's verdict rules do not use these.
+    clamp_rate: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+    clamped: bool | None = None
+    soft_clamp_warnings: Annotated[int, Field(ge=0)] | None = None
 
 
 class AARecord(_Record):

@@ -43,6 +43,7 @@ from kedalion.experiments.spec import (
     load_spec,
     spec_file_bytes,
 )
+from kedalion.gates.episode_qa import EpisodeQAConfig
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.post_session import evaluate_post_session
 
@@ -79,15 +80,37 @@ def rollout_record(
     """The launcher's record of one slot, written after the rollout driver returns."""
     temps: list[float] = []
     holds: set[str] = set()
+    streaming = clamped_ticks = 0
     present = Path(sidecar).is_file()
     if present:
         for line in Path(sidecar).read_text(encoding="utf-8").splitlines():
             tick = json.loads(line)
+            flags = tick.get("flags", [])
+            stopped = any(f.startswith("HOLD_") or f in STOPS or f == "NO_ACTION" for f in flags)
+            if tick.get("a_raw") and tick.get("t_send_end") is not None and not stopped:
+                streaming += 1
+                clamped_ticks += "SLEW_CLAMP" in flags
             reading = (tick.get("telemetry") or {}).get(TEMPERATURE)
             if isinstance(reading, Mapping):
                 temps += [float(value) for value in reading.values()]
             holds.update(f for f in tick.get("flags", []) if f.startswith("HOLD_") or f in STOPS)
+    rate = clamped_ticks / streaming if streaming else None
+    cfg = EpisodeQAConfig.from_yaml(Path(root) / "configs/gates/episode_qa.yaml")
+    transitions = Path(sidecar).parent.parent / "transitions" / Path(sidecar).name
+    warnings = None
+    if transitions.is_file():
+        warnings = sum(
+            row.get("event") == "CLAMP_COUNTER" and row.get("accepted") is True
+            for row in (json.loads(line) for line in transitions.read_text().splitlines())
+        )
     return {
+        "clamp_rate": rate,
+        "clamped": rate > cfg.clamp_rate_max if rate is not None else None,
+        "soft_clamp_warnings": warnings,
+        "transitions": transitions.name if transitions.is_file() else None,
+        "transitions_sha256": sha256_hex(transitions.read_bytes())
+        if transitions.is_file()
+        else None,
         "order": slot["order"],
         "bundle": slot["bundle"],
         "ic_id": slot["ic_id"],
@@ -169,6 +192,7 @@ def rollout_rows(
                 "fault_terminated": _fault(record, grade),
                 "max_motor_temp_c": float(record["max_motor_temp_c"]),
                 "calibration_hash": record["calibration_hash"],
+                **{key: record[key] for key in ("clamp_rate", "clamped", "soft_clamp_warnings")},
             }
         )
     return rows
@@ -204,6 +228,18 @@ def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str,
         | {"sha256": sha256_hex(path.read_bytes())}
         for path in paths
     ]
+    for path in sorted((Path(evidence_dir) / ROLLOUTS).glob("slot_*.json")):
+        record = _read(path)
+        if record.get("transitions_sha256") is not None:
+            steps.append(
+                {
+                    "step": "input",
+                    "block": block,
+                    "slot": record["order"],
+                    "file": f"transitions/{record['transitions']}",
+                    "sha256": record["transitions_sha256"],
+                }
+            )
     grades = sha256_hex(Path(grades_path).read_bytes())
     return [*steps, {"step": "input", "block": block, "file": "grades.jsonl", "sha256": grades}]
 

@@ -1,4 +1,4 @@
-Next item: Run 3 P1-2 (clamp evidence fields). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P1-3 (hardware provenance and trust). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2216,3 +2216,18 @@ git commit -m "chore(block1): freeze measured clamp warning"
 Expected: RECORDED measurement followed by a config version bump. A capped
 result refuses freeze and directs review of the AUTONOMOUS caps against the
 demonstrated speed; never disable the warning to bypass that result.
+
+### P1-2 — clamp metrics in rollout evidence
+
+Added the sidecar streaming clamp rate and the Table 6 `clamp_rate_max` comparison to
+launcher records and `rollouts.jsonl`, plus accepted `CLAMP_COUNTER` counts and the
+transition file SHA-256 in `steps.jsonl`. HOLD, PARK and no-action ticks are excluded
+from the streaming denominator. Missing streaming evidence or transition logs remain
+null, not an invented zero. G3 accepts the descriptive fields without changing verdict
+rules; legacy model fixtures retain null defaults.
+
+Red: `uv run --locked pytest tests/unit/bringup/test_eval_bundle.py -q` → 1 failed,
+6 passed (`KeyError: clamp_rate`). Green: the same command → 7 passed in 1.14s,
+including an unchanged PROVEN verdict with a reported 25% clamp rate and a rejected
+warning transition excluded from the count. `uv run ruff check` passed;
+`uv run ruff format --check` → 301 files already formatted.

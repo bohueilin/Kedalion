@@ -32,6 +32,7 @@ def root(tmp_path, monkeypatch):
     for rel in (
         "tools/verify_bundle.py",
         "configs/bringup/block1.yaml",
+        "configs/gates/episode_qa.yaml",
         str(DEFAULT_THRESHOLDS_PATH),
     ):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -285,3 +286,59 @@ def test_missing_grade_and_inconsistent_timeout_are_refused(root):
             root / "b2", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks
         )
     assert not (root / "b1").exists() and not (root / "b2").exists()
+
+
+def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
+    from kedalion.bringup.eval_bundle import rollout_record
+
+    session = root / "session"
+    sidecar = session / "sidecar/rollout_000000.jsonl"
+    sidecar.parent.mkdir(parents=True)
+    stream = {"a_raw": {"joint.pos": 1}, "t_send_end": 3}
+    ticks = [stream | {"flags": flags} for flags in (["SLEW_CLAMP"], [], [], [])]
+    ticks += [stream | {"flags": ["PARK"]}, stream | {"flags": ["HOLD_TEST"]}]
+    sidecar.write_text("".join(json.dumps(t) + "\n" for t in ticks))
+    transitions = session / "transitions" / sidecar.name
+    transitions.parent.mkdir()
+    transitions.write_text(
+        "".join(
+            json.dumps(t) + "\n"
+            for t in (
+                {"event": "CLAMP_COUNTER", "accepted": True},
+                {"event": "CLAMP_COUNTER", "accepted": False},
+                {"event": "RESUME", "accepted": True},
+            )
+        )
+    )
+    slot = {"order": 0, "bundle": 0, "ic_id": "ic-00", "alias": "alias-a"}
+    record = rollout_record(root, slot, CKPT, "s", "2026-01-01T00:00:00Z", 0, sidecar)
+    assert record["clamp_rate"] == 0.25
+    assert record["clamped"] is True
+    assert record["soft_clamp_warnings"] == 1
+    assert record["transitions_sha256"] == hashlib.sha256(transitions.read_bytes()).hexdigest()
+
+    blocks, ics = evaluated_blocks(root)
+    path = blocks["evidence_dir"] / "rollouts/slot_000.json"
+    saved = json.loads(path.read_bytes())
+    for key in (
+        "clamp_rate",
+        "clamped",
+        "soft_clamp_warnings",
+        "transitions",
+        "transitions_sha256",
+    ):
+        saved[key] = record[key]
+    path.write_text(json.dumps(saved))
+    bundle = root / "metrics-bundle"
+    verdict = write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    assert verdict["verdict"] == "PROVEN"  # reporting does not alter G3's rule
+    first = json.loads((bundle / "rollouts.jsonl").read_text().splitlines()[0])
+    assert (first["clamp_rate"], first["clamped"], first["soft_clamp_warnings"]) == (0.25, True, 1)
+    steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
+    assert any(step.get("sha256") == record["transitions_sha256"] for step in steps)
