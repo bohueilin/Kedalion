@@ -6,7 +6,8 @@ Every function is exact or closed-form; the Table 7b rows are the test vectors.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from fractions import Fraction
 
 #: Two-sided 95 % standard-normal quantile (appendix Table 7b states z = 1.959964).
 Z95 = 1.959963984540054
@@ -109,3 +110,18 @@ def aa_band(p: float, n: int, q: float = 0.95) -> float:
         if cumulative >= q - _CUMULATIVE_TOLERANCE:
             return gap / n
     return 1.0
+
+
+def percentile_nearest_rank(values: Sequence[float], q: float) -> float:
+    """Nearest-rank percentile: the ceil(q * n)-th smallest value, 1-based.
+
+    This is the named percentile method for the latency items of Table 7d. q is read as an
+    exact decimal through str(q), so q = 0.07 over 100 values is rank 7, not 8.
+    """
+    if not values:
+        raise ValueError("need at least one value")
+    if not 0.0 < q <= 1.0:
+        raise ValueError(f"need 0 < q <= 1, got {q}")
+    ordered = sorted(values)
+    rank = math.ceil(Fraction(str(q)) * len(ordered))
+    return ordered[rank - 1]

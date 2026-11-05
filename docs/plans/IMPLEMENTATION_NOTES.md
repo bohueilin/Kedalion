@@ -1,4 +1,4 @@
-Next task: G3 Task 3.6 Step 1.
+Next task: G3 Task 3.7 Step 1.
 
 # Implementation notes
 
@@ -118,3 +118,4 @@ public text: 0 problem(s).
 - Task 3.3: expected missing-clopper_pearson import error observed; 12 passed; lint and format passed.
 - Task 3.4: expected missing-mcnemar_exact_p import error observed; 6 passed; lint and format passed.
 - Task 3.5: expected missing-aa_band import error observed; 8 passed; lint and format passed.
+- Task 3.6: expected missing-percentile_nearest_rank import error observed; 8 passed; lint and format passed.
