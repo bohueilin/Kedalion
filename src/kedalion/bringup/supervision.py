@@ -14,14 +14,15 @@ it is and the timeout returns it to HOLD). No lerobot import here.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import PositiveFloat, model_validator
 
 from kedalion.safety.config import FrozenModel, load_yaml
-from kedalion.safety.states import State
+from kedalion.safety.states import Signal, State
 
 NS_PER_S = 1_000_000_000  # unit conversion
 STATUS_BITS = 8  # Status is a one-byte register (appendix Table 2 addr 65)
@@ -96,3 +97,79 @@ class SupervisorConfig(FrozenModel):
             "park": park,
         }
         return self.model_validate({**self.model_dump(), "temperature_c": lowered})
+
+
+def _values(reading: Any) -> Mapping[str, int] | None:
+    return reading if isinstance(reading, Mapping) else None
+
+
+def _temperature_level(raw: float, t: TemperatureC) -> Level:
+    for level, limit in (
+        (Level.FAULT, t.fault),
+        (Level.PARK, t.park),
+        (Level.NO_NEW_EPISODE, t.no_new_episode),
+        (Level.WARN, t.warn),
+    ):
+        if raw >= limit:
+            return level
+    return Level.NONE
+
+
+def _voltage_level(raw: int, v: VoltageRaw) -> Level:
+    if raw < v.park_below or raw > v.park_above:
+        return Level.PARK
+    return Level.HOLD if raw < v.hold_below else Level.NONE
+
+
+def telemetry_level(
+    telemetry: Mapping[str, Any] | None, status: Any, cfg: SupervisorConfig
+) -> tuple[Level, list[str]]:
+    """Strongest level of one tick and its reasons ("<Signal>:<arm>/<motor>=<raw>")."""
+    found: list[tuple[Level, str]] = []
+    for motor, value in sorted((_values(status) or {}).items()):
+        bits = {bit for bit in range(STATUS_BITS) if int(value) >> bit & 1}
+        if bits & set(cfg.status_bits.fault):
+            found.append((Level.FAULT, f"{Signal.STATUS_BIT}:{motor}={value}"))
+        elif bits & set(cfg.status_bits.park):
+            found.append((Level.PARK, f"{Signal.STATUS_BIT}:{motor}={value}"))
+        elif bits:
+            found.append((Level.HOLD, f"{Signal.STATUS_BIT}:{motor}={value}"))
+    t, v = cfg.temperature_c, cfg.voltage_raw
+    for register, reading in sorted((telemetry or {}).items()):
+        values = _values(reading)
+        if values is None:
+            found.append((Level.HOLD, f"{Signal.READ_FAIL}:{register}"))
+            continue
+        for motor, raw in sorted(values.items()):
+            if register == "Present_Temperature":
+                level, signal = _temperature_level(raw, t), Signal.TEMP_HI
+            elif register == "Present_Voltage":
+                level, signal = _voltage_level(raw, v), Signal.VOLT_OUT_OF_BAND
+            else:
+                continue
+            if level is not Level.NONE:
+                found.append((level, f"{signal}:{motor}={raw}"))
+    level = max((lvl for lvl, _ in found), key=_RANK.__getitem__, default=Level.NONE)
+    return level, [reason for lvl, reason in found if lvl is level]
+
+
+def ready_voltage(telemetry: Mapping[str, Any] | None, cfg: SupervisorConfig) -> bool:
+    """READY guard supply_voltage_in_band (Table 8a S14: followers 114-126)."""
+    values = _values((telemetry or {}).get("Present_Voltage"))
+    v = cfg.voltage_raw
+    return bool(values) and all(v.ready_min <= raw <= v.ready_max for raw in values.values())
+
+
+def fault_cleared(telemetry: Mapping[str, Any] | None, cfg: SupervisorConfig) -> bool:
+    """Table 8a S8: a thermal FAULT_LATCHED clears only at <= fault_clear on every motor."""
+    values = _values((telemetry or {}).get("Present_Temperature"))
+    return bool(values) and max(values.values()) <= cfg.temperature_c.fault_clear
+
+
+def _arm_motor(key: str) -> tuple[str, str]:
+    side, motor = key.removesuffix(".pos").split("_", 1)
+    if side not in ("left", "right"):
+        raise ValueError(
+            f"{key}: expected a BiSOFollower key left_<motor>.pos or right_<motor>.pos"
+        )
+    return f"follower_{side}", motor

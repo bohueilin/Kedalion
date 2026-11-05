@@ -1,7 +1,11 @@
 from pathlib import Path
 
 from kedalion.bringup.supervision import (
+    Level,
     SupervisorConfig,
+    fault_cleared,
+    ready_voltage,
+    telemetry_level,
 )
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
@@ -33,3 +37,22 @@ def test_shipped_config_holds_the_s8_temperatures():
     # Table 8a S8: 50 C warn, 55 C no new episode, 60 C PARK, 65 C FAULT
     assert (t.warn, t.no_new_episode, t.park, t.fault) == (50.0, 55.0, 60.0, 65.0)
     assert t.fault_clear == 50.0  # Table 8a S8: clears at <= 50 C
+
+
+def test_telemetry_levels_follow_s8_and_s14():
+    levels = [telemetry_level(temps(c), None, CFG)[0] for c in (49, 50, 55, 60, 65)]
+    assert levels == ["NONE", "WARN", "NO_NEW_EPISODE", "PARK", "FAULT"]
+    volts = [
+        telemetry_level({"Present_Voltage": {"left/gripper": v}}, None, CFG)[0]
+        for v in (120, 109, 104, 131)
+    ]
+    assert volts == ["NONE", "HOLD", "PARK", "PARK"]
+    status = [telemetry_level(None, {"left/gripper": s}, CFG)[0] for s in (0, 1, 8, 32, 2)]
+    assert status == ["NONE", "FAULT", "FAULT", "PARK", "HOLD"]
+    level, reasons = telemetry_level({"Present_Voltage": "ConnectionError: x"}, None, CFG)
+    assert (level, reasons) == (Level.HOLD, ["READ_FAIL:Present_Voltage"])
+    assert ready_voltage({"Present_Voltage": {"left/gripper": 121}}, CFG)
+    assert not ready_voltage({"Present_Voltage": {"left/gripper": 112}}, CFG)
+    assert fault_cleared(temps(50), CFG) and not fault_cleared(temps(51), CFG)
+    test = CFG.thermal_test(22.0).temperature_c
+    assert (test.warn, test.no_new_episode, test.park, test.fault) == (27.0, 27.0, 27.0, 65.0)

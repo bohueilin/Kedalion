@@ -1,4 +1,4 @@
-Next task: G7 Task 7.23 Step 11.
+Next task: G7 Task 7.23 Step 16.
 
 # Implementation notes
 
@@ -369,3 +369,5 @@ public text: 0 problem(s).
 - Task 7.23 Steps 1–5: expected missing-limits error observed; then 8 guarded-wrapper tests passed; lint and format passed.
 
 - Task 7.23 Steps 6–10: expected missing-supervision error observed; then 1 config test passed; lint and format passed.
+
+- Task 7.23 Steps 11–15: expected missing-fault_cleared import error observed; then 2 tests passed; lint and format passed.
