@@ -1,4 +1,4 @@
-Next task: G7 Task 7.42.
+Next task: G7 Task 7.42 Step 8.
 
 # Implementation notes
 
@@ -760,3 +760,7 @@ public text: 0 problem(s).
   Step 10 is ready for the owner, not executed: capture and freeze require
   the calibrated physical rig and measured position noise at the rest fixture.
 
+
+## G7 Task 7.42 Steps 1–7
+
+Copied the latch, grasp rules, config and tests as planned. Observed the missing-module collection error, then 3 passed; lint passed and 2 files already formatted. No hardware executed.

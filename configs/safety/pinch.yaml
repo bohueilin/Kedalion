@@ -1,0 +1,11 @@
+# Class C pinch / stall latch (appendix Table 8b class C, Table 8a S10; plan Task 7.42). Gripper
+# values are LeRobot's 0-100 of the calibrated range; current is raw Present_Current in 6.5 mA
+# steps (Table 2 addr 69), polled with the 1 Hz telemetry of configs/data/sidecar.yaml.
+schema_version: 1
+current_raw: TBD-measure  # Table 2 addr 28 gripper rule: ceil(1.3 x p95 grasp current), [140, 415]
+closing_sign: TBD-measure  # Table 8a S10 "while closing": +1 or -1, read in the grasp capture
+error_units: 5.0  # Table 8a S10: abs(goal - present) > 5 % of the gripper range
+hold_s: 0.3  # Table 8a S10: for >= 300 ms while closing
+open_units: 20.0  # Table 8b class C: open 20 % of range
+# Version string of the measured values; every freeze bumps it (plan Task 7.38).
+config_version: "pinch-v0.1.0"
