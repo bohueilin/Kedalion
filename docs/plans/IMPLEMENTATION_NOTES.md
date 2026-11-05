@@ -1,4 +1,4 @@
-Next task: G6 Task 6.6 Step 1.
+Next task: G6 Task 6.7 Step 1.
 
 # Implementation notes
 
@@ -218,3 +218,4 @@ public text: 0 problem(s).
 - Task 6.3: expected missing-module collection error observed; then 4 passed. Physical mass and placement inputs remain TBD-measure.
 - Task 6.4: expected missing-bimanual_model collection error observed; then 6 passed, including one simulated second with zero runtime warnings.
 - Task 6.5: expected missing-BodyJointMap collection error observed; then 7 passed. Committed maps retain the explicit identity-assumption status.
+- Task 6.6: expected missing-cage-module collection error observed; then 9 passed, including graded responses and refusal to use an unmeasured gripper-gap exception.
