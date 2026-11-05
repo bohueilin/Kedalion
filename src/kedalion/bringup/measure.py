@@ -1,0 +1,133 @@
+"""Captures over the MotorBus protocol for the Block-1 measure-and-freeze tasks.
+
+One follower bus at a time and outside any session: the rig adapters open the bus with
+feetech_bus.open_feetech_bus (handshake only; without robot.connect(), lerobot's configure()
+writes nothing) and pass it here as a MotorBus. Torque is switched only through G5's GuardedBus
+(Torque_Enable whitelist, Table 2 addr 40) and is enabled only after Goal_Position was set to
+the present position, so enabling it moves nothing. One sample per control period (loop_hz of
+configs/safety/liveness.yaml, Table 5); a goal, when given, is written every period, as Table
+8e row 10 streams the same goal at 30 Hz. Values are raw: lerobot's sync_read decodes the sign
+bit of Present_Load (motors/motors_bus.py:1165, feetech/tables.py:207-216), so a load is a
+signed 0.1 % duty (Table 2 addr 60) and a current counts 6.5 mA steps (Table 2 addr 69).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal
+from typing import Any
+
+from kedalion.hardware.bus import MotorBus
+from kedalion.hardware.guarded_bus import GuardedBus
+from kedalion.safety.limiter import clamp_step
+from kedalion.safety.registers import WritePolicy
+from kedalion.safety.units import RawCodec
+
+Sample = dict[str, dict[str, int]]  # register -> motor -> raw value
+
+
+def ceil_times(factor: float, value: float) -> int:
+    """ceil(factor x value) in decimal arithmetic (1.3 x 500 is 650, not 651)."""
+    return math.ceil(Decimal(str(factor)) * Decimal(str(value)))
+
+
+def closing_sign(open_raw: int, closed_raw: int) -> int:
+    """+1 when closing the jaws raises the gripper position, -1 when it lowers it."""
+    if open_raw == closed_raw:
+        raise ValueError("the jaws did not move between the open and the closed reading")
+    return 1 if closed_raw > open_raw else -1
+
+
+def stream(
+    bus: MotorBus,
+    motors: Sequence[str],
+    registers: Sequence[str],
+    ticks: int,
+    period_s: float,
+    goal: Mapping[str, int] | None = None,
+    sleep: Callable[[float], Any] = time.sleep,
+) -> list[Sample]:
+    samples = []
+    for _ in range(ticks):
+        if goal is not None:
+            bus.sync_write("Goal_Position", dict(goal))
+        samples.append({register: bus.sync_read(register, list(motors)) for register in registers})
+        sleep(period_s)
+    return samples
+
+
+def hold_here(bus: MotorBus, policy: WritePolicy, motors: Sequence[str]) -> dict[str, int]:
+    """Goal_Position = the present position, then torque on; returns that goal."""
+    present = bus.sync_read("Present_Position", list(motors))
+    bus.sync_write("Goal_Position", present)
+    GuardedBus(bus, policy).sync_write("Torque_Enable", dict.fromkeys(motors, 1))
+    return present
+
+
+def torque_off(bus: MotorBus, policy: WritePolicy, motors: Sequence[str]) -> None:
+    GuardedBus(bus, policy).sync_write("Torque_Enable", dict.fromkeys(motors, 0))
+
+
+def ramp(
+    bus: MotorBus,
+    codec: RawCodec,
+    start: Mapping[str, float],
+    goal: Mapping[str, float],
+    cap: float,
+    period_s: float,
+    sleep: Callable[[float], Any] = time.sleep,
+) -> None:
+    """Walk the target from start to goal by at most `cap` per period (G5's clamp_step)."""
+    target, caps = dict(start), dict.fromkeys(goal, cap)
+    while target != dict(goal):
+        target, _ = clamp_step(target, dict(goal), caps)
+        bus.sync_write("Goal_Position", codec.encode(target))
+        sleep(period_s)
+
+
+def rest_capture(bus, policy, motors, off_ticks, on_ticks, period_s, sleep=time.sleep) -> dict:
+    """At the rest fixture: positions with torque off, then held where they rest, torque on."""
+    off = stream(bus, motors, ("Present_Position",), off_ticks, period_s, sleep=sleep)
+    goal = hold_here(bus, policy, motors)
+    try:
+        on = stream(bus, motors, ("Present_Position",), on_ticks, period_s, goal, sleep)
+    finally:
+        torque_off(bus, policy, motors)
+    return {
+        "off": [s["Present_Position"] for s in off],
+        "on": [s["Present_Position"] for s in on],
+    }
+
+
+def lift_capture(
+    bus, policy, codec, motors, lift_deg, cap, ticks, period_s, sleep=time.sleep
+) -> dict:
+    """From a padded support at the worst pose: hold, lift by lift_deg (LeRobot degrees) at
+    `cap` per period, sample Present_Load while the lifted goal streams, lower, torque off."""
+    present = hold_here(bus, policy, motors)
+    start = codec.decode(present)
+    lifted = {m: start[m] + float(lift_deg.get(m, 0.0)) for m in motors}
+    goal = codec.encode(lifted)
+    try:
+        ramp(bus, codec, start, lifted, cap, period_s, sleep)
+        samples = stream(bus, motors, ("Present_Load",), ticks, period_s, goal, sleep)
+        ramp(bus, codec, lifted, start, cap, period_s, sleep)
+    finally:
+        torque_off(bus, policy, motors)
+    return {"start": present, "lifted": goal, "load": [s["Present_Load"] for s in samples]}
+
+
+def grip_capture(
+    bus, policy, goal_raw, torque_limit, ticks, period_s, motor="gripper", sleep=time.sleep
+) -> list[Sample]:
+    """The gripper alone at one Torque_Limit: hold, stream the closing goal, read current, load
+    and Status (Table 8e row 10), torque off."""
+    bus.sync_write("Torque_Limit", {motor: int(torque_limit)})
+    hold_here(bus, policy, [motor])
+    registers = ("Present_Current", "Present_Load", "Status")
+    try:
+        return stream(bus, [motor], registers, ticks, period_s, {motor: int(goal_raw)}, sleep)
+    finally:
+        torque_off(bus, policy, [motor])

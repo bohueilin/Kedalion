@@ -1,4 +1,4 @@
-Next task: G7 Task 7.40.
+Next task: G7 Task 7.40 Step 6.
 
 # Implementation notes
 
@@ -714,4 +714,8 @@ public text: 0 problem(s).
 - Task 7.39 Steps 7–11: expected missing-freeze_pilot import error observed;
   then 3 tests passed; lint and format passed. Step 12 is ready for the owner,
   not executed: it requires the recorded pilot and owner review of its findings.
+
+
+- Task 7.40 Steps 1–5: expected missing-measure module error observed; then
+  1 capture test passed using FakeBus; lint and format passed.
 
