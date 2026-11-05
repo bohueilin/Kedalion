@@ -12,10 +12,11 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from kedalion.experiments.aa import AAFloor, compute_aa_floor
 from kedalion.experiments.spec import (
     ConditionName,
     ExperimentSpec,
@@ -28,8 +29,9 @@ from kedalion.experiments.spec import (
 from kedalion.gates.gate2_common import (
     InvalidEvidence,
 )
-from kedalion.gates.gate2_thresholds import Gate2Thresholds
+from kedalion.gates.gate2_thresholds import Gate2Thresholds, PostSessionThresholds
 from kedalion.gates.verdicts import Finding, Severity
+from kedalion.stats import wilson_interval
 
 POST_SESSION_FILES = (
     "session.json",
@@ -149,3 +151,86 @@ def _check_rollouts(
             "rollouts.schedule",
             f"rollouts differ from the frozen schedule (planned, observed): {counts}",
         )
+
+
+def _aa_floor(
+    spec: ExperimentSpec, aa_rows: list[AARecord], limits: PostSessionThresholds
+) -> AAFloor:
+    runs = {
+        "AA_1": Counter(r.ic_id for r in aa_rows if r.alias == "AA_1"),
+        "AA_2": Counter(r.ic_id for r in aa_rows if r.alias == "AA_2"),
+    }
+    once = all(count == 1 for counter in runs.values() for count in counter.values())
+    if not runs["AA_1"] or set(runs["AA_1"]) != set(runs["AA_2"]) or not once:
+        raise InvalidEvidence(
+            "aa.block_shape",
+            "the A/A block needs every IC exactly once under AA_1 and under AA_2",
+        )
+    success = {(r.alias, r.ic_id): r.success for r in aa_rows}
+    outcomes = {ic: (success[("AA_1", ic)], success[("AA_2", ic)]) for ic in sorted(runs["AA_1"])}
+    return compute_aa_floor(spec.aa_floor_id, outcomes, limits.aa_quantile)
+
+
+def _condition_stats(
+    spec: ExperimentSpec, rollouts: list[RolloutRecord], name: str
+) -> dict[str, Any]:
+    rows = [r for r in rollouts if r.condition == name]
+    timed_out = [r.duration_s > spec.timeout_s for r in rows]
+    counted = [
+        r.success and not r.hard_intervention and not r.fault_terminated and not late
+        for r, late in zip(rows, timed_out, strict=True)
+    ]
+    k, n = sum(counted), len(rows)
+    low, high = wilson_interval(k, n)
+    return {
+        "k": k,
+        "n": n,
+        "wilson_low": low,
+        "wilson_high": high,
+        "graded_success": sum(r.success for r in rows),
+        "hard_intervention_episodes": sum(r.hard_intervention for r in rows),
+        "fault_terminated": sum(r.fault_terminated for r in rows),
+        "timed_out": sum(timed_out),
+    }
+
+
+def _guardrails(
+    spec: ExperimentSpec,
+    rollouts: list[RolloutRecord],
+    conditions: dict[str, dict[str, Any]],
+    limits: PostSessionThresholds,
+) -> list[Finding]:
+    findings = []
+    breaches = [
+        f"{name} {stats['hard_intervention_episodes']}/{stats['n']}"
+        for name, stats in conditions.items()
+        if stats["hard_intervention_episodes"] * limits.hard_intervention_per_rollouts
+        > limits.hard_intervention_episodes_max * stats["n"]
+    ]
+    if breaches:
+        rule = (
+            f"> {limits.hard_intervention_episodes_max} per {limits.hard_intervention_per_rollouts}"
+        )
+        findings.append(
+            _hard(
+                "guardrail.hard_interventions",
+                f"hard-intervention episodes {rule}: {breaches}",
+            )
+        )
+    hot = [r.episode_ix for r in rollouts if r.max_motor_temp_c >= limits.motor_temp_max_c]
+    if hot:
+        findings.append(
+            _hard(
+                "guardrail.motor_temperature",
+                f"episodes {hot} reached >= {limits.motor_temp_max_c} C",
+            )
+        )
+    drifted = [r.episode_ix for r in rollouts if r.calibration_hash != spec.calibration_hash]
+    if drifted:
+        findings.append(
+            _hard(
+                "guardrail.calibration_hash",
+                f"episodes {drifted} ran under another calibration",
+            )
+        )
+    return findings

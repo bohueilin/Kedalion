@@ -14,8 +14,11 @@ from kedalion.gates.post_session import (
     AARecord,
     RolloutRecord,
     SessionHeader,
+    _aa_floor,
     _check_bindings,
     _check_rollouts,
+    _condition_stats,
+    _guardrails,
 )
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.yaml"
@@ -71,3 +74,24 @@ def test_bindings_and_schedule_checks_reject_drift(
     with pytest.raises(InvalidEvidence) as short:
         _check_rollouts(content.spec, rollouts[:-1], aa_rows)
     assert short.value.finding.id == "rollouts.schedule"
+
+
+def test_counts_follow_table_7d_and_guardrails_name_episodes(
+    thresholds: Gate2Thresholds,
+) -> None:
+    content = post_session_content(thresholds)
+    assert content.rollouts is not None and content.aa_rows is not None
+    limits = thresholds.post_session
+    # Table 7d: a timed-out success counts as a failure.
+    content.rollouts[0]["duration_s"] = content.spec.timeout_s + 1.0
+    content.rollouts[1]["max_motor_temp_c"] = limits.motor_temp_max_c
+    rollouts = [RolloutRecord.model_validate(row) for row in content.rollouts]
+    stats = _condition_stats(content.spec, rollouts, "ID")
+    assert (stats["k"], stats["n"], stats["timed_out"]) == (26, 30, 1)
+    findings = _guardrails(content.spec, rollouts, {"ID": stats}, limits)
+    assert [f.id for f in findings] == ["guardrail.motor_temperature"]
+    aa_rows = [AARecord.model_validate(row) for row in content.aa_rows]
+    assert _aa_floor(content.spec, aa_rows, limits).status == "WITHIN_BAND"
+    with pytest.raises(InvalidEvidence) as shape:
+        _aa_floor(content.spec, aa_rows[:-1], limits)
+    assert shape.value.finding.id == "aa.block_shape"

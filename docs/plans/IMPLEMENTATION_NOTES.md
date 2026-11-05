@@ -1,4 +1,4 @@
-Next task: G3 Task 3.14 Step 16.
+Next task: G3 Task 3.14 Step 21.
 
 # Implementation notes
 
@@ -135,3 +135,4 @@ public text: 0 problem(s).
 - Task 3.14 Steps 1–5: expected missing-post_session_content import error observed; 1 passed; lint and format passed.
 - Task 3.14 Steps 6–10: expected missing-post-session-module error observed; 2 passed; lint and format passed.
 - Task 3.14 Steps 11–15: expected missing-_check_bindings import error observed; 3 passed; lint and format passed.
+- Task 3.14 Steps 16–20: expected missing-_aa_floor import error observed; 4 passed; lint and format passed.
