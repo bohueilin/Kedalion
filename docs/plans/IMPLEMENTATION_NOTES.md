@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 19.
+Next task: G7 Task 7.34 Step 24.
 
 # Implementation notes
 
@@ -593,4 +593,8 @@ public text: 0 problem(s).
   late fault regressions first failed (2 failed, 1 passed), then all 3 passed.
   Lint and format passed after formatting the added test calls. The later
   run_deaths caller must pass its existing grace_ticks value.
+
+
+- Task 7.34 Steps 19–23: expected missing-relay_trial error observed; then
+  4 passed (2 planned plus 2 grace regressions); lint and format passed.
 

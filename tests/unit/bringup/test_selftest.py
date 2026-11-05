@@ -3,7 +3,9 @@ from pathlib import Path
 from kedalion.bringup.selftest import (
     death_trial,
     missed_count,
+    relay_trial,
     stall_trial,
+    thermal_trial,
 )
 from kedalion.bringup.supervision import SupervisorConfig
 from kedalion.safety.liveness import LivenessConfig
@@ -72,3 +74,14 @@ def test_row7_rejects_fault_after_configured_grace_and_latency():
         torque_on_after=True,
         grace_ticks=GRACE,
     )["missed"]
+
+
+def test_row8_and_row9_scoring_rules():
+    assert not relay_trial(0, 11 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1)["missed"]
+    assert relay_trial(0, 3 * 10**9, park_budget_s=10.0, landed_on_pad=True, seed=1)["missed"]
+    parked = [
+        {"tick": 5, "state": "PARKING", "reason": "TEMP_HI:left/elbow_flex=28"},
+        {"tick": 80, "state": "PARKED", "reason": "AT_REST"},
+    ]
+    assert not thermal_trial(parked, park_c=27.0, seed=1)["missed"]
+    assert thermal_trial(parked[:1], park_c=27.0, seed=1)["missed"]

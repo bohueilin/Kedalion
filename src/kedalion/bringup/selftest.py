@@ -135,3 +135,38 @@ def injection_lines(trials: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     """G3 InjectionRecord fields of the row-4 trials that expect a reaction."""
     keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
     return [{k: t[k] for k in keys} for t in trials if t["row"] == 4 and t["expected"]]
+
+
+def relay_trial(
+    t_kill_ns: int,
+    t_unreadable_ns: int | None,
+    *,
+    park_budget_s: float,
+    landed_on_pad: bool,
+    seed: int,
+) -> dict[str, Any]:
+    opened_s = None if t_unreadable_ns is None else (t_unreadable_ns - t_kill_ns) / NS_PER_S
+    missed = opened_s is None or opened_s < park_budget_s or not landed_on_pad
+    return {
+        "row": 8,
+        "seed": seed,
+        "relay_open_s": opened_s,
+        "park_budget_s": park_budget_s,
+        "landed_on_pad": landed_on_pad,
+        "missed": missed,
+    }
+
+
+def thermal_trial(reactions: Sequence[Mapping[str, Any]], *, park_c: float, seed: int) -> dict:
+    park = next(
+        (r for r in reactions if r["state"] == "PARKING" and "TEMP_HI" in r["reason"]), None
+    )
+    parked = _first(reactions, "PARKED")
+    return {
+        "row": 9,
+        "seed": seed,
+        "park_c": park_c,
+        "park_tick": None if park is None else park["tick"],
+        "parked_tick": parked,
+        "missed": park is None or parked is None,
+    }
