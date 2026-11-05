@@ -1,0 +1,29 @@
+# Gate 2 thresholds: promotion verdict and post-session verdict over EVAL_ROLLOUT.
+# Every value line cites its appendix row or says TBD-measure. Any edit bumps
+# gate_thresholds_version; bundles and ExperimentSpecs bind the digest of the parsed content.
+gate_thresholds_version: 1  # Table 8d guard 1: verdict bound to the gate_thresholds version
+promotion:
+  latency:
+    field: l_loop_ms  # Table 7d L_loop: tick_start -> return of the Goal_Position sync-write
+    p50_max_ms: 8.0  # Table 5 row "Autonomous tick total, chunked path", p50 target (computed)
+    p99_max_ms: 20.0  # Table 5 same row, p99 target (computed)
+    min_ticks: 10000  # Table 9 Deliverable 2 and Table 5 liveness note: >= 10,000 ticks
+  envelope:
+    max_violating_frames: 0  # Table 8d guard 1 claim "within envelope"; Table 9 Deliverable 1 replay gate
+  injections:
+    min_per_class: 20  # Table 8e header: >= 20 injections per transition, seeds logged
+    required: [camera_freeze, inference_stall]  # Table 8d guard 5
+    classes:
+      camera_freeze: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8d guard 5
+      inference_stall: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8d guard 5
+      deadline_watchdog: {expected_reactions: [HOLD], max_latency_ticks: 2}  # Table 8e row "Deadline watchdog"
+      slew_limiter: {expected_reactions: [SLEW_CLAMP], max_latency_ticks: 1}  # Table 8e row "Slew limiter"
+      virtual_cage: {expected_reactions: [CAGE_REJECT, HOLD], max_latency_ticks: 1}  # Table 8e row "Virtual cage"
+  shadow:
+    max_divergence_tick_fraction: null  # TBD-measure (no appendix source); null opens a soft finding on any divergence tick
+post_session:
+  min_n_claim: 30  # Table 7a: any v1.0 claim n >= 30 per condition per task per checkpoint
+  aa_quantile: 0.95  # Table 7b: 95th percentile of the A/A difference
+  hard_intervention_episodes_max: 2  # Table 7c guardrail: hard interventions > 2 per 20 rollouts
+  hard_intervention_per_rollouts: 20  # Table 7c, same guardrail
+  motor_temp_max_c: 60.0  # Table 7c guardrail: any Present_Temperature >= 60 C breaches
