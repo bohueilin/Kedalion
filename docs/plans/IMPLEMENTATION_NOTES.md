@@ -1,4 +1,4 @@
-Next task: G7 Task 7.41 Step 7.
+Next task: G7 Task 7.42.
 
 # Implementation notes
 
@@ -754,4 +754,9 @@ public text: 0 problem(s).
 - Task 7.41 Steps 1–6: expected missing-rest_pose module error observed;
   then 29 passed (26 planned plus 3 prior failed-read regressions); lint and
   format passed. Derivation and freezes used synthetic data and temporary configs.
+
+
+- Task 7.41 Steps 7–9: rest capture adapter compile, lint and format passed.
+  Step 10 is ready for the owner, not executed: capture and freeze require
+  the calibrated physical rig and measured position noise at the rest fixture.
 
