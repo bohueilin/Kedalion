@@ -28,13 +28,18 @@ is never pushed (HF_HUB_OFFLINE=1, no push call).
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 from typing import Any
 
+from kedalion.bringup.config import Block1Config
 from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.policy_link import PolicyLink
-from kedalion.bringup.rt_clock import NS_PER_S, Pacer
+from kedalion.bringup.rt_clock import NS_PER_S, Pacer, clocked
+from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
+from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
+from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
 from kedalion.safety.states import Event, Owner, State
 
 ACT = "kedalion.lerobot_adapters.act_policy:act_chunks"
@@ -141,3 +146,98 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
         robot.disconnect()  # closes the MCU link; reports, not raises, after the e-stop
     else:
         robot.link.close()
+
+
+def _prepare_episode(robot: Any, telemetry_period_s: float) -> None:
+    """Table 6 thermal preflight and current Table 8d authority before policy ticks."""
+    from kedalion.lerobot_adapters.record_driver import _thermal_baseline
+
+    refusal = robot.episode_start_refusal(robot.inner.read_telemetry())
+    if refusal:
+        raise RuntimeError(refusal)
+    with robot.link.paused():
+        _thermal_baseline(robot.inner, telemetry_period_s)
+    refusal = robot.episode_start_refusal(robot.inner.read_telemetry())
+    if refusal:
+        raise RuntimeError(refusal)
+    robot._armed_guards()  # the authorization can expire during the baseline wait
+    robot.idle()
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="rollout_driver")
+    for flag in ("--policy-path", "--checkpoint-sha256", "--repo-id", "--dataset-root", "--task"):
+        parser.add_argument(flag, required=True)
+    for flag in ("--session-dir", "--session-id", "--supervising-human", "--armed-guards"):
+        parser.add_argument(flag, required=True)
+    parser.add_argument("--fps", type=int, required=True)
+    parser.add_argument("--episode-time-s", type=float, required=True)
+    parser.add_argument("--root", default=".")
+    args = parser.parse_args(argv)
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ.pop("HF_TOKEN", None)
+    root = Path(args.root)
+    block1 = Block1Config.from_yaml(root / "configs/bringup/block1.yaml")
+    import yaml
+    from lerobot.utils.constants import OBS_STR
+    from lerobot.utils.feature_utils import build_dataset_frame
+    from lerobot.utils.utils import init_logging
+
+    init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
+    config = KedalionGuardedConfig(
+        root=args.root,
+        mode="AUTONOMOUS",
+        session_dir=args.session_dir,
+        session_id=args.session_id,
+        supervising_human=args.supervising_human,
+        armed_guards=args.armed_guards,
+        checkpoint_sha256=args.checkpoint_sha256,
+    )
+    robot = KedalionGuarded(config)  # preflight, ports, sidecar, heartbeat; no torque yet
+    inner = robot.inner.inner
+    dataset = _dataset(args, inner, load_recording_config(root / "configs/data/recording.yaml"))
+    kwargs = {
+        "policy_path": args.policy_path,
+        "task": args.task,
+        "robot_type": inner.name,
+        "action_names": list(dataset.features["action"]["names"]),
+    }
+    n, policy = block1.policy_feed.n_action_steps, None
+    try:
+        with robot.link.paused():  # loading the checkpoint is a deliberate wait (D-08)
+            policy = PolicyLink(ACT, kwargs)
+            info = policy.wait_ready()
+        if info["checkpoint_sha256"] != args.checkpoint_sha256 or info["n_action_steps"] != n:
+            print(f"NOT ARMED: the policy process loaded other weights or a chunk other than {n}")
+            return 2
+        robot.connect()  # energize check, bring-up, ARM_AUTO (KedalionGuarded)
+        loop_hz = robot.supervisor.liveness.loop_hz
+        sidecar = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text())
+        _prepare_episode(robot, sidecar["telemetry_every_ticks"] / loop_hz)
+        feed = PolicyFeed(
+            policy,
+            robot.supervisor,
+            ranges=follower_ranges(root),
+            refill_at=int(block1.chunk_inference.budget_factor * n),  # Table 5
+            grace_ticks=round(robot.supervisor.cfg.policy_grace_s * loop_hz),
+            blend=block1.policy_feed.blend,  # design 3.5 temporal blend (Table 5)
+            payload=lambda obs: build_dataset_frame(dataset.features, obs, prefix=OBS_STR),
+        )
+        rt = block1.policy_feed
+        _, granted = clocked(
+            _slot(robot, feed, dataset, args, loop_hz),
+            period_s=1.0 / loop_hz,
+            computation_s=rt.computation_s,
+            constraint_s=rt.constraint_s,
+            switch_interval_s=rt.switch_interval_s,
+        )
+        if not granted:  # design 3.5 and Table 5: the loop ran on a default thread
+            print("NOT CLOCKED: the slot ran without the Mach time-constraint policy (Table 5)")
+            return 3
+    finally:
+        _finish(robot, policy, dataset)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

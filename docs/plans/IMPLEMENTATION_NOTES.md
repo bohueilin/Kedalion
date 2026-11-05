@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 10.
+Next task: G7 Task 7.34 Step 13.
 
 # Implementation notes
 
@@ -571,4 +571,15 @@ public text: 0 problem(s).
   Added that one release tick; the fake rollout regression first failed with
   no release, then passed with exactly one release and no subsequent goal write.
   Final compile, lint and format passed after formatting the new test.
+
+
+- Task 7.34 Steps 10–12: planned entry-point compile and boundary checks passed.
+  Correction: the planned rollout skipped the Table 6 pre-start thermal baseline
+  and the Table 8a S8 episode temperature check. Reused the recording baseline,
+  checked current temperature before and after it, and revalidated HW_SESSION
+  after the wait. Wired the CLI checkpoint digest into the guarded config.
+  Four new fake-clock cases first failed for the missing helper; all 5 rollout
+  tests then passed. Boundary tests: 22 passed. Compile, lint and format passed
+  after sorting the added import; an extra check initially named a nonexistent
+  test file, then the actual rollout test command passed. No rollout ran.
 

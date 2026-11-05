@@ -80,3 +80,52 @@ def test_slot_releases_after_parked_without_any_later_goal(
     sent = len(fake_bimanual.sent)
     robot.hold_tick()
     assert len(fake_bimanual.sent) == sent and len(released) == 1
+
+
+@pytest.mark.parametrize(
+    ("current", "authorization_expired", "allowed"),
+    [(41, False, False), (55, False, False), (39, True, False), (39, False, True)],
+)
+def test_rollout_preflight_checks_thermal_trend_limit_and_authorization_after_wait(
+    driver, monkeypatch, tmp_path, current, authorization_expired, allowed
+):
+    from contextlib import nullcontext
+
+    from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE
+    from kedalion.lerobot_adapters import record_driver
+
+    now = BASELINE_S * NS_PER_S
+    log = [(0, {TEMPERATURE: {"left/shoulder_pan": 40}})]
+    calls = []
+
+    def read():
+        values = {TEMPERATURE: {"left/shoulder_pan": current}}
+        log.append((now, values))
+        return values
+
+    def authority():
+        calls.append("authorization")
+        if authorization_expired:
+            raise RuntimeError("HW_SESSION expired during baseline")
+
+    supervisor = Supervisor(
+        SupervisorMachine(log_path=tmp_path / "transitions.jsonl"),
+        SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml"),
+        LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml"),
+        LivenessConfig.from_yaml(REPO / "configs/safety/liveness.yaml"),
+    )
+    robot = SimpleNamespace(
+        inner=SimpleNamespace(telemetry_log=log, read_telemetry=read),
+        link=SimpleNamespace(paused=nullcontext),
+        episode_start_refusal=supervisor.episode_start_refusal,
+        _armed_guards=authority,
+        idle=lambda: calls.append("idle"),
+    )
+    monkeypatch.setattr(record_driver.time, "perf_counter_ns", lambda: now)
+    if allowed:
+        driver._prepare_episode(robot, 1.0)
+        assert calls == ["authorization", "idle"]
+    else:
+        with pytest.raises((ValueError, RuntimeError), match="thermal|TEMP_HI|HW_SESSION"):
+            driver._prepare_episode(robot, 1.0)
+        assert "idle" not in calls
