@@ -1,4 +1,4 @@
-Next task: G7 Task 7.21 Step 7.
+Next task: G7 Task 7.22 Step 1.
 
 # Implementation notes
 
@@ -355,3 +355,9 @@ public text: 0 problem(s).
 - Task 7.21 Steps 1–3: calibration wrapper and snapshot compile, lint and format passed. Neither command was executed.
 
 - Task 7.21 Steps 4–6: register commissioning and read-back commands compile, lint and format passed. No command was executed.
+
+- Task 7.21 Steps 7–11: calibration and commissioning protocols added; boundary
+  suite 22 passed in 1.09s. Steps 12–14 and the protocol's physical safety-function
+  checks are ready for the owner, not executed: calibration, register commissioning,
+  FK measurements, injections, drop, power, exclusion-zone and payload evidence.
+
