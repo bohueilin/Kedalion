@@ -1,4 +1,4 @@
-Next task: G6 Task 6.8 Step 1.
+Next task: G6 Task 6.9 Step 1.
 
 # Implementation notes
 
@@ -221,3 +221,4 @@ public text: 0 problem(s).
 - Task 6.6: expected missing-cage-module collection error observed; then 9 passed, including graded responses and refusal to use an unmeasured gripper-gap exception.
 - Task 6.7 Steps 1–5: expected missing-module collection error observed; then 4 passed; lint and format passed.
 - Task 6.7 Steps 6–10: expected missing-replay_episode collection error observed; then 10 passed; lint and format passed.
+- Task 6.8: expected missing-claim_sentence collection error observed; then 2 passed.

@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import mujoco
 import numpy as np
@@ -189,4 +189,42 @@ def replay_episode(
         min_distance_m=scan.min_dist,
         max_abs_torque_nm=scan.max_torque,
         mapping_status=limits.joint_mapping.status(),
+    )
+
+
+def summarize(reports: Sequence[ReplayReport]) -> dict[str, int]:
+    """Table 9 Deliverable 1: "k of N episodes / M frames violate"."""
+
+    def touches(report: ReplayReport, *families: str) -> bool:
+        return any(report.frames_by_family.get(family, 0) for family in families)
+
+    return {
+        "n_episodes": len(reports),
+        "k_episodes_violating": sum(r.k_violating > 0 for r in reports),
+        "n_frames": sum(r.n_frames for r in reports),
+        "m_frames_violating": sum(r.k_violating for r in reports),
+        "k_episodes_contact_or_range": sum(
+            touches(r, "contact", "calib_range", "model_range") for r in reports
+        ),
+        "frames_below_cage_threshold": sum(r.frames_by_family.get("cage", 0) for r in reports),
+        "frames_over_gravity_torque": sum(
+            r.frames_by_family.get("gravity_torque", 0) for r in reports
+        ),
+    }
+
+
+def claim_sentence(
+    summary: Mapping[str, int], provenance: Mapping[str, Any], mapping_status: Mapping[str, str]
+) -> str:
+    """Table 9 "Claim language" for the replay gate, filled only from measured fields."""
+    status = ", ".join(f"{unit}: {state}" for unit, state in mapping_status.items())
+    return (
+        f"Under kinematic model so101.xml (SHA-256 {provenance['xml_sha256']}, Menagerie "
+        f"{provenance['menagerie_commit'][:8]}, MuJoCo {provenance['mujoco_version']}, "
+        f"{provenance['platform']}) with per-unit joint mapping ({status}; digest "
+        f"{provenance['mapping_digest'][:12]}), {summary['k_episodes_contact_or_range']} of "
+        f"{summary['n_episodes']} recorded episodes ({summary['n_frames']} frames) produce "
+        f"contacts or exceed joint ranges; {summary['frames_below_cage_threshold']} frames fall "
+        f"below an S9 cage threshold; {summary['frames_over_gravity_torque']} frames exceed the "
+        "gravity-torque limit. Sim-only."
     )
