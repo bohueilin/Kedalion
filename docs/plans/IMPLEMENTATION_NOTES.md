@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 1.
+Next task: G7 Task 7.27 Step 4.
 
 # Implementation notes
 
@@ -411,4 +411,7 @@ public text: 0 problem(s).
 
 
 - Task 7.26: expected missing-commands error observed; then 3 tests passed; lint and format passed. Command builders were tested without launching training or rollout.
+
+
+- Task 7.27 Steps 1–3: rig configs and MCU link compile, lint and format passed; no link or hardware was opened.
 
