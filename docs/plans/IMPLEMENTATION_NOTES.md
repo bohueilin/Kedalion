@@ -1,4 +1,4 @@
-Next task: G4 part verification.
+Next task: G5 Task 5.2 Step 1.
 
 # Implementation notes
 
@@ -160,3 +160,9 @@ public text: 0 problem(s).
 - Task 4.10: expected 11 failures observed; 11 passed; Gate 1 sweep 73 passed; lint passed; 51 files already formatted.
 - Task 4.11: expected missing-PLANTED import error observed; 6 passed; lint passed; 52 files already formatted.
 - Task 4.12: expected missing-evaluate_episode_dir import error observed; help output matched; 4 passed; Gate 1 sweep 83 passed; lint passed; 55 files already formatted. Fixture CLI output matched every verdict and exit=1.
+
+G4 part checks: 451 passed in 2.64s; All checks passed!; 102 files already formatted;
+public text: 0 problem(s).
+
+## G5 progress
+- Task 5.1: expected missing-safety-package error observed; 8 passed; lint passed; 3 files already formatted.
