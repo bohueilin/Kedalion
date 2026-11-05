@@ -1,4 +1,4 @@
-Next task: G7 Task 7.35 Step 16.
+Next task: G7 Task 7.36.
 
 # Implementation notes
 
@@ -669,4 +669,10 @@ public text: 0 problem(s).
   observed. Updated the two test calls to supply the actual selected digest
   required by Task 7.31; their assertions are unchanged. Then 9 passed
   (6 planned plus 3 commissioning-outcome regressions); lint and format passed.
+
+
+- Task 7.35 Steps 16–20: expected missing-envelope_check error observed;
+  then 10 passed (7 planned plus 3 regressions); lint and format passed.
+  Combined promotion/shadow/boundary scope: 35 passed. Step 21 is ready for
+  the owner, not executed: it depends on measured SHADOW and injection evidence.
 

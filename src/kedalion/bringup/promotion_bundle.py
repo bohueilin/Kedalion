@@ -29,18 +29,21 @@ that limit is TBD-measure (null) any difference counts, and G3 caps the verdict 
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from kedalion.bringup.config import Block1Config
 from kedalion.evidence.bundle import seal_bundle, verify_bundle
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.evidence.trace import write_chain
 from kedalion.exit_criteria import EXIT_DIR, load_exit_record, sha256sums_digest
 from kedalion.experiments.spec import Sha256
-from kedalion.gates.gate2_thresholds import Gate2Thresholds
+from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.promotion import InjectionRecord, evaluate_promotion
 
 NS_PER_MS = 1_000_000  # unit conversion
@@ -198,3 +201,66 @@ def write_promotion_bundle(
     }
     write_chain(bundle_dir / "steps.jsonl", [shadow_step, envelope_step, *injection_steps])
     return seal_bundle(bundle_dir, lambda d: evaluate_promotion(d, thresholds).to_json_dict())
+
+
+def envelope_check(args: argparse.Namespace) -> tuple[FrameCheck, dict[str, Any]]:
+    """Violation reasons of one predicted frame from G6's replay gate (kedalion cage replay's
+    model, cage, joint mapping, calibration ranges and payload; appendix Table 9), and the
+    check's inputs by SHA-256 and number for the bundle's envelope step."""
+    from kedalion.sim.cage_cli import _calibrations
+    from kedalion.sim.replay_setup import build_replay
+
+    setup = build_replay(
+        args.arms,
+        _calibrations(args.calibration),
+        sim_config=args.sim_config,
+        mapping=args.mapping,
+        base_offset_m=args.base_offset_m,
+        right_yaw_rad=args.right_yaw_rad,
+        payload_kg=args.payload_kg,
+    )
+    return setup.violations, setup.inputs
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from kedalion.sim.cage_cli import DEFAULT_MAPPING, DEFAULT_SIM_CONFIG
+
+    parser = argparse.ArgumentParser(prog="promotion_bundle")
+    parser.add_argument("--shadow", required=True, type=Path)
+    parser.add_argument("--session-dir", required=True, type=Path)
+    parser.add_argument("--injections", action="append", default=[], type=Path)
+    parser.add_argument("--bundle-dir", required=True, type=Path)
+    parser.add_argument("--arms", choices=("bimanual",), default="bimanual")
+    parser.add_argument("--calibration", action="append", default=[], metavar="UNIT=PATH")
+    parser.add_argument("--sim-config", default=DEFAULT_SIM_CONFIG)
+    parser.add_argument("--mapping", default=DEFAULT_MAPPING)
+    parser.add_argument("--base-offset-m", type=float, nargs=3, metavar=("X", "Y", "Z"))
+    parser.add_argument("--right-yaw-rad", type=float)
+    parser.add_argument("--payload-kg", type=float)
+    parser.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        check, inputs = envelope_check(args)
+        verdict = write_promotion_bundle(
+            args.bundle_dir,
+            args.shadow,
+            check,
+            args.injections,
+            root=args.root,
+            session_dir=args.session_dir,
+            thresholds=Gate2Thresholds.from_yaml(args.root / DEFAULT_THRESHOLDS_PATH),
+            divergence_limit=Block1Config.from_yaml(
+                args.root / "configs/bringup/block1.yaml"
+            ).shadow.divergence_limit,
+            envelope_inputs=inputs,
+        )
+    except (OSError, ValueError, KeyError) as error:
+        print(f"promotion_bundle: {error}")
+        return 2
+    print(json.dumps({k: verdict[k] for k in ("verdict", "driving_finding")}))
+    print(f"sealed {args.bundle_dir / 'verdict.json'}")
+    return 0 if verdict["verdict"] in ("PROVEN", "CONDITIONAL") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

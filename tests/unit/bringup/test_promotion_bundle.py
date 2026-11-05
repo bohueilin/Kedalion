@@ -1,4 +1,7 @@
+import argparse
+import hashlib
 import json
+import math
 import shutil
 import threading
 from pathlib import Path
@@ -11,6 +14,7 @@ from kedalion.bringup.promotion_bundle import (
     ShadowChunk,
     ShadowRecord,
     ShadowTick,
+    envelope_check,
     envelope_rows,
     injection_rows,
     tick_rows,
@@ -252,3 +256,41 @@ def test_an_injection_log_without_its_exit_record_is_refused(
             envelope_inputs=INPUTS,
         )
     assert not (root / "bundle").exists()
+
+
+def test_envelope_check_flags_a_frame_and_names_its_inputs(tmp_path, monkeypatch):
+    monkeypatch.chdir(REPO)  # G6's config paths are repo-relative
+    calibration = tmp_path / "calibration.json"
+    motors = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
+    calibration.write_text(
+        json.dumps(
+            {
+                m: {
+                    "id": i + 1,
+                    "drive_mode": 0,
+                    "homing_offset": 0,
+                    "range_min": 0,
+                    "range_max": 4095,
+                }
+                for i, m in enumerate(motors)
+            }
+        )
+    )
+    args = argparse.Namespace(
+        arms="bimanual",
+        calibration=[f"left={calibration}", f"right={calibration}"],
+        sim_config="configs/sim/cage.yaml",
+        mapping="configs/sim/joint_mapping.yaml",
+        base_offset_m=[0.0, -0.4, 0.0],  # test placement only (as in G6's CLI test)
+        right_yaw_rad=0.0,
+        payload_kg=0.0,
+    )
+    check, inputs = envelope_check(args)
+    digest = hashlib.sha256(calibration.read_bytes()).hexdigest()
+    assert inputs["calibration_sha256"] == {"left": digest, "right": digest}
+    assert (inputs["right_base_offset_m"], inputs["payload_kg"]) == ([0.0, -0.4, 0.0], 0.0)
+    frame = {f"{arm}_{m}.pos": 0.0 for arm in ("left", "right") for m in motors}
+    assert check(frame) == []
+    pan = math.degrees(0.6)  # G6's test pose: the fixed jaws interpenetrate
+    swung = frame | {"left_shoulder_pan.pos": pan, "right_shoulder_pan.pos": -pan}
+    assert "cage:gripper_gripper" in check(swung)
