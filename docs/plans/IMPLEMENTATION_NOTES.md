@@ -1,4 +1,4 @@
-Next task: G7 Task 7.43 Step 11.
+Next task: G7 Task 7.44.
 
 # Implementation notes
 
@@ -788,3 +788,7 @@ Copied the planned derivations: missing-module failure then 4 passed, lint and f
 ## G7 Task 7.43 Steps 6–10
 
 Observed the expected missing-main import error, then copied the sealed-record producer and CLI. Combined tests: 16 passed (plan 12 plus 3 prior nonpassing-exit regressions and 1 camera-specific regression); lint passed and 2 files already formatted.
+
+## G7 Task 7.43 Steps 11–14
+
+Copied the record-driver cage option. Compile and lint passed, 1 file already formatted; boundary tests: 22 passed. Step 14 derivation and evidence commit require owner session sidecars and are ready for the owner, not executed.

@@ -3,7 +3,11 @@
 `uv run --with macuvc==0.1.0 python -m kedalion.lerobot_adapters.record_driver record|shadow
  --session-dir S --session-id ID --supervising-human NAME --repo-id R --dataset-root D --task T
  --episodes N [--episode-time-s E --reset-time-s Z] [--policy-path P --train-repo-id R0
- --train-root D0]` from Terminal.app (macuvc needs the camera permission of the launching app).
+ --train-root D0] [--cage]` from Terminal.app (macuvc needs the camera permission of the
+launching app). --cage is for the Table 8e row 3 commissioning runs only: GuardedRobot screens
+every clamped target with G6's cage (kedalion_guarded.build_cage_check, refused while the base
+transform is TBD-measure or the joint mapping is not identified, Table 8a S9), a cage HOLD ends
+the session, and such runs use their own repo id and are never training data.
 
 Mirrors the parts of lerobot 0.6.1 record() it needs (scripts/lerobot_record.py:361-543):
 make_default_processors, aggregate_pipeline_dataset_features + create_initial_features +
@@ -99,6 +103,7 @@ from kedalion.lerobot_adapters.guarded_session import (
     restore_registers,
     start_supervisor,
 )
+from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
 from kedalion.lerobot_adapters.shadow_tap import ShadowTap
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
@@ -262,6 +267,7 @@ def main(argv=None) -> int:
     parser.add_argument("--policy-path")
     parser.add_argument("--train-repo-id")
     parser.add_argument("--train-root")
+    parser.add_argument("--cage", action="store_true")  # Table 8e row 3 commissioning only
     parser.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root, session = Path(args.root), Path(args.session_dir)
@@ -328,6 +334,7 @@ def main(argv=None) -> int:
     robot = GuardedRobot(
         sidecar,
         caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        cage_check=build_cage_check(root) if args.cage else None,  # Table 8e row 3 jogs (S9)
         liveness=LivenessMonitor(LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")),
         slot_ns=NS_PER_S // recording.fps,
     )
