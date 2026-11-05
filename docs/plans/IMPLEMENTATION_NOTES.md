@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 16.
+Next task: G7 Task 7.27 Step 19.
 
 # Implementation notes
 
@@ -434,4 +434,18 @@ public text: 0 problem(s).
   first failed and two non-rising controls passed; after correction all 4 passed.
   The new code needed one formatter adjustment; final compile, lint and format
   passed. All observations and clocks were fakes.
+
+
+- Task 7.27 Steps 16–18: planned main loop compile, lint and format passed.
+  Correction: the plan's finally block went straight to the e-stop prompt on
+  normal session end, contrary to design section 3.10 and appendix Table 8b
+  class B. Shutdown now runs the existing guarded PARK with a separate sidecar,
+  releases only after PARKED, and retains the e-stop fallback for failed PARK.
+  SHADOW first enters HOLD through its class-B edge, then its configured HOLD
+  bound enters PARKING; no operator event is fabricated. Four fake recording/
+  SHADOW tests first failed for the missing helper; all 8 driver regressions
+  then passed, including no release after an unmeasured-rest timeout. Combined
+  driver, supervision and boundary checks passed 48 tests; compile, lint and
+  format passed. Thermal baseline now runs for SHADOW as well as recording,
+  removing the plan's dataset-only bypass. No real driver or hardware ran.
 

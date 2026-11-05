@@ -53,3 +53,57 @@ def test_episode_accepts_non_rising_thermal_baseline(driver, monkeypatch, curren
     sidecar = SimpleNamespace(telemetry_log=log, read_telemetry=read)
     monkeypatch.setattr(driver.time, "perf_counter_ns", lambda: now)
     driver._thermal_baseline(sidecar, 1.0)
+
+
+@pytest.mark.parametrize("start", ["TELEOP_RECORD", "SHADOW"])
+@pytest.mark.parametrize("measured_rest", [True, False])
+def test_session_end_parks_before_release_or_leaves_hold(
+    driver, monkeypatch, tmp_path, fake_bimanual, start, measured_rest
+):
+    from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
+    from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+    from kedalion.safety.limiter import LimitsConfig
+    from kedalion.safety.liveness import LivenessConfig
+    from kedalion.safety.machine import READY_GUARDS, SupervisorMachine
+    from kedalion.safety.states import State
+
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    if measured_rest:
+        limits = limits.model_copy(
+            update={
+                "park": limits.park.model_copy(
+                    update={
+                        "rest_pose": {"follower_left": {"shoulder_pan": 0.0, "gripper": 10.0}},
+                        "rest_tolerance_gripper": 1.0,
+                        "still_max_step_arm_deg": 0.1,
+                        "still_max_step_gripper": 0.1,
+                    }
+                )
+            }
+        )
+    liveness = LivenessConfig.from_yaml(REPO / "configs/safety/liveness.yaml")
+    machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
+    open_session(machine, State(start), dict.fromkeys(READY_GUARDS, True))
+    supervisor = Supervisor(
+        machine,
+        SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml"),
+        limits,
+        liveness,
+    )
+    released = []
+    robot = GuardedRobot(
+        fake_bimanual,
+        dict.fromkeys(fake_bimanual.action_features, 5.0),
+        supervisor=supervisor,
+        release=lambda state: released.append((state, len(fake_bimanual.sent))),
+    )
+    monkeypatch.setattr(driver.time, "sleep", lambda seconds: None)
+    driver._park_at_end(robot, supervisor, 1.0 / liveness.loop_hz)
+    if measured_rest:
+        assert machine.state is State.PARKED
+        assert released == [(State.PARKED, len(fake_bimanual.sent))]
+    else:
+        assert machine.state is State.HOLD
+        assert released == []
+    assert fake_bimanual.sent
+    assert all(action == fake_bimanual.positions for action in fake_bimanual.sent)

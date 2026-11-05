@@ -23,7 +23,8 @@ machine enters TELEOP_RECORD (SHADOW for shadow) through ARM with the READY guar
 then reacts through that machine to liveness, the 1 Hz telemetry and Status (Table 8a S8/S14),
 the deadline and the e-stop monitoring contact, and feeds the heartbeat every tick; no episode
 starts at 55 C or above (S8), and the loop's deliberate pauses (prompts, thermal baseline,
-saving) restart the deadline and run inside McuLink.paused(). The closing e-stop prompt does
+saving) restart the deadline and run inside McuLink.paused(). Session end runs guarded PARK
+and releases only in PARKED; SHADOW follows its HOLD bound first. The fallback e-stop prompt does
 not: it repeats until the monitoring contact opens or the D-08 relay drops, and if nobody answers
 the beat stops after the Table 8b HOLD bound.
 
@@ -37,7 +38,8 @@ kedalion.bringup.gate1_records (appendix Table 6):
   and the session record goes to photometric_lock.json in the session directory and in the
   dataset's meta/ (Table 6); every saved episode reads the controls back again for its record;
 - thermal: before each episode the driver waits, holding, until a Present_Temperature reading at
-  least 60 s old exists (one reading per telemetry period, SidecarRobot.read_telemetry);
+  least 60 s old exists and refuses a rising baseline before record or SHADOW starts
+  (one reading per telemetry period, SidecarRobot.read_telemetry);
 - encoder: lerobot keeps a dropped-frame counter only in its StreamingVideoEncoder
   (datasets/video_utils.py:925, 1006-1009), which the frozen `streaming_encoding: false` does
   not build (datasets/lerobot_dataset.py:774-775); after save_episode the driver decodes the
@@ -49,15 +51,57 @@ thermal.keys).
 
 from __future__ import annotations
 
+import argparse
+import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
 
+import yaml
+from serial.tools import list_ports
+
+from kedalion.bringup.admission import (
+    admit_episode,
+    attempt_path,
+    finalize_attempt,
+    session_counts,
+)
+from kedalion.bringup.calibration import calibration_snapshot
+from kedalion.bringup.config import Block1Config
+from kedalion.bringup.gate import require_energize
 from kedalion.bringup.gate1_records import (
+    PhotometricConfig,
     baseline_wait_s,
+    encoder_mismatch,
     grey_level,
+    photometric_lock,
 )
 from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE, gate1_episode
+from kedalion.bringup.limits import caps_for_mode
+from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+from kedalion.bringup.shadow import checkpoint_sha256, shadow_record
+from kedalion.bringup.storage import load_recording_config
+from kedalion.bringup.supervision import TORQUE_OFF, Level, SupervisorConfig
+from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.exit_criteria import exit_record_path, load_exit_record
+from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+from kedalion.lerobot_adapters.guarded_session import (
+    apply_timeouts,
+    calibration_matches,
+    heartbeat,
+    mode_writer,
+    preflight,
+    ready_guards,
+    releaser,
+    restore_registers,
+    start_supervisor,
+)
+from kedalion.lerobot_adapters.rig_lerobot import build_configs
+from kedalion.lerobot_adapters.shadow_tap import ShadowTap
+from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
+from kedalion.safety.states import State
 
 
 def _gate1(root: Path):
@@ -154,3 +198,326 @@ def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, tas
         return [dict(zip(names, map(float, row), strict=True)) for row in rows]
 
     return predict
+
+
+def _park_at_end(robot, supervisor, period_s: float) -> None:
+    """Normal end is class B (Table 8b). SHADOW first enters HOLD, whose existing
+    configured bound enters PARKING. A failed PARK stays in HOLD for the e-stop fallback.
+    Release only after the guarded PARK has observed rest and stillness."""
+    if supervisor is None:
+        return
+    robot.check_estop()
+    supervisor.react(Level.PARK, "SESSION_END", robot.ticks)
+    robot.idle()
+    parking = robot.state is State.PARKING
+    while robot.state in {State.HOLD, State.PARKING}:
+        robot.get_observation()
+        robot.hold_tick()
+        if parking and robot.state is State.HOLD:
+            break
+        parking = parking or robot.state is State.PARKING
+        time.sleep(period_s)
+    if robot.state is State.PARKED:
+        robot.hold_tick()  # AT_REST was observed in the preceding tick; now release once.
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="record_driver")
+    parser.add_argument("mode", choices=["record", "shadow"])
+    for flag in (
+        "--session-dir",
+        "--session-id",
+        "--supervising-human",
+        "--repo-id",
+        "--dataset-root",
+        "--task",
+    ):
+        parser.add_argument(flag, required=True)
+    parser.add_argument("--episodes", type=int, required=True)
+    parser.add_argument("--episode-time-s", type=float, default=60.0)  # DatasetRecordConfig default
+    parser.add_argument("--reset-time-s", type=float, default=60.0)  # DatasetRecordConfig default
+    parser.add_argument("--policy-path")
+    parser.add_argument("--train-repo-id")
+    parser.add_argument("--train-root")
+    parser.add_argument("--root", default=".")
+    args = parser.parse_args(argv)
+    root, session = Path(args.root), Path(args.session_dir)
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ.pop("HF_TOKEN", None)
+    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
+    readback_path = exit_record_path(session, "S7-01-register-readback")  # Table 8d guard 7
+    readback = load_exit_record(readback_path) if readback_path.is_file() else None
+    if readback is None or readback.outcome != "PASS" or readback.run_id != args.session_id:
+        # connect(calibrate=False) skips lerobot's is_calibrated check (so_follower.py:98-103)
+        raise SystemExit(f"{readback_path}: register read-back not PASS for {args.session_id}")
+    try:  # appendix Table 5 timeouts from Week-0 row 15; D-09 values measured (Table 2)
+        preflight(root, "TELEOP")
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"session refused before energizing: {error}") from error
+    recording = load_recording_config(root / "configs/data/recording.yaml")
+    rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
+    sidecar_cfg = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text(encoding="utf-8"))
+    ports = bind_ports(
+        load_port_identities(root / "configs/robots/ports.yaml"), list_ports.comports()
+    )
+    photometric = PhotometricConfig.from_yaml(root / "configs/data/photometric.yaml")
+    locks = {camera.name: photometric.lock(camera.name) for camera in rig.cameras}
+    written = {name: dict(lock.controls) for name, lock in locks.items()}
+    lux = (  # Table 6 lock verification: read at the grey card with the arms parked (S4)
+        float(input("Grey card, step lamp OFF: lux meter reading: ")),
+        float(input("Grey card, step lamp ON: lux meter reading: ")),
+    )
+    telemetry_period_s = sidecar_cfg["telemetry_every_ticks"] / recording.fps
+
+    from lerobot.configs.video import RGBEncoderConfig
+    from lerobot.datasets import (
+        LeRobotDataset,
+        VideoEncodingManager,
+        aggregate_pipeline_dataset_features,
+        create_initial_features,
+    )
+    from lerobot.processor import make_default_processors
+    from lerobot.robots import make_robot_from_config
+    from lerobot.scripts.lerobot_record import record_loop
+    from lerobot.teleoperators import make_teleoperator_from_config
+    from lerobot.utils.constants import HF_LEROBOT_CALIBRATION  # utils/constants.py:76-77
+    from lerobot.utils.feature_utils import combine_feature_dicts
+    from lerobot.utils.keyboard_input import init_keyboard_listener
+    from lerobot.utils.utils import init_logging
+
+    from kedalion.hardware.uvc_lock import lock_camera, read_camera  # needs macuvc
+
+    # Console at INFO as lerobot's record() starts (scripts/lerobot_record.py:368): importing
+    # lerobot already gave the root logger a stderr handler (utils/import_utils.py:65), so the
+    # DEBUG retry records retry_counter() enables would otherwise print on the terminal.
+    init_logging()
+
+    robot_cfg, teleop_cfg = build_configs(rig, ports)
+    inner = make_robot_from_config(robot_cfg)
+    teleop = make_teleoperator_from_config(teleop_cfg)
+    sidecar = SidecarRobot(
+        inner,
+        sidecar_cfg["status_every_ticks"],
+        sidecar_cfg["telemetry_every_ticks"],
+        sidecar_cfg["telemetry_registers"],
+        frame_hash_stride=sidecar_cfg["frame_hash_stride"],
+    )
+    robot = GuardedRobot(
+        sidecar,
+        caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        liveness=LivenessMonitor(LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")),
+        slot_ns=NS_PER_S // recording.fps,
+    )
+    tap = None
+    if args.mode == "shadow":
+        tap = ShadowTap(
+            robot,
+            _policy_predictor(args.policy_path, args.train_repo_id, args.train_root, args.task),
+        )
+    loop_robot = tap or robot
+    t_proc, r_proc, o_proc = make_default_processors()
+    dataset = None
+    if args.mode == "record":
+        features = combine_feature_dicts(
+            aggregate_pipeline_dataset_features(
+                pipeline=t_proc,
+                initial_features=create_initial_features(action=inner.action_features),
+                use_videos=True,
+            ),
+            aggregate_pipeline_dataset_features(
+                pipeline=o_proc,
+                initial_features=create_initial_features(observation=inner.observation_features),
+                use_videos=True,
+            ),
+        )
+        dataset = LeRobotDataset.create(
+            args.repo_id,
+            recording.fps,
+            root=args.dataset_root,
+            robot_type=inner.name,
+            features=features,
+            use_videos=True,
+            image_writer_threads=4 * len(inner.cameras),  # lerobot default 4 threads per camera
+            rgb_encoder=RGBEncoderConfig(**recording.rgb_encoder.model_dump()),
+            streaming_encoding=recording.streaming_encoding,
+        )
+    qa_path, qa_cfg = _gate1(root)
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    ledger = session / "gate1_ledger.jsonl"
+    cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
+    dataset_calibration = _present(calibration_snapshot(cal_root, rig))  # this session's epoch
+    listener = link = supervisor = None
+    try:
+        link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
+        teleop.connect()
+        loop_robot.connect(calibrate=False)
+        apply_timeouts(root, inner)
+        restore_registers(root, inner, "TELEOP", session / "registers" / f"{stamp}.json")
+        supervisor_cfg = SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
+        guards = ready_guards(sidecar.read_telemetry(), supervisor_cfg, calibration_matches(root))
+        start = State.SHADOW if args.mode == "shadow" else State.TELEOP_RECORD
+        log = session / "transitions" / f"{stamp}.jsonl"
+        supervisor = start_supervisor(root, log, start, guards, supervisor_cfg)
+        robot.supervise(
+            supervisor,
+            releaser(inner),
+            mode_writer(root, inner),
+            estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
+            on_tick=link.feed,
+        )
+        uvc_readback = {
+            name: lock_camera(lock.uvc_name, lock.uvc_serial, written[name])
+            for name, lock in locks.items()
+        }
+        with link.paused():
+            grey = _grey_card_step(inner.cameras, locks)
+        session_locks = {
+            name: photometric_lock(written[name], uvc_readback[name], lux, grey[name]).model_dump()
+            for name in locks
+        }
+        lock_file = canonical_json_bytes({"session_id": args.session_id, "locks": session_locks})
+        (session / "photometric_lock.json").write_bytes(lock_file + b"\n")
+        if dataset:  # Table 6: meta/photometric_lock.json present in the dataset
+            (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
+        listener, events = init_keyboard_listener()
+        with VideoEncodingManager(dataset) if dataset else _null():
+            saved, attempt = 0, 1
+            while saved < args.episodes and not events["stop_recording"]:
+                k = dataset.num_episodes if dataset else saved
+                path = attempt_path(session, "episode", k, attempt)
+                with link.paused():
+                    _thermal_baseline(sidecar, telemetry_period_s)
+                refusal = robot.episode_start_refusal(sidecar.read_telemetry())
+                if refusal:
+                    print(f"no new episode: {refusal}; let the followers cool, then a new session")
+                    break
+                sidecar.open_sidecar(path, "record", k)
+                robot.idle()  # the pause before this loop was deliberate (saving, baseline)
+                record_loop(
+                    robot=loop_robot,
+                    events=events,
+                    fps=recording.fps,
+                    teleop_action_processor=t_proc,
+                    robot_action_processor=r_proc,
+                    robot_observation_processor=o_proc,
+                    dataset=dataset,
+                    teleop=teleop,
+                    control_time_s=args.episode_time_s,
+                    single_task=args.task,
+                )
+                sidecar.close_sidecar()
+                if robot.holding:
+                    print(
+                        f"HOLD latched ({robot.hold_reason}); the session ends after this episode"
+                    )
+                    events["stop_recording"] = True
+                if not events["stop_recording"]:
+                    sidecar.open_sidecar(attempt_path(session, "reset", k, attempt), "reset", k)
+                    robot.idle()
+                    record_loop(
+                        robot=loop_robot,
+                        events=events,
+                        fps=recording.fps,
+                        teleop_action_processor=t_proc,
+                        robot_action_processor=r_proc,
+                        robot_observation_processor=o_proc,
+                        teleop=teleop,
+                        control_time_s=args.reset_time_s,
+                        single_task=args.task,
+                    )
+                    sidecar.close_sidecar()
+                if events["rerecord_episode"] or robot.holding:
+                    events["rerecord_episode"] = events["exit_early"] = False
+                    if dataset:
+                        dataset.clear_episode_buffer()
+                    finalize_attempt(path, saved=False)
+                    attempt += 1
+                    continue
+                with link.paused():  # saving, decoding and Gate 1 are a deliberate wait
+                    if dataset:
+                        dataset.save_episode()
+                        recorded, decoded = episode_decode_counts(dataset)
+                    final = finalize_attempt(path, saved=True)
+                    if dataset:
+                        after = {
+                            name: read_camera(lock.uvc_name, lock.uvc_serial, list(written[name]))
+                            for name, lock in locks.items()
+                        }
+                        fields = {
+                            "episode_index": k,
+                            "session_id": args.session_id,
+                            "task": args.task,
+                            "fps": recording.fps,
+                            "camera_fps": {camera.name: camera.fps for camera in rig.cameras},
+                            "calibration_sha256": _present(calibration_snapshot(cal_root, rig)),
+                            "dataset_calibration_sha256": dataset_calibration,
+                            "telemetry_log": sidecar.telemetry_log,
+                            "photometric_locks": {
+                                name: photometric_lock(written[name], after[name], lux, grey[name])
+                                for name in locks
+                            },
+                            "encoder_dropped_frames": encoder_mismatch(recorded, decoded),
+                        }
+                        episode_dir = session / "gate1" / f"episode_{k:06d}"
+                        verdict = admit_episode(
+                            final, k, None, qa_cfg, qa_path, ledger, _evaluate(episode_dir, fields)
+                        )
+                        print(f"episode {k}: Gate 1 {verdict}")
+                saved, attempt = saved + 1, 1
+    finally:
+        with link.paused() if link is not None else _null():
+            sidecar.close_sidecar()
+            if dataset:
+                dataset.finalize()
+        if supervisor is not None:
+            sidecar.open_sidecar(session / "sidecar" / f"shutdown_{stamp}.jsonl", "shutdown", None)
+            try:
+                _park_at_end(robot, supervisor, 1.0 / recording.fps)
+            except Exception as error:  # noqa: BLE001 (failed PARK uses the e-stop fallback)
+                print(f"session-end PARK failed: {type(error).__name__}: {error}")
+            finally:
+                sidecar.close_sidecar()
+        # Table 8c: torque off only in PARKED, IDLE (machine not started) or E_STOP_ACTIVE
+        holding = robot.state is not None and robot.state not in TORQUE_OFF
+        if holding:  # PARK did not complete: require the e-stop before closing the heartbeat
+            # Outside the pause: unanswered, the beat stops after the Table 8b HOLD bound and
+            # the D-08 relay opens; Enter alone never disconnects a holding follower.
+            while link.monitor_closed is not False and link.armed:
+                input(
+                    "Followers are holding. Supervising human: press the e-stop now "
+                    "(E_STOP_ACTIVE; Table 8b class D onto the padded table); hands stay out of "
+                    "both envelopes (S4). Then press Enter to disconnect: "
+                )
+            robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
+        if loop_robot.is_connected:
+            try:
+                loop_robot.disconnect()
+            except ConnectionError as error:  # after the e-stop the servos no longer answer
+                print(f"disconnect after the e-stop: {error}")
+        if teleop.is_connected:
+            teleop.disconnect()
+        if link is not None:
+            link.close()
+        if listener is not None:
+            listener.stop()
+    if dataset:
+        print(session_counts(ledger))
+    if tap is not None:
+        horizons = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").shadow.horizons
+        record = shadow_record(tap, horizons, checkpoint_sha256(Path(args.policy_path)))
+        (session / "shadow.json").write_bytes(canonical_json_bytes(record) + b"\n")
+        divergence = record["divergence"].items()
+        print({h: {k: v["p99"] for k, v in keys.items()} for h, keys in divergence})
+    return 0
+
+
+class _null:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
