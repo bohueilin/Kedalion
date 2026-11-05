@@ -1,0 +1,19 @@
+# Python and tool caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Lab data and scratch: never committed (design 4.6; sandbox/ is NOT EVIDENCE)
+artifacts/
+datasets/
+sandbox/
+
+# Local environment and OS files
+.env
+.DS_Store
+MUJOCO_LOG.TXT

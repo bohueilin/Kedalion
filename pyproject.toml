@@ -1,0 +1,44 @@
+[project]
+name = "kedalion-lab"
+version = "0.1.0"
+description = "Personal bimanual SO-ARM101 imitation-learning lab with gated, hash-chained evidence"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mujoco==3.17.0",
+    "numpy>=2.0,<2.3",
+    "pydantic>=2",
+    "PyYAML",
+]
+
+[project.optional-dependencies]
+robot = ["lerobot[feetech,core_scripts]==0.6.1"]
+train = ["lerobot[feetech,core_scripts,training]==0.6.1"]
+
+[dependency-groups]
+dev = ["pytest>=9.2", "ruff==0.17.3"]
+
+[project.scripts]
+kedalion = "kedalion.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kedalion"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--import-mode=importlib"]
+markers = [
+    "hardware: needs the powered rig and a named supervising human; never runs in CI",
+    "mps: needs Apple MPS",
+    "slow: takes longer than about a minute",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP", "W"]
