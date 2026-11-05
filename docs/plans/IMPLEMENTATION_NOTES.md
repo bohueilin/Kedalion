@@ -1,4 +1,4 @@
-Next task: G7 Task 7.45.
+Next task: G7 Task 7.45 Step 7.
 
 # Implementation notes
 
@@ -824,3 +824,7 @@ Observed the expected unsupported-bench failure (1 failed, 2 passed), then added
 ## G7 Task 7.44 Steps 34–38
 
 Copied the heartbeat relay precondition; compile and lint passed, 1 file already formatted. Steps 37–38 MCU flashing, bench rows 18–19 and power-loss observation are ready for the owner, not executed. No USB or serial devices enumerated, connected or powered.
+
+## G7 Task 7.45 Steps 1–6
+
+Copied the range config and tests, observed the missing-module error, then copied the range check, record and freeze. Tests: 4 passed; lint passed and 2 files already formatted. All choice values are synthetic test data; the owner decision is still pending.

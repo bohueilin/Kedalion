@@ -24,3 +24,10 @@ grasp:  # gripper Protection_Current, Overload_Torque and the class C threshold 
   percentile: 0.95  # Table 2 addr 28 and 36: p95 of the measured grasp current / duty
   margin: 1.3  # Table 2 addr 28 and 36: ceil(1.3 x p95 ...)
   current_bounds: [140, 415]  # Table 2 addr 28: the gripper value bounded [140, 415]
+owner_ranges:  # follower values Table 2 gives as ranges, chosen by the owner (kedalion.bringup.owner_ranges)
+  arm_joints:  # every follower motor of configs/safety/registers.yaml but the gripper
+    Protection_Current: [300, 350]  # Table 2 addr 28: arm joints 300-350 (6.5 mA units)
+    Protective_Torque: [20, 35]  # Table 2 addr 34: arm joints 20-35 (%)
+    Overload_Torque: [60, 70]  # Table 2 addr 36: arm joints 60-70 (%)
+  gripper:
+    Protection_Time: [30, 100]  # Table 2 addr 35: gripper 30-100 (10 ms) per D-07 (short)
