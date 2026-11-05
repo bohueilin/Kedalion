@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from kedalion.gates.verdicts import Finding, Gate2Verdict, Severity
 
@@ -70,3 +70,34 @@ def assemble(
         findings=tuple(findings),
         measurements=measurements,
     )
+
+
+def _short(exc: Exception) -> str:
+    if isinstance(exc, ValidationError):
+        first = exc.errors()[0]
+        location = ".".join(str(part) for part in first["loc"]) or "<root>"
+        return f"{location}: {first['msg']}"
+    return type(exc).__name__
+
+
+def read_json[M: BaseModel](bundle_dir: Path, name: str, model: type[M]) -> M:
+    try:
+        return model.model_validate_json((bundle_dir / name).read_bytes())
+    except (OSError, ValueError) as exc:
+        raise InvalidEvidence("evidence.parse", f"{name}: {_short(exc)}") from exc
+
+
+def read_jsonl[M: BaseModel](bundle_dir: Path, name: str, model: type[M]) -> list[M]:
+    try:
+        lines = (bundle_dir / name).read_bytes().split(b"\n")
+    except OSError as exc:
+        raise InvalidEvidence("evidence.parse", f"{name}: {_short(exc)}") from exc
+    if lines[-1] == b"":
+        lines.pop()
+    records: list[M] = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            records.append(model.model_validate_json(line))
+        except ValueError as exc:
+            raise InvalidEvidence("evidence.parse", f"{name} line {number}: {_short(exc)}") from exc
+    return records
