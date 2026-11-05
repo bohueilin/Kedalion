@@ -1,4 +1,4 @@
-Next task: G7 Task 7.17 Step 1.
+Next task: G7 Task 7.18 Step 1.
 
 # Implementation notes
 
@@ -332,3 +332,12 @@ public text: 0 problem(s).
 
 
 - Task 7.16: expected missing-module error observed; then 4 fixture-based tests passed; lint and format passed.
+
+- Task 7.17: 22 boundary tests passed in 0.97s.
+  Correction: the protocol's row-13 description repeated the last-good-read
+  latency error. Updated it to the first proven all-unreadable read completion,
+  matching the Table 8a S2 corrections in Tasks 7.12 and 7.15.
+  Steps 4 and 5 are ready for the owner, not executed: procurement/gate records
+  require actual evidence, and the EEM freeze requires the owner's sign-off.
+  These procedures do not block subsequent local code under the continuation decision.
+
