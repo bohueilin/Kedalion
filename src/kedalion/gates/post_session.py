@@ -9,17 +9,26 @@ fault-terminated and timed-out episodes count as failures. Guardrails are non-co
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from kedalion.experiments.spec import (
     ConditionName,
+    ExperimentSpec,
+    FrozenSpecMismatch,
     IcId,
     Sha256,
     UtcTimestamp,
+    check_frozen,
 )
+from kedalion.gates.gate2_common import (
+    InvalidEvidence,
+)
+from kedalion.gates.gate2_thresholds import Gate2Thresholds
 from kedalion.gates.verdicts import Finding, Severity
 
 POST_SESSION_FILES = (
@@ -75,3 +84,68 @@ def _hard(finding_id: str, message: str) -> Finding:
 
 def _utc(value: str) -> datetime:
     return datetime.fromisoformat(value)
+
+
+def _check_bindings(
+    bundle_dir: Path,
+    thresholds: Gate2Thresholds,
+    session: SessionHeader,
+    spec: ExperimentSpec,
+) -> None:
+    digest = thresholds.digest()
+    if digest != session.gate_thresholds_digest or digest != spec.gate_thresholds_digest:
+        raise InvalidEvidence(
+            "thresholds.version",
+            f"session or spec binds other thresholds than version "
+            f"{thresholds.gate_thresholds_version} ({digest})",
+        )
+    try:
+        check_frozen(spec, bundle_dir / "eval_spec.json")
+    except FrozenSpecMismatch as exc:
+        raise InvalidEvidence("spec.digest", str(exc)) from exc
+    if spec.digest() != session.spec_digest:
+        raise InvalidEvidence(
+            "spec.digest",
+            f"session binds spec {session.spec_digest}, eval_spec.json is {spec.digest()}",
+        )
+
+
+def _check_rollouts(
+    spec: ExperimentSpec, rollouts: list[RolloutRecord], aa_rows: list[AARecord]
+) -> None:
+    frozen_at = _utc(spec.frozen_at_utc)
+    early = [r.started_at_utc for r in [*rollouts, *aa_rows] if _utc(r.started_at_utc) <= frozen_at]
+    if early:
+        raise InvalidEvidence(
+            "spec.after_rollout",
+            f"{len(early)} rollouts started at or before the spec froze",
+        )
+    if [r.episode_ix for r in rollouts] != list(range(len(rollouts))):
+        raise InvalidEvidence(
+            "rollouts.sequence",
+            "rollouts.jsonl episode_ix values are not 0..n-1 in order",
+        )
+    foreign = sorted(
+        {r.checkpoint_digest for r in [*rollouts, *aa_rows]} - {spec.checkpoint_digest}
+    )
+    if foreign:
+        raise InvalidEvidence(
+            "rollouts.checkpoint",
+            f"rollouts ran checkpoints outside the spec: {foreign}",
+        )
+    planned = {plan.name: Counter(plan.schedule) for plan in spec.conditions}
+    observed: dict[str, Counter[str]] = {}
+    for r in rollouts:
+        observed.setdefault(r.condition, Counter())[r.ic_id] += 1
+    if observed != planned:
+        counts = {
+            name: (
+                planned.get(name, Counter()).total(),
+                observed.get(name, Counter()).total(),
+            )
+            for name in sorted(set(planned) | set(observed))
+        }
+        raise InvalidEvidence(
+            "rollouts.schedule",
+            f"rollouts differ from the frozen schedule (planned, observed): {counts}",
+        )

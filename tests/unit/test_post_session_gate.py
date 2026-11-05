@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from kedalion.gates.gate2_common import InvalidEvidence
 from kedalion.gates.gate2_thresholds import Gate2Thresholds
 from kedalion.gates.planted_gate2 import (
     post_session_content,
@@ -13,6 +14,8 @@ from kedalion.gates.post_session import (
     AARecord,
     RolloutRecord,
     SessionHeader,
+    _check_bindings,
+    _check_rollouts,
 )
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.yaml"
@@ -48,3 +51,23 @@ def test_fixture_rows_parse_as_post_session_records(thresholds: Gate2Thresholds)
     assert {AARecord.model_validate(row).alias for row in content.aa_rows} == {"AA_1", "AA_2"}
     with pytest.raises(ValidationError):
         RolloutRecord.model_validate({**content.rollouts[0], "operator": "P1"})
+
+
+def test_bindings_and_schedule_checks_reject_drift(
+    tmp_path: Path, thresholds: Gate2Thresholds
+) -> None:
+    content = post_session_content(thresholds)
+    assert content.rollouts is not None and content.aa_rows is not None
+    bundle = write_post_session(tmp_path, content)
+    session = SessionHeader.model_validate(content.session)
+    rollouts = [RolloutRecord.model_validate(row) for row in content.rollouts]
+    aa_rows = [AARecord.model_validate(row) for row in content.aa_rows]
+    _check_bindings(bundle, thresholds, session, content.spec)
+    _check_rollouts(content.spec, rollouts, aa_rows)
+    other = session.model_copy(update={"spec_digest": "0" * 64})
+    with pytest.raises(InvalidEvidence) as bound:
+        _check_bindings(bundle, thresholds, other, content.spec)
+    assert bound.value.finding.id == "spec.digest"
+    with pytest.raises(InvalidEvidence) as short:
+        _check_rollouts(content.spec, rollouts[:-1], aa_rows)
+    assert short.value.finding.id == "rollouts.schedule"
