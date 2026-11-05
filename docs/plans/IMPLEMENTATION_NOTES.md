@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 19.
+Next task: G7 Task 7.44 Step 24.
 
 # Implementation notes
 
@@ -808,3 +808,7 @@ Copied the firmware page. Boundary tests: 22 passed. Flashing and bench measurem
 ## G7 Task 7.44 Steps 14–18
 
 Observed the expected missing-serial collection error. Replaced the MCU link as planned with injected-serial support and lazy pyserial import. Round-trip plus firmware tests: 11 passed; lint passed and 2 files already formatted. All serial exchanges used the fake wire.
+
+## G7 Task 7.44 Steps 19–23
+
+Observed the missing-module error then copied the bench checks and ARM gate. Unit tests: 6 passed; boundary: 22 passed; lint passed and 2 files already formatted.
