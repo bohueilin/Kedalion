@@ -13,7 +13,7 @@ from kedalion.bringup.selftest import (
 from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
 from kedalion.gates.promotion import InjectionRecord
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
-from kedalion.lerobot_adapters.selftest import run_stalls
+from kedalion.lerobot_adapters.selftest import run_deaths, run_stalls
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.machine import FAULT_CLEARED, READY_GUARDS, SupervisorMachine
@@ -207,3 +207,23 @@ def test_resume_rechecks_current_registers_read_only_before_every_ready(
         assert supervisor.state is State.HOLD
         buses["follower_right"].registers[register]["shoulder_pan"] -= 1
     assert all(bus.calls and all(c[0] == "read" for c in bus.calls) for bus in buses.values())
+
+
+def test_row7_policy_death_drains_holds_then_latches_never_torque_off(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    robot, supervisor, new_feed, clock = guarded(tmp_path, fake_bimanual, policy_fakes)
+    trials = run_deaths(
+        robot,
+        supervisor,
+        new_feed,
+        GUARDS,
+        [3, 5],
+        wait=clock.tick,
+        torque_on=lambda: True,
+        max_latency=2,
+        seed=11,
+        grace_ticks=GRACE,
+    )
+    assert [(t["played_on"], t["missed"]) for t in trials] == [(True, False), (True, False)]
+    assert all(t["hold_tick"] == t["deadline_tick"] < t["fault_tick"] for t in trials)

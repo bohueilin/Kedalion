@@ -32,6 +32,7 @@ from typing import Any
 
 from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.selftest import (
+    death_trial,
     stall_trial,
 )
 from kedalion.bringup.supervision import Supervisor, ready_voltage, resume_session
@@ -111,5 +112,50 @@ def run_stalls(
                 injection_class=injection_class,
             )
         )
+        _resume(robot, supervisor, guards)
+    return trials
+
+
+def run_deaths(
+    robot: Any,
+    supervisor: Supervisor,
+    new_feed: Callable[[], PolicyFeed],
+    guards: Mapping[str, bool],
+    kill_after: Sequence[int],
+    *,
+    wait: Callable[[], None],
+    torque_on: Callable[[], bool],
+    max_latency: int,
+    seed: int,
+    grace_ticks: int,
+) -> list[dict[str, Any]]:
+    """Row 7: n ticks of play, SIGKILL with a chunk committed, ticks until FAULT_LATCHED."""
+    trials = []
+    for alive_ticks in kill_after:
+        feed = new_feed()  # a fresh policy process for every trial
+        step = _steps(feed, robot, alive_ticks + 1, wait)[-1]
+        while feed.link.in_flight or not step.played:
+            step = _steps(feed, robot, 1, wait)[0]
+        feed.link.kill()  # appendix Table 8e row 7: kill -9 the policy process mid-chunk
+        before, empty = len(supervisor.reactions), []
+        for _ in range(step.queued + grace_ticks + max_latency + 2):
+            if not (s := _steps(feed, robot, 1, wait)[0]).played:
+                empty.append(s.tick)
+            if supervisor.state is State.FAULT_LATCHED:
+                break
+        trials.append(
+            death_trial(
+                step.tick,
+                step.queued,
+                empty,
+                supervisor.reactions[before:],
+                miss_ticks=supervisor.liveness.policy_deadline_miss_ticks,
+                max_latency=max_latency,
+                grace_ticks=grace_ticks,
+                torque_on_after=torque_on(),
+                seed=seed,
+            )
+        )
+        feed.link.close()
         _resume(robot, supervisor, guards)
     return trials

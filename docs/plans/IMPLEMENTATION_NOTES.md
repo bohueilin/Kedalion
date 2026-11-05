@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 29.
+Next task: G7 Task 7.34 Step 34.
 
 # Implementation notes
 
@@ -608,4 +608,10 @@ public text: 0 problem(s).
   for EEPROM, calibration and session torque fields, with only read calls.
   Six tests passed (3 planned plus 3 regressions); lint and format passed.
   Step 34 will bind this required callback to the rig session.
+
+
+- Task 7.34 Steps 29–33: expected missing-run_deaths import error observed;
+  copied caller then required the grace_ticks argument added above. Passed its
+  existing configured value; 7 tests passed (4 planned plus 3 regressions);
+  lint and format passed. No process on a rig was killed.
 
