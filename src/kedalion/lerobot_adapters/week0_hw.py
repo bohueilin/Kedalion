@@ -21,12 +21,18 @@ from pathlib import Path
 from serial import Serial
 from serial.tools import list_ports
 
+from kedalion.bringup.checks import (
+    bus_bench_report,
+    firmware_census,
+    p999_criterion,
+)
 from kedalion.bringup.config import Week0Config
 from kedalion.bringup.estop import analyze_estop_trace
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.rig import bind_ports, load_port_identities
-from kedalion.lerobot_adapters.feetech_bus import open_feetech_bus
+from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, open_feetech_bus
+from kedalion.safety.liveness import LivenessConfig
 
 FOLLOWERS = ("follower_left", "follower_right")
 ALL_BUSES = ("follower_left", "follower_right", "leader_left", "leader_right")
@@ -196,3 +202,93 @@ def estop(args) -> int:
             **common,
         )
     return 0 if not result.failed else 1
+
+
+def firmware(args) -> int:
+    root = Path(args.root)
+    require_energize(root, args.supervising_human)
+    readings = {}
+    for name, port in _ports(root, ALL_BUSES).items():
+        # no handshake: it raises on mixed firmware within one bus (lerobot
+        # motors/feetech/feetech.py:145-157), and the census must record that case
+        bus = open_feetech_bus(port, handshake=False)
+        major = bus.sync_read("Firmware_Major_Version", normalize=False)
+        minor = bus.sync_read("Firmware_Minor_Version", normalize=False)
+        readings[name] = {m: (int(major[m]), int(minor[m])) for m in SO101_MOTORS}
+        bus.disconnect(disable_torque=False)
+    census = firmware_census(readings)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(
+        evidence,
+        {
+            "firmware.json": {
+                "readings": {b: {m: list(v) for m, v in r.items()} for b, r in readings.items()},
+                "census": census,
+            }
+        },
+    )
+    print(json.dumps(census))
+    outcome = _record(
+        root,
+        evidence,
+        criterion="week0-14-firmware-census",
+        threshold=1.0,
+        unit="distinct versions",
+        comparator="==",
+        run_id=args.run_id,
+        label="doc-stated appendix Table 1.24 (homogeneous firmware)",
+        measured_value=float(census["distinct"]),
+    )
+    return 0 if outcome == "PASS" else 1
+
+
+def bench(args) -> int:
+    root, cfg = (
+        Path(args.root),
+        Week0Config.from_yaml(Path(args.root) / "configs/bringup/week0.yaml"),
+    )
+    require_energize(root, args.supervising_human)
+    buses = {name: open_feetech_bus(port) for name, port in _ports(root, FOLLOWERS).items()}
+    cycles = []
+    for _ in range(cfg.bus.bench_cycles):
+        cycle = {}
+        for name, bus in buses.items():
+            t0 = time.perf_counter_ns()
+            try:
+                bus.sync_read("Present_Position", normalize=False)
+                cycle[name] = time.perf_counter_ns() - t0
+            except ConnectionError:
+                cycle[name] = None
+        cycles.append(cycle)
+    liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+    report = bus_bench_report(cycles, FOLLOWERS, cfg.bus, liveness)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(evidence, {"bus_bench.json": {"cycles": cycles, "report": report}})
+    print(json.dumps(report["per_bus"], indent=1))
+    if any(report["failures"].values()):
+        print(f"read failures {report['failures']}: fix the bus, re-run; no exit record written")
+        return 1
+    for name in FOLLOWERS:  # the serial timeout input of the Block-1 drivers (Table 5)
+        _record(
+            root,
+            evidence,
+            criterion=p999_criterion(name),
+            threshold="TBD-measure",
+            comparator="record",
+            unit="ms",
+            label="TBD-measure appendix Table 5 healthy sync_read p99.9 (serial timeout input)",
+            measured_value=report["per_bus"][name]["p999"],
+            run_id=args.run_id,
+        )
+    outcome = _record(
+        root,
+        evidence,
+        criterion="week0-15-bus-timing",
+        threshold=cfg.bus.two_bus_read_p99_ms_max,
+        unit="ms",
+        comparator="<=",
+        label="computed appendix Table 5 (2 follower sync_reads, p99)",
+        measured_value=report["pair_ms"]["p99"],
+        run_id=args.run_id,
+    )
+    return 0 if outcome == "PASS" else 1

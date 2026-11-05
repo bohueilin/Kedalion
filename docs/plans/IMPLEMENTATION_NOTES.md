@@ -1,4 +1,4 @@
-Next task: G7 Task 7.15 Step 7.
+Next task: G7 Task 7.15 Step 10.
 
 # Implementation notes
 
@@ -317,3 +317,5 @@ public text: 0 problem(s).
   feetech_bus and week0_hw imports passed with HF_HUB_OFFLINE=1. The core environment
   remains separate. No hardware connection or enumeration was performed.
 
+
+- Task 7.15 Steps 7–9: firmware and bus benchmark captures compile, lint and format passed; commands were not executed.
