@@ -1,15 +1,23 @@
 from pathlib import Path
 
+from kedalion.bringup.limits import caps_for_mode
+from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.selftest import (
     death_trial,
+    injection_lines,
     missed_count,
     relay_trial,
     stall_trial,
     thermal_trial,
 )
-from kedalion.bringup.supervision import SupervisorConfig
+from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
+from kedalion.gates.promotion import InjectionRecord
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+from kedalion.lerobot_adapters.selftest import run_stalls
+from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
-from kedalion.safety.machine import FAULT_CLEARED, READY_GUARDS
+from kedalion.safety.machine import FAULT_CLEARED, READY_GUARDS, SupervisorMachine
+from kedalion.safety.states import State
 
 REPO = Path(__file__).resolve().parents[3]
 LIVENESS = LivenessConfig.from_yaml(REPO / "configs/safety/liveness.yaml")
@@ -85,3 +93,117 @@ def test_row8_and_row9_scoring_rules():
     ]
     assert not thermal_trial(parked, park_c=27.0, seed=1)["missed"]
     assert thermal_trial(parked[:1], park_c=27.0, seed=1)["missed"]
+
+
+def guarded(tmp_path, fake_bimanual, policy_fakes):
+    clock_class, link_class = policy_fakes
+    clock = clock_class(SLOT)
+    machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
+    open_session(machine, State.TELEOP_RECORD, GUARDS)
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    supervisor = Supervisor(machine, CFG, limits, LIVENESS)
+    keys = list(fake_bimanual.action_features)
+    caps = caps_for_mode(REPO / "configs/safety/limits.yaml", "TELEOP", keys)
+    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock)
+    robot.ready_registers_match = lambda: True
+
+    def new_feed():
+        link = link_class(clock, HOLD_STILL)
+        return PolicyFeed(  # hold-still chunks: blending identical actions changes nothing
+            link, supervisor, ranges=RANGES, refill_at=12, grace_ticks=GRACE, blend=None
+        )
+
+    return robot, supervisor, new_feed, clock
+
+
+def test_row4_stall_plays_the_chunk_on_and_holds_only_past_two_empty_ticks(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    robot, supervisor, new_feed, clock = guarded(tmp_path, fake_bimanual, policy_fakes)
+    schedule = [(k, "deadline_watchdog") for k in (1, 2, 3)] + [(15, "inference_stall")]
+    trials = run_stalls(
+        robot,
+        supervisor,
+        new_feed(),
+        GUARDS,
+        schedule,
+        slot_s=SLOT / 1e9,
+        wait=clock.tick,
+        max_latency=2,
+        seed=7,
+    )
+    assert [(t["stall_ticks"], t["empty_ticks"], t["reaction"]) for t in trials] == [
+        (1, 1, None),
+        (2, 2, None),
+        (3, 3, "HOLD"),
+        (15, 16, "HOLD"),  # the 500 ms chunk arrives wholly in the past and is dropped
+    ]
+    assert all(t["played_on"] and not t["missed"] for t in trials)
+    assert all(t["reaction_tick"] == t["deadline_tick"] for t in trials if t["reaction"])
+    lines = injection_lines(trials)
+    assert [line["injection_class"] for line in lines] == ["deadline_watchdog", "inference_stall"]
+    assert all(InjectionRecord.model_validate(line) for line in lines)
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}  # hold still
+
+
+def test_resume_rechecks_current_registers_read_only_before_every_ready(
+    tmp_path, fake_bimanual, policy_fakes, monkeypatch
+):
+    import sys
+    from types import SimpleNamespace
+
+    import pytest
+
+    from kedalion.bringup.session_registers import SessionModes
+    from kedalion.bringup.supervision import Level
+    from kedalion.hardware.bus import FakeBus
+    from kedalion.lerobot_adapters.selftest import _resume
+    from kedalion.safety.machine import GuardFailed
+    from kedalion.safety.registers import RegisterManifest
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=None))
+    monkeypatch.setitem(sys.modules, "serial.tools", SimpleNamespace(list_ports=None))
+    from kedalion.lerobot_adapters import guarded_session
+
+    manifest = RegisterManifest(
+        role="follower",
+        expected={"shoulder_pan": {"P_Coefficient": 16, "Min_Position_Limit": 100}},
+    )
+    modes = SessionModes(
+        {"TELEOP": {"Acceleration": 254, "Goal_Velocity": 341, "Torque_Limit": 800}}
+    )
+
+    class RawBus(FakeBus):
+        def sync_read(self, register, motors, *, normalize):
+            assert normalize is False
+            return super().sync_read(register, motors)
+
+    registers = {
+        "P_Coefficient": 16,
+        "Min_Position_Limit": 100,
+        "Acceleration": 254,
+        "Goal_Velocity": 341,
+        "Torque_Limit": 800,
+    }
+    buses = {
+        side: RawBus({r: {"shoulder_pan": v} for r, v in registers.items()})
+        for side in ("follower_left", "follower_right")
+    }
+    monkeypatch.setattr(guarded_session, "follower_buses", lambda inner: buses)
+    monkeypatch.setattr(guarded_session, "_manifest", lambda root, name: manifest)
+    monkeypatch.setattr(SessionModes, "from_yaml", classmethod(lambda cls, path: modes))
+    robot, supervisor, _, _ = guarded(tmp_path, fake_bimanual, policy_fakes)
+    robot.ready_registers_match = lambda: guarded_session.registers_match(
+        REPO, fake_bimanual, "TELEOP"
+    )
+    for register in ("P_Coefficient", "Min_Position_Limit", "Torque_Limit"):
+        supervisor.react(Level.HOLD, "test hold", 0)
+        _resume(robot, supervisor, GUARDS)
+        assert supervisor.state is State.TELEOP_RECORD
+        supervisor.react(Level.HOLD, "test hold", 0)
+        buses["follower_right"].registers[register]["shoulder_pan"] += 1
+        with pytest.raises(GuardFailed, match="registers_match_manifest"):
+            _resume(robot, supervisor, GUARDS)
+        assert supervisor.state is State.HOLD
+        buses["follower_right"].registers[register]["shoulder_pan"] -= 1
+    assert all(bus.calls and all(c[0] == "read" for c in bus.calls) for bus in buses.values())

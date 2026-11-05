@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 24.
+Next task: G7 Task 7.34 Step 29.
 
 # Implementation notes
 
@@ -597,4 +597,15 @@ public text: 0 problem(s).
 
 - Task 7.34 Steps 19–23: expected missing-relay_trial error observed; then
   4 passed (2 planned plus 2 grace regressions); lint and format passed.
+
+
+- Task 7.34 Steps 24–28: expected missing-adapter-selftest error observed;
+  planned stall loop passed. Correction: _resume reused the initial register
+  result, contrary to Table 2 and Table 8c READY. It now requires a fresh
+  read-only callback; guarded_session verifies both mode-specific calibrated
+  manifests without writes and can save the readback in the existing work tree.
+  A fake-bus drift test first failed to refuse changed registers, then passed
+  for EEPROM, calibration and session torque fields, with only read calls.
+  Six tests passed (3 planned plus 3 regressions); lint and format passed.
+  Step 34 will bind this required callback to the rig session.
 

@@ -30,7 +30,7 @@ from serial.tools import list_ports
 
 from kedalion.bringup.calibration import arm_ids, calibration_snapshot
 from kedalion.bringup.checks import serial_timeouts_s
-from kedalion.bringup.commissioning import by_register
+from kedalion.bringup.commissioning import by_register, verify
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.session_registers import SessionModes, after_connect, change_mode, with_mode
 from kedalion.bringup.supervision import (
@@ -108,6 +108,24 @@ def restore_registers(root: Path, robot: Any, mode: str, report_path: Path) -> d
     if mismatches:
         raise RuntimeError(f"{mismatches} register mismatch(es) after connect; see {report_path}")
     return report
+
+
+def registers_match(root: Path, robot: Any, mode: str, report_path: Path | None = None) -> bool:
+    """Read-only Table 2 manifest check on every READY entry, including mode and calibration."""
+    modes = SessionModes.from_yaml(root / REGISTERS)
+    targets = {
+        name: with_mode(_manifest(root, name), modes, mode) for name in follower_buses(robot)
+    }
+    for target in targets.values():
+        by_register(target)  # refuse unmeasured values before any bus access
+    report = {}
+    for name, bus in follower_buses(robot).items():
+        readback, mismatches = verify(LeRobotMotorBus(bus), targets[name])
+        report[name] = {"readback": readback, "mismatches": [str(m) for m in mismatches]}
+    if report_path is not None:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_bytes(canonical_json_bytes({"mode": mode, "buses": report}) + b"\n")
+    return bool(report) and all(not row["mismatches"] for row in report.values())
 
 
 def mode_writer(root: Path, robot: Any) -> Callable[[str], None]:
