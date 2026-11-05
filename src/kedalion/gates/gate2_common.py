@@ -7,12 +7,15 @@ then any open soft finding (CONDITIONAL), else PROVEN. Soft results never compen
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from kedalion.evidence.bundle import verify_bundle
+from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.gates.verdicts import Finding, Gate2Verdict, Severity
 
 VERDICT_FILE = "verdict.json"
@@ -101,3 +104,47 @@ def read_jsonl[M: BaseModel](bundle_dir: Path, name: str, model: type[M]) -> lis
         except ValueError as exc:
             raise InvalidEvidence("evidence.parse", f"{name} line {number}: {_short(exc)}") from exc
     return records
+
+
+def _regate_stored_verdict(bundle_dir: Path, fresh: Gate2Result) -> Gate2Result:
+    """Offline re-gate (Hephaestus gate.py:136-151): a stored verdict must equal the fresh one."""
+    path = bundle_dir / VERDICT_FILE
+    if not path.is_file():
+        return fresh
+    try:
+        stored = canonical_json_bytes(json.loads(path.read_bytes()))
+    except (OSError, ValueError):
+        stored = b""
+    if stored == canonical_json_bytes(fresh.to_json_dict()):
+        return fresh
+    message = (
+        f"stored {VERDICT_FILE} differs from the fresh evaluation "
+        f"{fresh.verdict}/{fresh.driving_finding}"
+    )
+    return assemble(
+        fresh.gate,
+        [Finding(id="bundle.verdict", severity=Severity.CRITICAL, message=message)],
+        {},
+    )
+
+
+def run_gate(gate: GateName, bundle_dir: Path, required: Sequence[str], body: Body) -> Gate2Result:
+    """Integrity, then topology, then the gate body; then the stored-verdict re-gate."""
+    mismatches = verify_bundle(bundle_dir)
+    if mismatches:
+        return assemble(
+            gate,
+            [InvalidEvidence("evidence.integrity", "; ".join(mismatches)).finding],
+            {},
+        )
+    missing = [name for name in required if not (bundle_dir / name).is_file()]
+    if missing:
+        finding = InvalidEvidence(
+            "evidence.topology", "missing required file(s): " + ", ".join(missing)
+        )
+        return assemble(gate, [finding.finding], {})
+    try:
+        findings, measurements = body(bundle_dir)
+    except InvalidEvidence as exc:
+        findings, measurements = [exc.finding], {}
+    return _regate_stored_verdict(bundle_dir, assemble(gate, findings, measurements))
