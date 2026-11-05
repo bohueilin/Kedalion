@@ -1,4 +1,4 @@
-Next task: G7 Task 7.15 Step 16.
+Next task: G7 Task 7.16 Step 1.
 
 # Implementation notes
 
@@ -323,3 +323,10 @@ public text: 0 problem(s).
 - Task 7.15 Steps 10–12: soak and velocity-unit captures compile, lint and format passed; commands were not executed.
 
 - Task 7.15 Steps 13–15: command-line entry point compile, lint and format passed; no capture was executed.
+
+- Task 7.15 Steps 16–18: hardware handshake test lint and format passed;
+  boundary suite: 22 passed in 1.09s. Hardware exclusion produced 1 deselected
+  and exit code 5 as planned. Steps 19–21 are ready for the owner, not executed:
+  e-stop circuit, powered handshake, firmware census, bus benchmark, soak and
+  velocity-unit capture require the physical rig and supervising human.
+
