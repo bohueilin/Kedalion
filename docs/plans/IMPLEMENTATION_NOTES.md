@@ -1,4 +1,4 @@
-Next task: G7 Task 7.21 Step 4.
+Next task: G7 Task 7.21 Step 7.
 
 # Implementation notes
 
@@ -353,3 +353,5 @@ public text: 0 problem(s).
 - Task 7.20 Steps 11–15: expected floor-validation failure observed (1 failed, 4 passed); then 23 passed; lint and format passed.
 
 - Task 7.21 Steps 1–3: calibration wrapper and snapshot compile, lint and format passed. Neither command was executed.
+
+- Task 7.21 Steps 4–6: register commissioning and read-back commands compile, lint and format passed. No command was executed.

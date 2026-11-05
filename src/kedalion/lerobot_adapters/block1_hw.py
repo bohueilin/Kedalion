@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -21,11 +22,13 @@ from kedalion.bringup.calibration import (
     calibration_snapshot,
 )
 from kedalion.bringup.commands import offline_env
+from kedalion.bringup.commissioning import verify, write_registers
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.evidence.canonical import canonical_json_bytes
-from kedalion.safety.registers import RegisterManifest
+from kedalion.lerobot_adapters.feetech_bus import LeRobotMotorBus, open_feetech_bus
+from kedalion.safety.registers import RegisterManifest, load_write_policy
 
 
 def _port(root: Path, bus: str) -> str:
@@ -88,3 +91,91 @@ def snapshot(args) -> int:
     print(json.dumps(snap, indent=1))
     print(f"{record.outcome} {path.relative_to(root).as_posix()}")
     return 0 if record.outcome == "PASS" else 1
+
+
+def commission_write(args) -> int:
+    root = Path(args.root)
+    require_energize(
+        root, args.supervising_human, session_dir=Path(args.session_dir), session_id=args.session_id
+    )
+    manifest = _manifest(root, args.bus, args.manifest)
+    policy = load_write_policy(root / args.manifest)
+    bus = open_feetech_bus(_port(root, args.bus))
+    order = write_registers(LeRobotMotorBus(bus), manifest, policy)
+    bus.disconnect(disable_torque=False)
+    print("written:", ", ".join(order))
+    print("Now power-cycle the 12 V and 5 V supplies (Table 2 rule), then run `readback`.")
+    return 0
+
+
+def readback(args) -> int:
+    root, session = Path(args.root), Path(args.session_dir)
+    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
+    results, total = {}, 0
+    for item in args.bus:
+        name, manifest_path = item.split("=", 1)
+        manifest = _with_calibration(root, name, _manifest(root, name, manifest_path))
+        bus = open_feetech_bus(_port(root, name))
+        values, mismatches = verify(LeRobotMotorBus(bus), manifest)
+        bus.disconnect(disable_torque=False)
+        results[name] = {"readback": values, "mismatches": [str(m) for m in mismatches]}
+        total += len(mismatches)
+    evidence = Path(args.evidence_dir)
+    seal_measurement(evidence, {"register_readback.json": results})
+    criterion = "S7-01-register-readback" if args.per_session else "block1-02-register-readback"
+    record, path = record_measurement(
+        root,
+        evidence,
+        write_to=session if args.per_session else None,
+        criterion=criterion,
+        threshold=0.0,
+        unit="mismatches",
+        comparator="==",
+        run_id=args.run_id,
+        measured_value=float(total),
+        supervising_human=args.supervising_human,
+        label="doc-stated appendix Table 2 rule and Table 8d guard 7",
+    )
+    print(f"{record.outcome} {path.as_posix()}")
+    return 0 if record.outcome == "PASS" else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="block1_hw")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name, fn in (
+        ("calibrate", calibrate),
+        ("snapshot", snapshot),
+        ("commission-write", commission_write),
+        ("readback", readback),
+    ):
+        p = sub.add_parser(name)
+        p.add_argument("--root", default=".")
+        p.set_defaults(func=fn)
+        if name != "snapshot":
+            p.add_argument("--supervising-human", required=True)
+            p.add_argument("--session-dir", required=True)
+            p.add_argument("--session-id", required=True)
+        if name in ("snapshot", "readback"):
+            p.add_argument("--evidence-dir", required=True)
+            p.add_argument("--run-id", required=True)
+    sub.choices["calibrate"].add_argument("--bus", required=True)
+    sub.choices["commission-write"].add_argument("--bus", required=True)
+    sub.choices["commission-write"].add_argument("--manifest", required=True)
+    sub.choices["readback"].add_argument(
+        "--bus",
+        action="append",
+        required=True,
+        help="NAME=configs/safety/<manifest>.yaml, repeatable",
+    )
+    sub.choices["readback"].add_argument(
+        "--per-session",
+        action="store_true",
+        help="write S7-01-register-readback into the session dir",
+    )
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
