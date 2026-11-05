@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 24.
+Next task: G7 Task 7.44 Step 29.
 
 # Implementation notes
 
@@ -812,3 +812,7 @@ Observed the expected missing-serial collection error. Replaced the MCU link as 
 ## G7 Task 7.44 Steps 19–23
 
 Observed the missing-module error then copied the bench checks and ARM gate. Unit tests: 6 passed; boundary: 22 passed; lint passed and 2 files already formatted.
+
+## G7 Task 7.44 Steps 24–28
+
+Observed the missing-main import error, then added the ARM command. Refusal and fake-wire tests: 5 passed; lint passed and 2 files already formatted. No port opened.

@@ -21,10 +21,12 @@ when no serial object is passed, so the protocol is tested without it.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from pathlib import Path
 
 HEARTBEAT = b"HB\n"
 HEARTBEAT_STOP = b"HB,STOP\n"
@@ -124,3 +126,50 @@ class McuLink:
         self._beater.join()  # no HB may follow the HB,STOP line
         self._send(HEARTBEAT_STOP)
         self._closed.set()  # the reader still takes the reply, then ends on an empty read
+
+
+def _port(root: Path) -> str:
+    from serial.tools import list_ports
+
+    from kedalion.bringup.rig import bind_ports, load_port_identities
+
+    ids = load_port_identities(root / "configs/robots/ports.yaml", section="monitor")
+    return bind_ports(ids, list_ports.comports())["estop_mcu"]
+
+
+def arm_command(args: argparse.Namespace) -> int:
+    """The operator's ARM at the stop location: the MCU closes the D-08 relay if the monitoring
+    contact is closed; the ARM button then latches the S1 self-holding relay."""
+    from kedalion.bringup.hb_relay import arm_refusals
+
+    root = Path(args.root)
+    refusals = arm_refusals(root, args.supervising_human)
+    for reason in refusals:
+        print(f"REFUSED {reason}")
+    if refusals:
+        return 2  # before pyserial is imported or any port is opened
+    from serial import Serial
+
+    with Serial(_port(root)) as serial:
+        state, reason = arm(serial)
+    print(f"{state} {reason}")
+    if state not in ARMED_STATES:
+        print("not armed: release the mushroom (the monitoring contact reads open), arm again")
+        return 1
+    print(f"{args.supervising_human}: press the ARM button; nobody inside 0.55 m (S4, S11)")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m kedalion.hardware.mcu")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    arm_parser = sub.add_parser("arm", help="close the D-08 relay (the operator's explicit ARM)")
+    arm_parser.add_argument("--supervising-human", required=True)
+    for command in sub.choices.values():
+        command.add_argument("--root", default=".")
+    args = parser.parse_args(argv)
+    return {"arm": arm_command}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
