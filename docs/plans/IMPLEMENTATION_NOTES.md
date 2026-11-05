@@ -1,4 +1,4 @@
-Next task: G7 Task 7.42 Step 22.
+Next task: G7 Task 7.43.
 
 # Implementation notes
 
@@ -776,3 +776,7 @@ Observed the expected two Supervisor pinch-argument failures (12 existing tests 
 ## G7 Task 7.42 Steps 19–21
 
 Added current polling and the measured pinch preflight/latch as planned. The import replacement retained the verify import required by the Task 7.34 READY read-back correction. Compile and lint passed; 1 file already formatted. No hardware executed.
+
+## G7 Task 7.42 Steps 22–25
+
+Copied the grasp-current rig adapter; compile and lint passed, 1 file already formatted. Step 25 grasp capture, freeze and evidence commit are ready for the owner, not executed. All measured values remain TBD-measure.
