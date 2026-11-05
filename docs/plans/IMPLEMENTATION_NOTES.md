@@ -1,4 +1,4 @@
-Next item: Run 3 P1-9 (factory-register capture evidence).
+Next item: Run 3 P1-10 (commissioned peak and synthetic slew).
 
 # Implementation notes
 
@@ -2419,3 +2419,19 @@ uv run python -m kedalion.lerobot_adapters.block1_hw readback --bus follower_lef
 This produces `block1-02-register-readback`. Repeat the four-bus read-back with
 `--per-session --run-id "$SESSION"` at later session starts for `S7-01-register-readback`.
 Ready for the owner, not executed.
+
+### P1-9 — pre-commissioning EEPROM evidence
+
+The hold-load, tip-force, rest-pose, grasp and pre-EEM payload captures now read and print
+both followers' EEPROM differences before capture and seal `factory_registers.json` with
+the measurements. It contains raw readings, expected values, structured differences,
+config version and SHA-256. SRAM mode limits are excluded. Differences, including
+`TBD-measure`, do not refuse or cause writes; transport errors still propagate to cleanup.
+The handoff warning is precise: installed factory or LeRobot-configured protection values
+apply before lab commissioning, since calibration can already have changed EEPROM.
+
+Red: 7 failed for missing helper/evidence. Green: expanded capture set → 48 passed in
+1.58s; parent verification of new capture, tier and torque tests → 30 passed. The existing
+payload fake now supplies its synthetic EEPROM read set; all prior assertions are retained.
+Ruff check and format check passed; public-text scan → 0 problems. Hardware procedures are
+ready for the owner, not executed.

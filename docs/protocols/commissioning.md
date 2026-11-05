@@ -21,6 +21,18 @@ Rule: every EEPROM write happens once, with torque off and `Lock` = 0, followed 
 and a read-back that is hashed into the evidence bundle; at every READY entry the manifest is
 verified read-only. The manifest values are in `configs/safety/registers.yaml` (G5).
 
+The hold-load, tip-force, rest-pose and grasp captures precede lab register commissioning:
+their measurements supply values that commissioning needs. They run on the installed factory
+or LeRobot-configured protection values, not the final lab manifest (calibration can already
+have changed EEPROM). Before each follower's capture, the command reads its EEPROM entries
+from `registers.yaml` and prints the differences, including `TBD-measure` expectations, without
+refusing on those differences or writing EEPROM. The sealed `factory_registers.json` retains
+both followers' raw readings, structured differences, expected values, config version and
+config SHA-256. The pre-EEM payload capture records the same diagnostic. A real read failure
+still ends the command through its cleanup; this diagnostic does not replace the later
+commissioning, power cycle, read-back or READY checks. These procedures remain ready for the
+owner, not executed.
+
 **Hardware: servo power on, torque off.** Preconditions: S2 passed this session, the supervising
 human holds the e-stop (S11), nobody inside 0.55 m (S4), arms on the pad.
 

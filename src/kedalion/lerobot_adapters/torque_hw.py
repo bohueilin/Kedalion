@@ -27,6 +27,7 @@ from serial.tools import list_ports
 
 from kedalion.bringup.calibration import arm_ids
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.factory_registers import capture_eeprom_diff
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.measure import closing_sign, fed, grip_capture, lift_capture, torque_off
@@ -91,7 +92,7 @@ def hold_load(args: argparse.Namespace) -> int:
     limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
     clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
     ticks = round(1.0 / period_s(root))  # one second of samples at the Table 5 loop rate
-    captures = {}
+    captures, factory = {}, {}
     with beating(root) as link:
         for name in FOLLOWERS:
             ask(
@@ -101,6 +102,7 @@ def hold_load(args: argparse.Namespace) -> int:
             )
             raw, bus, codec = follower(root, name)
             try:
+                factory[name] = capture_eeprom_diff(bus, root / REGISTERS, name)
                 torque_off(bus, policy, MOTORS)
                 lift = {"shoulder_lift": args.lift_deg}
                 captures[name] = lift_capture(
@@ -121,7 +123,7 @@ def hold_load(args: argparse.Namespace) -> int:
         abs(v) for c in captures.values() for s in c["load"] for m, v in s.items() if m != "gripper"
     )
     evidence = Path(args.evidence_dir)
-    seal_measurement(evidence, {"hold_load.json": captures})
+    seal_measurement(evidence, {"hold_load.json": captures, "factory_registers.json": factory})
     record, path = record_measurement(
         root,
         evidence,
@@ -158,7 +160,7 @@ def payload_gate(args: argparse.Namespace) -> int:
     ceilings = {m: int(v["Max_Torque_Limit"]) for m, v in manifest.expected.items()}
     clamps = {name: build_commissioning_limiter(root, name) for name in FOLLOWERS}
     hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
-    captures = {}
+    captures, factory = {}, {}
     with beating(root) as link:
         for name in FOLLOWERS:
             ask(
@@ -170,6 +172,7 @@ def payload_gate(args: argparse.Namespace) -> int:
             )
             raw, bus, codec = follower(root, name)
             try:
+                factory[name] = capture_eeprom_diff(bus, root / REGISTERS, name)
                 torque_off(bus, policy, MOTORS)
                 maximum = bus.sync_read("Max_Torque_Limit", MOTORS)
                 if any(maximum[m] < ceilings[m] for m in MOTORS):
@@ -196,7 +199,7 @@ def payload_gate(args: argparse.Namespace) -> int:
     evidence = Path(args.evidence_dir)
     seal_measurement(
         evidence,
-        {"payload.json": report, "hold_load.json": captures},
+        {"payload.json": report, "hold_load.json": captures, "factory_registers.json": factory},
         {"registers.yaml": root / REGISTERS, "freeze_rules.yaml": root / RULES},
     )
     record, path = record_measurement(
@@ -234,11 +237,12 @@ def tip_force(args: argparse.Namespace) -> int:
     rules = load_yaml(root / RULES)["torque_limit"]
     policy = load_write_policy(root / REGISTERS)
     ticks = round(rules["stream_s"] / period_s(root))
-    readings, samples, signs = [], {}, {}
+    readings, samples, signs, factory = [], {}, {}, {}
     with beating(root) as link:
         for name in FOLLOWERS:
             raw, bus, codec = follower(root, name)
             try:
+                factory[name] = capture_eeprom_diff(bus, root / REGISTERS, name)
                 torque_off(bus, policy, MOTORS)
                 signs[name] = jaw_sign(bus, link)
                 closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
@@ -273,7 +277,7 @@ def tip_force(args: argparse.Namespace) -> int:
     cap, force = gripper_cap(readings, rules)
     evidence = Path(args.evidence_dir)
     payload = {"readings": readings, "samples": samples, "closing_sign": signs, "cap": cap}
-    seal_measurement(evidence, {"tip_force.json": payload})
+    seal_measurement(evidence, {"tip_force.json": payload, "factory_registers.json": factory})
     record, path = record_measurement(
         root,
         evidence,

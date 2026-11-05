@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.factory_registers import capture_eeprom_diff
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.measure import fed, rest_capture, torque_off
@@ -54,7 +55,7 @@ def main(argv=None) -> int:
     limits = LimitsConfig.from_yaml(root / LIMITS)
     rules = load_yaml(root / RULES)["rest"]
     policy = load_write_policy(root / "configs/safety/registers.yaml")
-    captures = {}
+    captures, factory = {}, {}
     with beating(root) as link:
         for name in FOLLOWERS:
             ask(
@@ -63,6 +64,9 @@ def main(argv=None) -> int:
             )
             raw, bus, _ = follower(root, name)
             try:
+                factory[name] = capture_eeprom_diff(
+                    bus, root / "configs/safety/registers.yaml", name
+                )
                 torque_off(bus, policy, MOTORS)
                 capture = rest_capture(
                     bus,
@@ -84,10 +88,12 @@ def main(argv=None) -> int:
     try:
         values = rest_values(captures, limits.park.rest_tolerance_arm_deg, rules)
     except ValueError as error:
-        seal_measurement(evidence, {"rest.json": captures})
+        seal_measurement(evidence, {"rest.json": captures, "factory_registers.json": factory})
         print(f"rest_hw: {error}; sealed without an exit record, measure again")
         return 1
-    seal_measurement(evidence, {"rest.json": captures, "derived.json": values})
+    seal_measurement(
+        evidence, {"rest.json": captures, "derived.json": values, "factory_registers.json": factory}
+    )
     record, path = record_measurement(
         root,
         evidence,

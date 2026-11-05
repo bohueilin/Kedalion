@@ -144,6 +144,7 @@ def test_payload_acceptance_uses_configured_ram_ceiling_before_eem(args, monkeyp
 
     from kedalion.hardware.bus import FakeBus
     from kedalion.safety.limiter import clamp_step
+    from kedalion.safety.registers import RegisterManifest, load_write_policy
     from kedalion.safety.units import RawCodec
     from tests.unit.bringup.test_torque_caps import CALIBRATION
 
@@ -175,7 +176,17 @@ def test_payload_acceptance_uses_configured_ram_ceiling_before_eem(args, monkeyp
     buses = []
 
     def follower(root, name):
-        bus = FakeBus({"Max_Torque_Limit": dict.fromkeys(target.MOTORS, 1000)})
+        manifest_path = root / "configs/safety/registers.yaml"
+        manifest = RegisterManifest.from_yaml(manifest_path, "follower")
+        eeprom = load_write_policy(manifest_path).eeprom_registers
+        installed = {"Max_Torque_Limit": dict.fromkeys(target.MOTORS, 1000)}
+        for motor, values in manifest.expected.items():
+            for register, value in values.items():
+                if register in eeprom and register != "Max_Torque_Limit":
+                    installed.setdefault(register, {})[motor] = (
+                        250 if value == "TBD-measure" else value
+                    )
+        bus = FakeBus(installed)
         buses.append(bus)
         return (
             SimpleNamespace(disconnect=lambda **kwargs: None),

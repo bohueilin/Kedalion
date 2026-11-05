@@ -19,6 +19,7 @@ import argparse
 from pathlib import Path
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.factory_registers import capture_eeprom_diff
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.measure import fed, grip_capture, torque_off
@@ -59,11 +60,12 @@ def main(argv=None) -> int:
     rules = load_yaml(root / RULES)
     ticks = round(rules["torque_limit"]["stream_s"] / period_s(root))
     policy = load_write_policy(root / REGISTERS)
-    grasps, signs = [], {}
+    grasps, signs, factory = [], {}, {}
     with beating(root) as link:
         for name in FOLLOWERS:
             raw, bus, codec = follower(root, name)
             try:
+                factory[name] = capture_eeprom_diff(bus, root / REGISTERS, name)
                 torque_off(bus, policy, MOTORS)
                 signs[name] = jaw_sign(bus, link)
                 closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
@@ -85,10 +87,12 @@ def main(argv=None) -> int:
     try:
         values = grasp_values([s for g in grasps for s in g["samples"]], rules["grasp"])
     except ValueError as error:
-        seal_measurement(evidence, {"grasp.json": grasp})
+        seal_measurement(evidence, {"grasp.json": grasp, "factory_registers.json": factory})
         print(f"grasp_hw: {error}; sealed without an exit record")
         return 1
-    seal_measurement(evidence, {"grasp.json": grasp, "derived.json": values})
+    seal_measurement(
+        evidence, {"grasp.json": grasp, "derived.json": values, "factory_registers.json": factory}
+    )
     record, path = record_measurement(
         root,
         evidence,
