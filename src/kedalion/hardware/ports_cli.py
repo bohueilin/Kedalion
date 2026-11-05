@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from kedalion import ports_cli as week0_ports
 from kedalion.hardware.ports import load_port_identities, resolve_all
 
 DEFAULT_CONFIG = Path("configs/robots/ports.yaml")
@@ -67,6 +68,7 @@ def add_parser(subparsers: Any) -> None:
     check = sub.add_parser("check", help="resolve each configured bus to exactly one device")
     check.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.set_defaults(func=run)
+    week0_ports.add_subcommands(sub)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

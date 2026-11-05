@@ -1,4 +1,4 @@
-Next task: G7 Task 7.11 Step 1.
+Next task: G7 Task 7.12 Step 1.
 
 # Implementation notes
 
@@ -278,4 +278,10 @@ public text: 0 problem(s).
   regression that first failed (1 failed, 3 passed), then changed the flag to false
   and updated its citation comment. All 4 tests, lint and format passed. Explicit
   release remains owned by the supervisor; no device enumeration or connection ran.
+
+
+- Task 7.11: expected ports_cli import error observed; then 9 passed; lint and
+  format passed. Hardware test collection with the not-hardware selection
+  produced 1 deselected and exit code 5 as planned. Step 6 is ready for the owner,
+  not executed: no adapter was queried or bound, and no hardware test ran.
 
