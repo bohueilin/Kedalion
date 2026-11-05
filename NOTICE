@@ -1,0 +1,18 @@
+Kedalion
+Copyright 2026 the Kedalion authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository depends on, vendors or adapts the works below. Each keeps the license its
+upstream publishes (design proposal v0.2, section 4.2; Master PRD prompt v1.1, Licensing).
+
+- LeRobot (Hugging Face), Apache-2.0: optional dependency through the "robot" and "train"
+  extras.
+- MuJoCo (Google DeepMind), Apache-2.0: simulation dependency.
+- MuJoCo Menagerie model robotstudio_so101 (Google DeepMind), Apache-2.0: vendored with its
+  own LICENSE under third_party/menagerie/robotstudio_so101/ by the simulation tasks.
+- SO-ARM100 and SO-ARM101 (TheRobotStudio), Apache-2.0: the arm design the lab builds on.
+- Hermes (github.com/bohueilin/Hermes), Apache-2.0: evidence rules adapted by specification,
+  listed in docs/contracts/CONTRACT_PARITY.md.
+- Universal Manipulation Interface (Chi et al. 2024), MIT: the Phase-2 capture method; no UMI
+  code is included.

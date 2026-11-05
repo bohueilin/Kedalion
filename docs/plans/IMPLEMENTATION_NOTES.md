@@ -1,4 +1,4 @@
-Next task: G1 Task 1.6 Step 1.
+Next task: G1 Task 1.7 Step 1.
 
 # Implementation notes
 
@@ -21,6 +21,9 @@ Next task: G1 Task 1.6 Step 1.
 
 - G1 Task 1.5: 4 passed, then the planted import produced the expected 2 failures
   and 2 passes; removing the probe restored 4 passed. Lint and format passed.
+
+- G1 Task 1.6: expected 3 missing-file failures and 1 pass observed; adding the
+  prescribed repository surface yielded 9 boundary tests passed.
 
 ## Plan corrections
 
