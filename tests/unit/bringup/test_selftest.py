@@ -56,7 +56,7 @@ def test_row4_and_row7_scoring_rules():
 
 
 def test_row7_rejects_fault_before_configured_grace():
-    reactions = [{"tick": 27, "state": "HOLD"}, {"tick": 28, "state": "FAULT_LATCHED"}]
+    reactions = [{"tick": 27, "state": "HOLD"}, {"tick": 24 + GRACE - 1, "state": "FAULT_LATCHED"}]
     assert death_trial(
         10,
         14,
@@ -73,7 +73,7 @@ def test_row7_rejects_fault_before_configured_grace():
 def test_row7_rejects_fault_after_configured_grace_and_latency():
     reactions = [
         {"tick": 27, "state": "HOLD"},
-        {"tick": 25 + GRACE + 3, "state": "FAULT_LATCHED"},
+        {"tick": 24 + GRACE + 3, "state": "FAULT_LATCHED"},
     ]
     assert death_trial(
         10,
@@ -103,9 +103,9 @@ def test_row8_and_row9_scoring_rules():
     assert thermal_trial(parked[:1], park_c=27.0, seed=1)["missed"]
 
 
-def guarded(tmp_path, fake_bimanual, policy_fakes, **robot_kwargs):
+def guarded(tmp_path, fake_bimanual, policy_fakes, *, slot=SLOT, **robot_kwargs):
     clock_class, link_class = policy_fakes
-    clock = clock_class(SLOT)
+    clock = clock_class(slot)
     machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
     open_session(machine, State.TELEOP_RECORD, GUARDS)
     limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
@@ -217,10 +217,11 @@ def test_resume_rechecks_current_registers_read_only_before_every_ready(
     assert all(bus.calls and all(c[0] == "read" for c in bus.calls) for bus in buses.values())
 
 
+@pytest.mark.parametrize("slot", [SLOT, SLOT + 1])
 def test_row7_policy_death_drains_holds_then_latches_never_torque_off(
-    tmp_path, fake_bimanual, policy_fakes
+    tmp_path, fake_bimanual, policy_fakes, slot
 ):
-    robot, supervisor, new_feed, clock = guarded(tmp_path, fake_bimanual, policy_fakes)
+    robot, supervisor, new_feed, clock = guarded(tmp_path, fake_bimanual, policy_fakes, slot=slot)
     trials = run_deaths(
         robot,
         supervisor,

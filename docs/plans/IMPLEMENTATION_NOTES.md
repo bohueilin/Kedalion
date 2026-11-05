@@ -1,4 +1,4 @@
-Next item: Run 3 P0-3 (row-7 grace scoring). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P0-4 (per-session camera-freeze self-test). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2106,3 +2106,13 @@ observer (for example AVFoundation active-format media subtype), explicitly
 unverified. No dependency added. Red: 2 failed, 4 passed. Green: 6 passed in
 0.32s; lint passed; 297 files already formatted. The receipt tests inspect the
 actual sealed JSON. Hardware format observation is ready for the owner, not executed.
+
+### P0-3 — row-7 grace boundary
+
+Removed the extra tick from the FAULT deadline: kill_tick + queued + grace_ticks.
+Kept the inclusive zero-to-max-latency window. The real Supervisor/PolicyFeed
+loop now runs with both 33,333,333 ns and 33,333,334 ns test clocks; both retain
+HOLD exactly at deadline_tick and no missed trial. Early/late scorer tests now
+exercise the adjacent rejected ticks under the corrected deadline. Red: 2 failed,
+13 passed (long-slot trials and newly adjacent late fault). Green: 15 passed in
+0.10s; lint passed; 297 files already formatted. No physical policy-death run.

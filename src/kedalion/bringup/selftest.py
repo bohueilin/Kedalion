@@ -102,7 +102,7 @@ def death_trial(
     played_on = _played_on(kill_tick, queued, empty)
     deadline = kill_tick + queued + 1 + miss_ticks
     hold, fault = _first(reactions, "HOLD"), _first(reactions, "FAULT_LATCHED")
-    fault_deadline = kill_tick + queued + 1 + grace_ticks
+    fault_deadline = kill_tick + queued + grace_ticks
     missed = (
         not played_on
         or hold is None
