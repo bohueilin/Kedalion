@@ -18,6 +18,7 @@ from kedalion.evidence.canonical import (
     sha256_hex,
     strict_json_loads,
 )
+from kedalion.evidence.trace import CHAINED_FILES, TraceIntegrityError, verify_chain
 
 MANIFEST = "manifest.json"
 SHA256SUMS = "SHA256SUMS"
@@ -111,3 +112,44 @@ def write_sha256sums(bundle_dir: Path) -> Path:
     target = bundle_dir / SHA256SUMS
     target.write_bytes(_sha256sums_bytes(manifest_bytes, _parse_manifest(manifest_bytes)))
     return target
+
+
+def _verify_digests(bundle_dir: Path) -> list[str]:
+    manifest_path = bundle_dir / MANIFEST
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return [f"missing:{MANIFEST}"]
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        expected = _parse_manifest(manifest_bytes)
+    except (OSError, ValueError):
+        return [f"changed:{MANIFEST}"]
+    try:
+        actual = _payload_hashes(bundle_dir)
+    except ValueError as error:
+        return [str(error)]
+    problems = [f"missing:{path}" for path in sorted(expected.keys() - actual.keys())]
+    problems += [
+        f"changed:{path}"
+        for path in sorted(expected.keys() & actual.keys())
+        if expected[path] != actual[path]
+    ]
+    problems += [f"unexpected:{path}" for path in sorted(actual.keys() - expected.keys())]
+    sums = bundle_dir / SHA256SUMS
+    if sums.is_symlink() or not sums.is_file():
+        problems.append(f"missing:{SHA256SUMS}")
+    elif sums.read_bytes() != _sha256sums_bytes(manifest_bytes, expected):
+        problems.append(f"changed:{SHA256SUMS}")
+    return problems
+
+
+def verify_bundle(bundle_dir: Path) -> list[str]:
+    """Every integrity problem of a sealed bundle; an empty list means consistent."""
+    problems = _verify_digests(bundle_dir)
+    for name in CHAINED_FILES:
+        path = bundle_dir / name
+        if path.is_file() and not path.is_symlink():
+            try:
+                verify_chain(path.read_bytes())
+            except TraceIntegrityError as error:
+                problems.append(f"chain:{name}:{error}")
+    return problems
