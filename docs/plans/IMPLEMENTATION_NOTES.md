@@ -1,4 +1,4 @@
-Next task: G7 Task 7.20 Step 11.
+Next task: G7 Task 7.21 Step 1.
 
 # Implementation notes
 
@@ -349,3 +349,5 @@ public text: 0 problem(s).
 - Task 7.20 Steps 1–5: expected missing-module error observed; then 3 fake-bus commissioning tests passed; lint and format passed.
 
 - Task 7.20 Steps 6–10: expected missing-module error observed; then 22 session-register, citation and manifest tests passed; lint and format passed. Mode values requiring measurement remain TBD-measure.
+
+- Task 7.20 Steps 11–15: expected floor-validation failure observed (1 failed, 4 passed); then 23 passed; lint and format passed.

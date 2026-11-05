@@ -1,6 +1,8 @@
+import copy
 from pathlib import Path
 
 import pytest
+import yaml
 
 from kedalion.bringup.session_registers import (
     SessionModes,
@@ -125,3 +127,15 @@ def test_change_mode_writes_and_reads_back_the_session_registers():
         ("gripper", "Acceleration", 20, 254),
         ("shoulder_lift", "Acceleration", 20, 254),
     ]
+
+
+def test_session_modes_refuse_acceleration_below_10_and_goal_velocity_0(tmp_path):
+    shipped = yaml.safe_load(REGISTERS.read_text(encoding="utf-8"))
+    assert SessionModes.from_yaml(REGISTERS).modes["PARK"]["Acceleration"] == 20
+    for register, floor in (("Acceleration", "below 10"), ("Goal_Velocity", "below 1")):
+        broken = copy.deepcopy(shipped)
+        broken["session_modes"]["PARK"][register] = 0  # Table 2: 0 means maximum
+        path = tmp_path / f"{register}.yaml"
+        path.write_text(yaml.safe_dump(broken), encoding="utf-8")
+        with pytest.raises(ValueError, match=floor):
+            SessionModes.from_yaml(path)

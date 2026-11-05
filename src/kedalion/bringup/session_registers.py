@@ -49,6 +49,7 @@ LEROBOT_CONNECT_WRITES = frozenset(
     }
 )
 SESSION_REGISTERS = ("Acceleration", "Goal_Velocity", "Torque_Limit")  # SRAM, Table 2
+FLOORS = {"Acceleration": 10, "Goal_Velocity": 1}  # Table 2: addr 41 never below 10, 46 never 0
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,12 @@ class SessionModes:
         for mode, registers in modes.items():
             if set(registers) != set(SESSION_REGISTERS):
                 raise ValueError(f"session_modes.{mode} must set exactly {SESSION_REGISTERS}")
+            for register, floor in FLOORS.items():
+                spec = registers[register]
+                values = spec.values() if isinstance(spec, Mapping) else [spec]
+                low = [v for v in values if v != TBD and int(v) < floor]
+                if low:
+                    raise ValueError(f"session_modes.{mode}.{register} below {floor}: {low}")
         return cls(modes)
 
     def values(self, mode: str, motors: Sequence[str]) -> dict[str, dict[str, Expected]]:
