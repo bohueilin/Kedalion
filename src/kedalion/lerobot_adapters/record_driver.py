@@ -55,6 +55,7 @@ import argparse
 import os
 import time
 from collections.abc import Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -218,6 +219,29 @@ def _park_at_end(robot, supervisor, period_s: float) -> None:
         time.sleep(period_s)
     if robot.state is State.PARKED:
         robot.hold_tick()  # AT_REST was observed in the preceding tick; now release once.
+
+
+@contextmanager
+def _park_on_exit(robot, sidecar, supervisor, path: Path, period_s: float):
+    """Run the existing PARK even if dataset finalization or shutdown logging fails.
+    Preserve any finalization exception; PARK failures still reach the e-stop fallback."""
+    try:
+        yield
+    finally:
+        if supervisor is not None:
+            try:
+                try:
+                    sidecar.open_sidecar(path, "shutdown", None)
+                except Exception as error:  # noqa: BLE001 (logging must not bypass PARK)
+                    print(f"shutdown log unavailable: {type(error).__name__}: {error}")
+                _park_at_end(robot, supervisor, period_s)
+            except Exception as error:  # noqa: BLE001 (failed PARK uses the e-stop fallback)
+                print(f"session-end PARK failed: {type(error).__name__}: {error}")
+            finally:
+                try:
+                    sidecar.close_sidecar()
+                except Exception as error:  # noqa: BLE001 (cleanup must reach the e-stop fallback)
+                    print(f"shutdown log close failed: {type(error).__name__}: {error}")
 
 
 def main(argv=None) -> int:
@@ -464,43 +488,40 @@ def main(argv=None) -> int:
                         print(f"episode {k}: Gate 1 {verdict}")
                 saved, attempt = saved + 1, 1
     finally:
-        with link.paused() if link is not None else _null():
-            sidecar.close_sidecar()
-            if dataset:
-                dataset.finalize()
-        if supervisor is not None:
-            sidecar.open_sidecar(session / "sidecar" / f"shutdown_{stamp}.jsonl", "shutdown", None)
-            try:
-                _park_at_end(robot, supervisor, 1.0 / recording.fps)
-            except Exception as error:  # noqa: BLE001 (failed PARK uses the e-stop fallback)
-                print(f"session-end PARK failed: {type(error).__name__}: {error}")
-            finally:
-                sidecar.close_sidecar()
-        # Table 8c: torque off only in PARKED, IDLE (machine not started) or E_STOP_ACTIVE
-        holding = robot.state is not None and robot.state not in TORQUE_OFF
-        if holding:  # PARK did not complete: require the e-stop before closing the heartbeat
-            # Outside the pause: unanswered, the beat stops after the Table 8b HOLD bound and
-            # the D-08 relay opens; Enter alone never disconnects a holding follower.
-            while link.monitor_closed is not False and link.armed:
-                input(
-                    "Followers are holding. Supervising human: press the e-stop now "
-                    "(E_STOP_ACTIVE; Table 8b class D onto the padded table); hands stay out of "
-                    "both envelopes (S4). Then press Enter to disconnect: "
-                )
-            robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
-        if policy is not None:  # a dead child ends the tap's waiting worker (ShadowTap.join)
-            policy.close()
-        if loop_robot.is_connected:
-            try:
-                loop_robot.disconnect()
-            except ConnectionError as error:  # after the e-stop the servos no longer answer
-                print(f"disconnect after the e-stop: {error}")
-        if teleop.is_connected:
-            teleop.disconnect()
-        if link is not None:
-            link.close()
-        if listener is not None:
-            listener.stop()
+        try:
+            shutdown_log = session / "sidecar" / f"shutdown_{stamp}.jsonl"
+            with _park_on_exit(robot, sidecar, supervisor, shutdown_log, 1.0 / recording.fps):
+                with link.paused() if link is not None else _null():
+                    sidecar.close_sidecar()
+                    if dataset:
+                        dataset.finalize()
+        finally:
+            # Table 8c: torque off only in PARKED, IDLE (machine not started) or E_STOP_ACTIVE
+            holding = robot.state is not None and robot.state not in TORQUE_OFF
+            if holding:  # PARK did not complete: require the e-stop before closing the heartbeat
+                # Outside the pause: unanswered, the beat stops after the Table 8b HOLD bound and
+                # the D-08 relay opens; Enter alone never disconnects a holding follower.
+                while link.monitor_closed is not False and link.armed:
+                    input(
+                        "Followers are holding. Supervising human: press the e-stop now "
+                        "(E_STOP_ACTIVE; Table 8b class D onto the padded table); "
+                        "hands stay out of "
+                        "both envelopes (S4). Then press Enter to disconnect: "
+                    )
+                robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
+            if policy is not None:  # a dead child ends the tap's waiting worker (ShadowTap.join)
+                policy.close()
+            if loop_robot.is_connected:
+                try:
+                    loop_robot.disconnect()
+                except ConnectionError as error:  # after the e-stop the servos no longer answer
+                    print(f"disconnect after the e-stop: {error}")
+            if teleop.is_connected:
+                teleop.disconnect()
+            if link is not None:
+                link.close()
+            if listener is not None:
+                listener.stop()
     if dataset:
         print(session_counts(ledger))
     if tap is not None:

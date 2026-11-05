@@ -107,3 +107,32 @@ def test_session_end_parks_before_release_or_leaves_hold(
         assert released == []
     assert fake_bimanual.sent
     assert all(action == fake_bimanual.positions for action in fake_bimanual.sent)
+
+
+@pytest.mark.parametrize("failed_operation", ["finalize", "open_shutdown_log"])
+def test_storage_failure_does_not_bypass_shutdown_park(
+    driver, monkeypatch, tmp_path, failed_operation
+):
+    calls = []
+    robot, supervisor = object(), object()
+
+    def open_log(*args):
+        calls.append("open")
+        if failed_operation == "open_shutdown_log":
+            raise OSError("disk full while opening shutdown log")
+
+    sidecar = SimpleNamespace(open_sidecar=open_log, close_sidecar=lambda: calls.append("close"))
+    monkeypatch.setattr(driver, "_park_at_end", lambda *args: calls.append("park"))
+
+    def finalize():
+        with driver._park_on_exit(robot, sidecar, supervisor, tmp_path / "shutdown.jsonl", 1 / 30):
+            calls.append("finalize")
+            if failed_operation == "finalize":
+                raise OSError("disk full while finalizing dataset")
+
+    if failed_operation == "finalize":
+        with pytest.raises(OSError, match="finalizing dataset"):
+            finalize()
+    else:
+        finalize()
+    assert calls == ["finalize", "open", "park", "close"]

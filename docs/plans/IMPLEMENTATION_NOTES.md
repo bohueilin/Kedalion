@@ -1,4 +1,4 @@
-Next task: G7 Task 7.32 Step 17.
+Next task: G7 Task 7.33 Step 1.
 
 # Implementation notes
 
@@ -516,3 +516,22 @@ public text: 0 problem(s).
 
 - Task 7.32 Steps 14–16: SHADOW policy-process wiring compile, lint and format passed; planned shadow/boundary scope 25 passed; all 8 corrected driver regressions still passed. Preserved the thermal and PARK helpers while replacing only the predictor.
 
+
+- Task 7.32 Step 17: offline CPU smoke passed in the isolated robot environment
+  (LeRobot 0.6.1, torch 2.11.0), exit 0. Random ACT weights loaded with matching
+  SHA-256; ready reported 25 action steps; delivery had 25 actions with 12 keys;
+  whole-chunk mode returned 50 with an exactly equal first 25 and metadata 25.
+  Temporal ensembling 0.01 with one action step raised the expected ValueError
+  before ready. OpenCV/PyAV emitted duplicate Objective-C class warnings only.
+  Command: `HF_HUB_OFFLINE=1 UV_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 UV_PROJECT_ENVIRONMENT=sandbox/robot-venv uv run --locked --extra robot python sandbox/g7_32_act_smoke.py`.
+  Script and random checkpoints remain ignored sandbox artifacts; no hardware,
+  network, install or training dataset was used.
+- Task 7.27 shutdown follow-up found while reviewing Task 7.32: the plan finalized
+  the dataset and opened shutdown logging before protected cleanup, so either
+  storage error could bypass PARK and the e-stop fallback. Added a finally-based
+  PARK context around finalization and an outer finally for the existing cleanup;
+  log creation/close errors cannot bypass PARK, and finalization errors propagate.
+  Two storage-failure regressions first failed for the missing context; then all
+  10 driver tests and the 35 driver/shadow/boundary tests passed. Compile, lint
+  and format passed after wrapping one newly indented prompt and formatting the
+  added tests. Committed separately to record the reviewed correction.
