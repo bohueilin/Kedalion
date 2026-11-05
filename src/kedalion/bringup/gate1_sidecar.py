@@ -1,0 +1,118 @@
+"""G4's Gate 1 sidecar from SidecarRobot's raw tick log, one directory per saved episode.
+
+G4 (kedalion.gates.episode_qa) reads meta.json (EpisodeMeta) and ticks.jsonl (SidecarTick)
+with stamps in seconds of one monotonic clock; SidecarRobot (Task 7.22) logs perf_counter_ns
+stamps under lerobot names. This module maps one onto the other and invents no evidence:
+
+- Joint keys drop LeRobot's ".pos" suffix ("left_shoulder_pan.pos" -> "left_shoulder_pan"),
+  the joint names G4's spike and unwrap suffixes match.
+- t_loop_start_s is the camera snapshot stamp (t_cam_snapshot), so every frame stamp is at or
+  before it; slot_overrun is the tick's work (t_loop_start to t_send_end) above 1 / fps.
+- One BusRead per follower arm spans the observation read. retry_count is the tick's
+  read_retry_count for that arm: lerobot's failed sync_read attempts counted by SidecarRobot
+  (num_read_retries=1, appendix Table 5); status is the Status poll of that arm (None on ticks
+  without a poll).
+- A camera's arrivals_s holds the newest frame stamp when the wrapper saw a new frame, else
+  nothing: frames overwritten between two ticks are not observable at lerobot 0.6.1.
+- A tick without an action (a failed read) or a camera without a frame cannot be expressed in
+  G4's schema; the episode then gets INVALID_EVIDENCE with the finding sidecar.convert.
+- The photometric locks, encoder decode checks and the temperature reading 60 s before the
+  start come from the driver (kedalion.bringup.gate1_records); a record the session did not
+  capture stays empty, and Gate 1 reports it as missing evidence (INVALID_EVIDENCE), never PASS.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from kedalion.gates.episode_qa import (
+    BusRead,
+    CameraTick,
+    SidecarTick,
+)
+
+NS_PER_S = 1_000_000_000  # unit conversion
+ARM_BUSES = {"left": "follower_left", "right": "follower_right"}  # G5 bus names (ports.yaml)
+TEMPERATURE = "Present_Temperature"
+BASELINE_S = 60  # appendix Table 6 thermal row: dT/dt <= 0 over 60 s before the start
+
+
+def read_raw_ticks(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
+
+
+def _complete(raw_ticks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    missing = [raw.get("tick") for raw in raw_ticks if raw.get("t_send_end") is None]
+    if missing:
+        raise ValueError(f"tick(s) {missing} sent no action (failed read)")
+    if not raw_ticks:
+        raise ValueError("no ticks")
+    return list(raw_ticks)
+
+
+def _joints(values: Mapping[str, float]) -> dict[str, float]:
+    return {key.removesuffix(".pos"): float(value) for key, value in values.items()}
+
+
+def _bus_reads(raw: Mapping[str, Any]) -> dict[str, BusRead]:
+    status = raw["status_byte"]
+    failed = raw["read_error"] is not None or isinstance(status, str)
+    reads = {}
+    for arm, bus in ARM_BUSES.items():
+        polled = None
+        if isinstance(status, Mapping):
+            prefix = f"{arm}/"
+            polled = {
+                k.removeprefix(prefix): int(v) for k, v in status.items() if k.startswith(prefix)
+            }
+        reads[bus] = BusRead(
+            t_read_start_s=raw["t_bus_read_start"] / NS_PER_S,
+            t_read_end_s=raw["t_bus_read_end"] / NS_PER_S,
+            retry_count=int(raw["read_retry_count"][arm]),
+            read_failed=failed,
+            status=polled,
+        )
+    return reads
+
+
+def gate1_ticks(
+    raw_ticks: Sequence[Mapping[str, Any]], fps: int, cameras: Sequence[str]
+) -> list[SidecarTick]:
+    """One SidecarTick per raw tick of one episode, renumbered 0..n-1."""
+    ticks: list[SidecarTick] = []
+    last_seq: dict[str, int] = {}
+    for index, raw in enumerate(_complete(raw_ticks)):
+        frames = {}
+        for name in cameras:
+            stamp_ns, seq = raw[f"t_cam_{name}"], raw[f"cam_{name}_seq"]
+            if stamp_ns is None or raw[f"cam_{name}_hash"] is None:
+                raise ValueError(f"tick {index}: camera {name} has no frame")
+            stamp = stamp_ns / NS_PER_S
+            arrived = name not in last_seq or seq != last_seq[name]
+            frames[name] = CameraTick(
+                t_frame_s=stamp,
+                seq=seq,
+                frame_hash=raw[f"cam_{name}_hash"],
+                arrivals_s=[stamp] if arrived else [],
+            )
+            last_seq[name] = seq
+        flags = raw["flags"]
+        ticks.append(
+            SidecarTick(
+                frame_index=index,
+                t_loop_start_s=raw["t_cam_snapshot"] / NS_PER_S,
+                slot_overrun=raw["t_send_end"] - raw["t_loop_start"] > NS_PER_S / fps,
+                buses=_bus_reads(raw),
+                cameras=frames,
+                q_follower_deg=_joints(raw["q_follower"]),
+                a_raw=_joints(raw["a_raw"]),
+                a_clamped=_joints(raw["a_clamped"]),
+                clamped=bool(raw["clamped"]),
+                cage_flag=any(f in ("CAGE_SLOW", "HOLD_CAGE_HIT") for f in flags),
+                watchdog_flag=any(f.startswith("HOLD_LIVENESS") for f in flags),
+            )
+        )
+    return ticks
