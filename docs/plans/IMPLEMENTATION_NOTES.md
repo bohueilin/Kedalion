@@ -1,4 +1,4 @@
-Next task: G3 Task 3.14 Step 6.
+Next task: G3 Task 3.14 Step 11.
 
 # Implementation notes
 
@@ -133,3 +133,4 @@ public text: 0 problem(s).
 - Task 3.12 Steps 21–25: expected missing-evaluate_promotion import error observed; 7 passed; lint and format passed.
 - Task 3.13: expected missing-PROMOTION_PLANTED import error observed; 18 passed; lint and format passed.
 - Task 3.14 Steps 1–5: expected missing-post_session_content import error observed; 1 passed; lint and format passed.
+- Task 3.14 Steps 6–10: expected missing-post-session-module error observed; 2 passed; lint and format passed.
