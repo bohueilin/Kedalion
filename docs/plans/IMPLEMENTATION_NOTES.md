@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 37.
+Next task: G7 Task 7.34 Step 40.
 
 # Implementation notes
 
@@ -620,4 +620,8 @@ public text: 0 problem(s).
   22 boundary tests passed. Bound the required READY register callback above
   to both follower buses and save each readback in the existing self-test work
   directory for sealing. No session was opened.
+
+
+- Task 7.34 Steps 37–39: stub feed and clocked-run helpers compile, lint and
+  format passed; 22 boundary tests passed. No self-test command was run.
 

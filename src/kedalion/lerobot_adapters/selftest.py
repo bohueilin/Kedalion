@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from kedalion.bringup.policy_feed import PolicyFeed
+from kedalion.bringup.rt_clock import Pacer, clocked
 from kedalion.bringup.selftest import (
     death_trial,
     stall_trial,
@@ -271,3 +272,60 @@ def _close(robot: Any, supervisor: Supervisor, link: Any, leader: Any) -> None:
     link.close()
     if leader is not None:
         leader.disconnect()
+
+
+def _limits(args: argparse.Namespace):
+    from kedalion.bringup.config import Block1Config
+    from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+
+    root = Path(args.root)
+    classes = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH).promotion.injections.classes
+    return Block1Config.from_yaml(root / "configs/bringup/block1.yaml"), classes
+
+
+def _still(robot: Any) -> dict[str, float]:
+    """The pose the followers rest in, captured once (Table 8b: never re-sample each tick)."""
+    return {k: float(v) for k, v in robot.get_observation().items() if k in robot.action_features}
+
+
+def _stub_feed(root: Path, supervisor: Supervisor, target: dict, block1) -> PolicyFeed:
+    """The hold-still stub in a policy process behind the rollout driver's PolicyFeed."""
+    from kedalion.bringup.policy_link import PolicyLink
+    from kedalion.lerobot_adapters.kedalion_guarded import follower_ranges
+
+    n = block1.policy_feed.n_action_steps
+    stub = {"target": target, "n_action_steps": n}
+    link = PolicyLink("kedalion.bringup.policy_link:hold_still", stub)
+    link.wait_ready()
+    return PolicyFeed(
+        link,
+        supervisor,
+        ranges=follower_ranges(root),
+        refill_at=int(block1.chunk_inference.budget_factor * n),  # Table 5: 0.5 x n_action_steps
+        grace_ticks=round(supervisor.cfg.policy_grace_s * supervisor.liveness.loop_hz),
+        blend=block1.policy_feed.blend,  # the rollout driver's temporal blend (design 3.5)
+        payload=lambda obs: {},  # the stub needs no observation
+    )
+
+
+def _on_clock(fn: Callable, block1, loop_hz: int) -> list[dict[str, Any]]:
+    """fn(wait) on the actuation clock; a trial run without the time-constraint policy misses."""
+    pacer = Pacer(NS_PER_S // loop_hz)
+
+    def body(stop) -> list[dict[str, Any]]:
+        def wait() -> None:
+            if stop.is_set():
+                raise KeyboardInterrupt
+            pacer.wait()
+
+        return fn(wait)
+
+    rt = block1.policy_feed
+    trials, granted = clocked(
+        body,
+        period_s=1.0 / loop_hz,
+        computation_s=rt.computation_s,
+        constraint_s=rt.constraint_s,
+        switch_interval_s=rt.switch_interval_s,
+    )
+    return [t | {"time_constraint": granted, "missed": t["missed"] or not granted} for t in trials]
