@@ -1,0 +1,28 @@
+# Week-0 measurement settings. Every number cites its source; TBD-measure values are filled
+# from Week-0 evidence files and are never guessed.
+schema_version: 1
+storage:
+  min_free_gb: 100.0            # design section 5 D-18: "free >= ~100 GB"
+camera:
+  nominal_fps: 30               # design 3.11 / D-05: MJPEG 640x480 at 30 fps
+  width: 640                    # design 3.11 / D-05
+  height: 480                   # design 3.11 / D-05
+  fourcc: MJPG                  # design 3.11 / D-05 (MJPEG)
+  receipt_frames: 10000         # appendix Table 5: p99.9 needs >= 10,000 samples
+  max_arrival_gap_factor: 2.0   # appendix Table 6: no arrival gap > 2 x T_cam
+  max_mass_g: 50.0              # appendix Table 10b / design D-05: mass <= 50 g incl. lens
+  min_dfov_deg: 150.0           # design D-05 / appendix Table 10b: measured DFOV >= 150 deg
+bus:
+  bench_cycles: 10000           # appendix Table 5 row "2 follower sync_reads": measure 10,000 cycles
+  two_bus_read_p99_ms_max: 4.0  # appendix Table 5, same row: p99 target 4 ms
+estop:
+  max_unreadable_ms: 100.0      # appendix Table 8a S2: all follower servos unreadable within 100 ms
+velocity_unit:                  # appendix Table 2 addr 46/58 unit check, torque off, turned by hand
+  bus: follower_left            # one follower suffices: one SKU and one firmware version (row 14)
+  motor: wrist_roll             # appendix Table 6: the actuation constant uses a wrist_roll motion
+soak:
+  duration_s: 600               # design 3.15 and appendix Table 5: 10-minute soak
+  fps: 30                       # appendix Table 5 design rule: fps = 30 end to end
+  period_p99_ms_max: 40.0       # appendix Table 6: loop period p99 <= 40 ms
+  overrun_fraction_max: 0.02    # appendix Table 6: slot_overruns <= 2 % of ticks
+  camera_age_p99_factor: 1.2    # appendix Table 6: camera age p99 <= 1.2 x T_cam
