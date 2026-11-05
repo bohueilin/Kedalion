@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 19.
+Next task: G7 Task 7.28 Step 1.
 
 # Implementation notes
 
@@ -448,4 +448,9 @@ public text: 0 problem(s).
   driver, supervision and boundary checks passed 48 tests; compile, lint and
   format passed. Thermal baseline now runs for SHADOW as well as recording,
   removing the plan's dataset-only bypass. No real driver or hardware ran.
+
+
+- Task 7.27 Steps 19–21: collection SOP added, with thermal preflight and normal
+  shutdown wording aligned to the corrections above. Boundary tests: 22 passed.
+  Step 22 recording and later SHADOW are ready for the owner, not executed.
 
