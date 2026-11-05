@@ -1,4 +1,4 @@
-Next task: G7 Task 7.18 Step 1.
+Next task: G7 Task 7.19 Step 1.
 
 # Implementation notes
 
@@ -341,3 +341,5 @@ public text: 0 problem(s).
   require actual evidence, and the EEM freeze requires the owner's sign-off.
   These procedures do not block subsequent local code under the continuation decision.
 
+
+- Task 7.18: expected 2 collection errors observed; then 3 passed on sim-only FK vectors and configuration; lint and format passed.

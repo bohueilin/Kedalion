@@ -61,3 +61,43 @@ class Week0Config(_Model):
     @classmethod
     def from_yaml(cls, path: Path = Path("configs/bringup/week0.yaml")) -> Week0Config:
         return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+
+
+class CageAcceptance(_Model):
+    max_residual_mm: float
+    min_poses: int
+
+
+class StageA(_Model):
+    n_id: int
+    stage_c_entry_k: int
+    timeout_factor: float
+    ic_count_id: int
+
+
+class Shadow(_Model):
+    horizons: tuple[int, ...]
+    divergence_limit: float | None = None
+
+
+class ChunkInference(_Model):
+    budget_factor: float
+
+
+class SelfTest(_Model):
+    stall_ticks: tuple[int, ...]
+    stall_long_s: float
+    trials_per_kind: int
+
+
+class Block1Config(_Model):
+    schema_version: int
+    cage_acceptance: CageAcceptance
+    stage_a: StageA
+    shadow: Shadow
+    chunk_inference: ChunkInference
+    selftest: SelfTest
+
+    @classmethod
+    def from_yaml(cls, path: Path = Path("configs/bringup/block1.yaml")) -> Block1Config:
+        return cls.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))

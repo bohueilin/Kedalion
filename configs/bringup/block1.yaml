@@ -1,0 +1,19 @@
+# Block-1 bring-up settings; every number cites its source.
+schema_version: 1
+cage_acceptance:
+  max_residual_mm: 15.0     # appendix Table 9 kill criterion 1 and Table 8d guard 6: FK vs measured <= 15 mm
+  min_poses: 3              # appendix Table 9 / Table 8d guard 6: at >= 3 poses
+stage_a:
+  n_id: 30                  # design 3.7 / appendix Table 7a: any v1.0 claim needs n >= 30 per condition
+  stage_c_entry_k: 21       # appendix Table 7e: Stage C entry >= 21/30 ID successes
+  timeout_factor: 3.0       # appendix Table 7c guardrail: timeout = 3-5 x median demo (lower end)
+  ic_count_id: 20           # appendix Table 7c: 20 ICs for ID
+shadow:
+  horizons: [0, 10, 30]     # appendix Table 8c SHADOW row: divergence at h = 0/10/30 ticks
+  divergence_limit: null    # TBD-measure (no appendix source): null counts any difference as a divergence tick
+chunk_inference:
+  budget_factor: 0.5        # appendix Table 5: ACT chunk turnaround <= 0.5 x n_action_steps / fps
+selftest:
+  stall_ticks: [1, 2, 3]    # appendix Table 8e row 4: time.sleep in the policy wrapper for 1, 2, 3 ticks
+  stall_long_s: 0.5         # appendix Table 8e row 4: and 500 ms
+  trials_per_kind: 20       # appendix Table 8e preamble: >= 20 injections per transition
