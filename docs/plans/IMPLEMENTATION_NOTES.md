@@ -1,4 +1,4 @@
-Next task: G1 Task 1.10 Step 1.
+Next required STOP: G1 Task 1.11 Step 2 — owner authorization to create the private repository.
 
 # Implementation notes
 
@@ -37,6 +37,10 @@ Next task: G1 Task 1.10 Step 1.
   Full word diff reviewed: 37 insertions and 41 deletions, with only prescribed
   redactions. The redaction script remains ignored.
 
+- G1 Task 1.10: copied the index and seven parts; 21 boundary tests passed;
+  public text: 0 problem(s). Local implementation Tasks 1.1–1.10 are complete.
+  Refresh Task 1.11 Step 1 read-only checks before the separately authorized action.
+
 ## Plan corrections
 
 - G1 Task 1.3 Step 5: the plan expected 6 files already formatted; actual output
@@ -65,5 +69,6 @@ Next task: G1 Task 1.10 Step 1.
 - G7 Task 7.17 Step 5 requires EEM sign-off; Task 7.45 requires four owner values.
 - No hardware procedure, robot connection or upload has run. Keep hardware procedures
   for the owner and retain HF_HUB_OFFLINE=1.
-- No neighbouring repository was modified. G1 is incomplete; its part-level four-check
-  sweep has not run. The repository public-text scan is introduced by Task 1.4.
+- No neighbouring repository was modified. The proposal G1 plan received only the
+  documented inventory correction. G1 outward Tasks 1.11–1.13 remain pending; G2–G7
+  have not started. The final local four-check sweep is reported in chat at this STOP.
