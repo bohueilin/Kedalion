@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from kedalion.bringup.evidence import record_measurement
+from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.exit_criteria import TBD
 
 
@@ -33,6 +33,25 @@ def _record(args: argparse.Namespace) -> int:
     return 0
 
 
+def _value(text: str) -> float | str:
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def _seal(args: argparse.Namespace) -> int:
+    values = dict(item.split("=", 1) for item in args.value)
+    attachments = {Path(p).name: Path(p) for p in args.attach}
+    digest = seal_measurement(
+        Path(args.evidence_dir),
+        {"measurement.json": {k: _value(v) for k, v in values.items()}},
+        attachments,
+    )
+    print(f"sealed {args.evidence_dir} SHA256SUMS {digest}")
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     exit_parser = subparsers.add_parser("exit", help="exit-criterion evidence records")
     sub = exit_parser.add_subparsers(dest="exit_command", required=True)
@@ -52,3 +71,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     rec.add_argument("--session-dir", help="write the record under <session-dir>/exit/")
     rec.add_argument("--root", default=".")
     rec.set_defaults(func=_record)
+
+    se = sub.add_parser("seal", help="seal a manual measurement directory")
+    se.add_argument("--evidence-dir", required=True)
+    se.add_argument("--value", action="append", default=[], help="key=value, repeatable")
+    se.add_argument("--attach", action="append", default=[], help="file to copy in, repeatable")
+    se.set_defaults(func=_seal)

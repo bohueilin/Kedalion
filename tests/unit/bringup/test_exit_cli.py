@@ -79,6 +79,49 @@ def test_record_accepts_tbd_measure(root, capsys):
     assert capsys.readouterr().out.startswith("RECORDED ")
 
 
+def test_seal_then_record_a_manual_measurement(root, capsys):
+    photo = root / "scale.jpg"
+    photo.write_bytes(b"photo bytes")
+    evidence = root / "archive/week0-mass-1"
+    assert (
+        run(
+            [
+                "exit",
+                "seal",
+                "--evidence-dir",
+                str(evidence),
+                "--value",
+                "mass_g=41.2",
+                "--value",
+                "scale=kitchen scale KS-1",
+                "--attach",
+                str(photo),
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.startswith(f"sealed {evidence} SHA256SUMS ")
+    assert json.loads((evidence / "measurement.json").read_bytes()) == {
+        "mass_g": 41.2,
+        "scale": "kitchen scale KS-1",
+    }
+    argv = record_args(
+        root,
+        **{
+            "--criterion": "week0-08-camera-mass",
+            "--threshold": "50",
+            "--unit": "g",
+            "--label": "doc-stated appendix Table 10b",
+            "--measured": "41.2",
+            "--comparator": "<=",
+            "--run-id": "week0-mass-1",
+            "--evidence-dir": str(evidence),
+        },
+    )
+    assert run(argv) == 0
+    assert capsys.readouterr().out == "PASS exit/week0-08-camera-mass.json\n"
+
+
 def test_record_into_a_session_directory(root, capsys):
     session = root / "sessions" / "s-1"
     argv = record_args(
