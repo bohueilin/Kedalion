@@ -3,9 +3,9 @@
 preflight() refuses before any servo is energized: without the Week-0 row-15 records, or with a
 TBD-measure value in the follower manifests, in the session registers of the session's mode
 and of PARK, or in the class C pinch latch (configs/safety/pinch.yaml). heartbeat() then starts
-McuLink to the e-stop MCU (D-08: one HB per control period
-while the loop feeds it), still before any servo is energized. After robot.connect(), in this
-order:
+McuLink to the e-stop MCU (D-08: one HB per control period while the loop feeds it) and refuses
+unless the MCU reports its relay armed, still before any servo is energized. After
+robot.connect(), in this order:
 1. apply_timeouts: the appendix Table 5 serial timeout of each follower bus from its Week-0
    row-15 p99.9 record (kedalion.bringup.checks.serial_timeouts_s), set on the bus by
    feetech_bus.apply_serial_timeout.
@@ -42,7 +42,7 @@ from kedalion.bringup.supervision import (
     ready_voltage,
 )
 from kedalion.evidence.canonical import canonical_json_bytes
-from kedalion.hardware.mcu import McuLink
+from kedalion.hardware.mcu import ARMED_STATES, McuLink
 from kedalion.lerobot_adapters.feetech_bus import (
     SO101_MOTORS,
     LeRobotMotorBus,
@@ -179,12 +179,23 @@ def ready_guards(
 
 def heartbeat(root: Path) -> McuLink:
     """D-08 host heartbeat to the e-stop MCU: one HB per control period (Table 5 loop rate) while
-    the loop feeds it; it stops once the loop has not fed it for the Table 8b HOLD bound."""
+    the loop feeds it; it stops once the loop has not fed it for the Table 8b HOLD bound.
+
+    Refuses unless the MCU answers `?` with its relay ARMED or RUNNING. A control process never
+    sends ARM: after an e-stop press, a timeout, a clean close (HB,STOP) or an MCU reset the
+    operator runs `python -m kedalion.hardware.mcu arm`, then presses the ARM button."""
     ids = load_port_identities(root / "configs/robots/ports.yaml", section="monitor")
     port = bind_ports(ids, list_ports.comports())["estop_mcu"]
     loop_hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
     hold_s = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").hold.max_s
-    return McuLink(port, 1.0 / loop_hz, stale_s=hold_s)
+    link = McuLink(port, 1.0 / loop_hz, stale_s=hold_s)
+    reply = link.request("?", hold_s)  # answered in ms; the HOLD bound caps the wait
+    if reply is None or reply[0] not in ARMED_STATES:
+        link.close()
+        raise RuntimeError(
+            f"e-stop MCU relay {reply}: run `python -m kedalion.hardware.mcu arm`, then press ARM"
+        )
+    return link
 
 
 def start_supervisor(

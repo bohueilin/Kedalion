@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 34.
+Next task: G7 Task 7.45.
 
 # Implementation notes
 
@@ -820,3 +820,7 @@ Observed the missing-main import error, then added the ARM command. Refusal and 
 ## G7 Task 7.44 Steps 29–33
 
 Observed the expected unsupported-bench failure (1 failed, 2 passed), then added the command. Refusal and fake-wire tests: 6 passed; compile and lint passed; 2 files already formatted. The bench body was not run.
+
+## G7 Task 7.44 Steps 34–38
+
+Copied the heartbeat relay precondition; compile and lint passed, 1 file already formatted. Steps 37–38 MCU flashing, bench rows 18–19 and power-loss observation are ready for the owner, not executed. No USB or serial devices enumerated, connected or powered.
