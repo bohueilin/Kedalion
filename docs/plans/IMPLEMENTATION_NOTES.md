@@ -1,4 +1,4 @@
-Next task: G7 Task 7.4 Step 1.
+Next task: G7 Task 7.4 Step 6.
 
 # Implementation notes
 
@@ -247,3 +247,4 @@ public text: 0 problem(s).
   lint and format passed.
 - Task 7.2: expected missing-package collection error observed; then 4 passed with the real stdlib verifier; lint and format passed.
 - Task 7.3: expected missing-module collection error observed; then 5 passed; lint and format passed.
+- Task 7.4 Steps 1–5: expected missing-exit_cli collection error observed; then 4 passed; lint and format passed.

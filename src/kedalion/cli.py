@@ -21,6 +21,7 @@ REGISTRARS: tuple[str, ...] = (
     "kedalion.gates.qa_cli:register",
     "kedalion.hardware.ports_cli:add_parser",
     "kedalion.sim.cage_cli:register",
+    "kedalion.exit_cli:register",
 )
 
 

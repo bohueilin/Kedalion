@@ -1,0 +1,54 @@
+"""`kedalion exit record|status|energize-check`: write and read exit-criterion records."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from kedalion.bringup.evidence import record_measurement
+from kedalion.exit_criteria import TBD
+
+
+def _threshold(text: str) -> float | str:
+    return TBD if text == TBD else float(text)
+
+
+def _record(args: argparse.Namespace) -> int:
+    root = Path(args.root)
+    session = Path(args.session_dir) if args.session_dir else None
+    record, path = record_measurement(
+        root,
+        Path(args.evidence_dir),
+        write_to=session,
+        criterion=args.criterion,
+        threshold=_threshold(args.threshold),
+        unit=args.unit,
+        label=args.label,
+        measured_value=args.measured,
+        run_id=args.run_id,
+        comparator=args.comparator,
+        supervising_human=args.supervising_human,
+    )
+    print(f"{record.outcome} {path.relative_to(session or root).as_posix()}")
+    return 0
+
+
+def register(subparsers: argparse._SubParsersAction) -> None:
+    exit_parser = subparsers.add_parser("exit", help="exit-criterion evidence records")
+    sub = exit_parser.add_subparsers(dest="exit_command", required=True)
+
+    rec = sub.add_parser("record", help="write exit/<criterion>.json (append-only)")
+    rec.add_argument("--criterion", required=True)
+    rec.add_argument("--threshold", required=True, help="a number or TBD-measure")
+    rec.add_argument("--unit", required=True)
+    rec.add_argument(
+        "--label", required=True, help="label and source, e.g. 'doc-stated Table 8a S2'"
+    )
+    rec.add_argument("--measured", required=True, type=float)
+    rec.add_argument("--comparator", default="record", choices=["<=", ">=", "==", "record"])
+    rec.add_argument("--run-id", required=True)
+    rec.add_argument("--evidence-dir", required=True)
+    rec.add_argument("--supervising-human")
+    rec.add_argument("--session-dir", help="write the record under <session-dir>/exit/")
+    rec.add_argument("--root", default=".")
+    rec.set_defaults(func=_record)
