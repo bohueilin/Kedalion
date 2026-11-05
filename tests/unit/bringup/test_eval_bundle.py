@@ -10,10 +10,13 @@ from kedalion.bringup.eval_bundle import (
     aa_rows,
     rig_calibration_hash,
     rollout_rows,
+    write_eval_bundle,
 )
+from kedalion.evidence.bundle import write_manifest, write_sha256sums
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.experiments.spec import ExperimentSpec, freeze, load_spec
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+from kedalion.gates.post_session import evaluate_post_session
 
 REPO = Path(__file__).resolve().parents[3]
 THRESHOLDS = Gate2Thresholds.from_yaml(REPO / DEFAULT_THRESHOLDS_PATH)
@@ -217,3 +220,68 @@ def test_rollout_and_aa_rows_follow_the_grades(root):
     aa = aa_rows(blocks["aa_evidence_dir"], blocks["aa_grades_path"])
     assert {row["alias"] for row in aa} == {"AA_1", "AA_2"}
     assert sum(row["success"] for row in aa) == 16 + 15
+
+
+def test_clean_27_of_30_run_gives_a_proven_post_session_bundle(root):
+    blocks, ics = evaluated_blocks(root)
+    spec = frozen_spec(root, ics)
+    bundle = root / "bundle"
+    verdict = write_eval_bundle(
+        bundle, session_id="stage-a-1", spec_path=spec, thresholds=THRESHOLDS, **blocks
+    )
+    assert (verdict["verdict"], verdict["driving_finding"]) == ("PROVEN", "all_criteria_passed")
+    fresh = evaluate_post_session(bundle, THRESHOLDS)
+    assert fresh.to_json_dict() == json.loads((bundle / "verdict.json").read_bytes())
+    stats = fresh.measurements["conditions"]["ID"]
+    assert (stats["k"], stats["n"]) == (27, 30)
+    assert fresh.measurements["aa_floor"]["status"] == "WITHIN_BAND"
+    assert fresh.measurements["checkpoint_digest"] == CKPT
+
+
+def test_tampered_incomplete_or_foreign_checkpoint_bundle_is_invalid_evidence(root):
+    blocks, ics = evaluated_blocks(root)
+    bundle = root / "bundle"
+    write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    incomplete = shutil.copytree(bundle, root / "incomplete")
+    rollouts = bundle / "rollouts.jsonl"
+    rollouts.write_bytes(rollouts.read_bytes().replace(b'"success":false', b'"success":true', 1))
+    (incomplete / "aa_block.jsonl").unlink()
+    write_manifest(incomplete)
+    write_sha256sums(incomplete)
+    foreign = root / "foreign"
+    other_spec = frozen_spec(root, ics, checkpoint="f" * 64, name="other")
+    write_eval_bundle(
+        foreign, session_id="stage-a-1", spec_path=other_spec, thresholds=THRESHOLDS, **blocks
+    )
+    expected = {
+        bundle: "evidence.integrity",
+        incomplete: "evidence.topology",
+        foreign: "rollouts.checkpoint",
+    }
+    for path, finding in expected.items():
+        result = evaluate_post_session(path, THRESHOLDS)
+        assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", finding)
+
+
+def test_missing_grade_and_inconsistent_timeout_are_refused(root):
+    blocks, ics = evaluated_blocks(root)
+    spec = frozen_spec(root, ics)
+    lines = blocks["grades_path"].read_text().splitlines()
+    blocks["grades_path"].write_text("\n".join(lines[1:]) + "\n")
+    with pytest.raises(ValueError, match="launcher record or grade missing"):
+        write_eval_bundle(
+            root / "b1", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks
+        )
+    late = json.loads(lines[0]) | {"duration_s": TIMEOUT_S + 1.0}
+    blocks["grades_path"].write_text("\n".join([json.dumps(late), *lines[1:]]) + "\n")
+    with pytest.raises(ValueError, match="timed_out disagrees"):
+        write_eval_bundle(
+            root / "b2", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks
+        )
+    assert not (root / "b1").exists() and not (root / "b2").exists()

@@ -25,17 +25,26 @@ and map the two aliases, sorted, to AA_1 and AA_2 (Table 7b).
 
 from __future__ import annotations
 
+import argparse
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
+from kedalion.evidence.bundle import seal_bundle
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
+from kedalion.evidence.trace import write_chain
 from kedalion.experiments.spec import (
     ExperimentSpec,
+    FrozenSpecMismatch,
+    check_frozen,
+    load_spec,
+    spec_file_bytes,
 )
+from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+from kedalion.gates.post_session import evaluate_post_session
 
 ROLLOUTS = "rollouts"
 SEALED = "assignment.sealed.json"
@@ -185,3 +194,89 @@ def aa_rows(evidence_dir: Path, grades_path: Path) -> list[dict[str, Any]]:
         }
         for slot, record, grade in _joined(evidence_dir, grades_path)
     ]
+
+
+def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str, Any]]:
+    paths = [Path(evidence_dir) / name for name in ("plan.json", SEALED, "schedule.json")]
+    paths += sorted((Path(evidence_dir) / ROLLOUTS).glob("slot_*.json"))
+    steps = [
+        {"step": "input", "block": block, "file": f"{path.parent.name}/{path.name}"}
+        | {"sha256": sha256_hex(path.read_bytes())}
+        for path in paths
+    ]
+    grades = sha256_hex(Path(grades_path).read_bytes())
+    return [*steps, {"step": "input", "block": block, "file": "grades.jsonl", "sha256": grades}]
+
+
+def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+    path.write_bytes(b"".join(canonical_json_bytes(dict(row)) + b"\n" for row in rows))
+
+
+def write_eval_bundle(
+    bundle_dir: Path,
+    *,
+    session_id: str,
+    spec_path: Path,
+    evidence_dir: Path,
+    grades_path: Path,
+    aa_evidence_dir: Path,
+    aa_grades_path: Path,
+    thresholds: Gate2Thresholds,
+) -> dict[str, Any]:
+    """Write and seal the EVAL_ROLLOUT bundle; returns the stored post-session verdict."""
+    spec = load_spec(spec_path)
+    check_frozen(spec, spec_path)  # the frozen file holds exactly this spec's canonical bytes
+    rollouts = rollout_rows(evidence_dir, grades_path, spec)
+    aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
+    bundle_dir = Path(bundle_dir)
+    bundle_dir.mkdir(parents=True, exist_ok=False)
+    session = {
+        "kind": "EVAL_ROLLOUT",
+        "session_id": session_id,
+        "spec_digest": spec.digest(),
+        "gate_thresholds_digest": thresholds.digest(),
+    }
+    (bundle_dir / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
+    (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(spec))
+    _write_jsonl(bundle_dir / "rollouts.jsonl", rollouts)
+    _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
+    spec_sha256 = sha256_hex(Path(spec_path).read_bytes())
+    steps = [
+        {"step": "input", "block": "spec", "file": Path(spec_path).name, "sha256": spec_sha256},
+        *_inputs(evidence_dir, grades_path, "evaluation"),
+        *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
+    ]
+    write_chain(bundle_dir / "steps.jsonl", steps)
+    return seal_bundle(bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict())
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="eval_bundle")
+    for flag in ("--session-id", "--spec", "--evidence-dir", "--grades", "--bundle-dir"):
+        parser.add_argument(flag, required=True)
+    parser.add_argument("--aa-evidence-dir", required=True)
+    parser.add_argument("--aa-grades", required=True)
+    parser.add_argument("--root", default=".")
+    args = parser.parse_args(argv)
+    root = Path(args.root)
+    try:
+        verdict = write_eval_bundle(
+            Path(args.bundle_dir),
+            session_id=args.session_id,
+            spec_path=root / args.spec,
+            evidence_dir=Path(args.evidence_dir),
+            grades_path=Path(args.grades),
+            aa_evidence_dir=Path(args.aa_evidence_dir),
+            aa_grades_path=Path(args.aa_grades),
+            thresholds=Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH),
+        )
+    except (OSError, ValueError, KeyError, FrozenSpecMismatch) as error:
+        print(f"eval_bundle: {error}")
+        return 2
+    print(json.dumps({k: verdict[k] for k in ("verdict", "driving_finding")}))
+    print(f"sealed {Path(args.bundle_dir) / 'verdict.json'}")
+    return 0 if verdict["verdict"] == "PROVEN" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,4 +1,4 @@
-Next task: G7 Task 7.36 Step 11.
+Next task: G7 Task 7.37.
 
 # Implementation notes
 
@@ -689,4 +689,9 @@ public text: 0 problem(s).
 
 - Task 7.36 Steps 6–10: expected missing-aa_rows import error observed; then
   3 tests passed with fake rollout launchers; lint and format passed.
+
+
+- Task 7.36 Steps 11–15: expected missing-write_eval_bundle error observed;
+  then 6 tests passed; lint and format passed. Combined bundle/launcher/boundary
+  scope: 33 passed (31 planned plus 2 prior authorization regressions).
 
