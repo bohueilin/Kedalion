@@ -1,4 +1,4 @@
-Next task: G7 Task 7.48 Step 6.
+Next task: Final local verification and report.
 
 # Implementation notes
 
@@ -864,3 +864,7 @@ Observed the missing-chunk_rows error, then copied row-3 records over both injec
 ## G7 Task 7.48 Steps 1–5
 
 Observed the missing-fed import error, then copied the fed capture sleep. Combined tests: 14 passed (plan 9 plus 5 torque-coverage regressions); lint passed and 2 files already formatted. Captures used FakeBus only.
+
+## G7 Task 7.48 Steps 6–10
+
+Copied heartbeat contexts, paused prompts and fed capture sleeps into torque, rest and grasp adapters. Compile and lint passed; 3 files already formatted; boundary: 22 passed. No capture command or hardware procedure executed. All local plan code steps through Task 7.48 are committed; final verification and report remain.

@@ -7,13 +7,21 @@ record, the named supervising human), then opens one follower bus at a time with
 feetech_bus.open_feetech_bus (handshake only: no robot.connect(), so lerobot's configure()
 writes nothing), switches its torque off, runs a capture of kedalion.bringup.measure, seals the
 samples and writes the exit record (kedalion.bringup.torque_caps freezes from it).
+D-08 as in the drivers (beating): before the first bus opens, guarded_session.heartbeat()
+refuses unless the e-stop MCU reports the relay ARMED or RUNNING and starts the beat; every
+capture period feeds it (measure.fed), every operator prompt (torque off) runs inside its pause,
+and the exit sends HB,STOP, which opens the relay (`mcu arm` and the ARM button before the next
+command). A host that dies or hangs mid-capture stops the beat, and the relay drops the arm.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from serial.tools import list_ports
 
@@ -21,10 +29,11 @@ from kedalion.bringup.calibration import arm_ids
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
-from kedalion.bringup.measure import closing_sign, grip_capture, lift_capture, torque_off
+from kedalion.bringup.measure import closing_sign, fed, grip_capture, lift_capture, torque_off
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.torque_caps import FORCE, HOLD, REGISTERS, gripper_cap
 from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, LeRobotMotorBus, open_feetech_bus
+from kedalion.lerobot_adapters.guarded_session import heartbeat
 from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
@@ -51,6 +60,22 @@ def period_s(root: Path) -> float:
     return 1.0 / LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
 
 
+@contextlib.contextmanager
+def beating(root: Path) -> Iterator[Any]:
+    """The D-08 heartbeat of one capture command (module docstring); HB,STOP on the way out."""
+    link = heartbeat(root)  # refuses an unarmed relay; the beat starts before any torque
+    try:
+        yield link
+    finally:
+        link.close()
+
+
+def ask(link: Any, prompt: str) -> str:
+    """An operator prompt (torque off): a deliberate wait, so the beat continues (D-08)."""
+    with link.paused():
+        return input(prompt)
+
+
 def hold_load(args: argparse.Namespace) -> int:
     root = Path(args.root)
     require_energize(
@@ -60,20 +85,30 @@ def hold_load(args: argparse.Namespace) -> int:
     cap = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").modes["PARK"].arm
     ticks = round(1.0 / period_s(root))  # one second of samples at the Table 5 loop rate
     captures = {}
-    for name in FOLLOWERS:
-        input(
-            f"{name}: lay the fully extended arm on the padded support (torque off), the heaviest "
-            "task object taped in the jaws (S5), nobody inside 0.55 m, then Enter: "
-        )
-        raw, bus, codec = follower(root, name)
-        try:
-            torque_off(bus, policy, MOTORS)
-            lift = {"shoulder_lift": args.lift_deg}
-            captures[name] = lift_capture(
-                bus, policy, codec, MOTORS, lift, cap, ticks, period_s(root)
+    with beating(root) as link:
+        for name in FOLLOWERS:
+            ask(
+                link,
+                f"{name}: lay the fully extended arm on the padded support (torque off), the "
+                "heaviest task object taped in the jaws (S5), nobody inside 0.55 m, then Enter: ",
             )
-        finally:
-            raw.disconnect(disable_torque=False)
+            raw, bus, codec = follower(root, name)
+            try:
+                torque_off(bus, policy, MOTORS)
+                lift = {"shoulder_lift": args.lift_deg}
+                captures[name] = lift_capture(
+                    bus,
+                    policy,
+                    codec,
+                    MOTORS,
+                    lift,
+                    cap,
+                    ticks,
+                    period_s(root),
+                    sleep=fed(link.feed),
+                )
+            finally:
+                raw.disconnect(disable_torque=False)
     peak = max(
         abs(v) for c in captures.values() for s in c["load"] for m, v in s.items() if m != "gripper"
     )
@@ -95,10 +130,10 @@ def hold_load(args: argparse.Namespace) -> int:
     return 0
 
 
-def jaw_sign(bus) -> int:
-    input("Torque is off. Open the jaws fully by hand, take the hand out, then Enter: ")
+def jaw_sign(bus, link) -> int:
+    ask(link, "Torque is off. Open the jaws fully by hand, take the hand out, then Enter: ")
     open_raw = bus.sync_read("Present_Position", ["gripper"])["gripper"]
-    input("Close the jaws by hand, take the hand out, then Enter: ")
+    ask(link, "Close the jaws by hand, take the hand out, then Enter: ")
     return closing_sign(open_raw, bus.sync_read("Present_Position", ["gripper"])["gripper"])
 
 
@@ -111,31 +146,41 @@ def tip_force(args: argparse.Namespace) -> int:
     policy = load_write_policy(root / REGISTERS)
     ticks = round(rules["stream_s"] / period_s(root))
     readings, samples, signs = [], {}, {}
-    for name in FOLLOWERS:
-        raw, bus, codec = follower(root, name)
-        try:
-            torque_off(bus, policy, MOTORS)
-            signs[name] = jaw_sign(bus)
-            closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
-            for setting in rules["gripper_settings"]:
-                worst = 0.0
-                for mm in rules["scale_distances_mm"]:
-                    input(
-                        f"{name} at {setting}: torque off; dowel on the scale {mm} mm from the "
-                        "horn axis between the open jaws, hand out, nobody inside 0.55 m, Enter: "
-                    )
-                    key = f"{name}/{setting}/{mm}"
-                    samples[key] = grip_capture(bus, policy, closed, setting, ticks, period_s(root))
-                    grams = float(input("Peak scale reading in grams: "))
-                    force = grams / 1000.0 * STANDARD_GRAVITY
-                    worst = max(worst, force)
-                    readings.append(
-                        {"arm": name, "setting": setting, "distance_mm": mm, "force_n": force}
-                    )
-                if worst > rules["tip_force_max_n"]:
-                    break  # Table 8a S7: no higher setting on this gripper
-        finally:
-            raw.disconnect(disable_torque=False)
+    with beating(root) as link:
+        for name in FOLLOWERS:
+            raw, bus, codec = follower(root, name)
+            try:
+                torque_off(bus, policy, MOTORS)
+                signs[name] = jaw_sign(bus, link)
+                closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
+                for setting in rules["gripper_settings"]:
+                    worst = 0.0
+                    for mm in rules["scale_distances_mm"]:
+                        ask(
+                            link,
+                            f"{name} at {setting}: torque off; dowel on the scale {mm} mm from the "
+                            "horn axis between the open jaws, hand out, nobody inside 0.55 m, "
+                            "Enter: ",
+                        )
+                        samples[f"{name}/{setting}/{mm}"] = grip_capture(
+                            bus,
+                            policy,
+                            closed,
+                            setting,
+                            ticks,
+                            period_s(root),
+                            sleep=fed(link.feed),
+                        )
+                        grams = float(ask(link, "Peak scale reading in grams: "))
+                        force = grams / 1000.0 * STANDARD_GRAVITY
+                        worst = max(worst, force)
+                        readings.append(
+                            {"arm": name, "setting": setting, "distance_mm": mm, "force_n": force}
+                        )
+                    if worst > rules["tip_force_max_n"]:
+                        break  # Table 8a S7: no higher setting on this gripper
+            finally:
+                raw.disconnect(disable_torque=False)
     cap, force = gripper_cap(readings, rules)
     evidence = Path(args.evidence_dir)
     payload = {"readings": readings, "samples": samples, "closing_sign": signs, "cap": cap}

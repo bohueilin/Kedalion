@@ -8,7 +8,9 @@ it reads the closing direction (jaws opened and closed by hand, torque off) and 
 gripper alone K times on every named task object at that Torque_Limit, streaming the closed goal
 for Table 8e row 10's 5 s and sampling Present_Current, Present_Load and Status
 (kedalion.bringup.measure.grip_capture). The samples are sealed and S10-01-grasp-current is
-written (RECORDED; kedalion.bringup.pinch freezes from it).
+written (RECORDED; kedalion.bringup.pinch freezes from it). The D-08 heartbeat runs as in
+torque_hw (beating: refused unless the relay is armed, fed by every capture period, prompts
+inside its pause, HB,STOP on exit).
 """
 
 from __future__ import annotations
@@ -19,10 +21,18 @@ from pathlib import Path
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
-from kedalion.bringup.measure import grip_capture, torque_off
+from kedalion.bringup.measure import fed, grip_capture, torque_off
 from kedalion.bringup.pinch import CRITERION, REGISTERS, grasp_values
 from kedalion.bringup.session_registers import SessionModes
-from kedalion.lerobot_adapters.torque_hw import FOLLOWERS, MOTORS, follower, jaw_sign, period_s
+from kedalion.lerobot_adapters.torque_hw import (
+    FOLLOWERS,
+    MOTORS,
+    ask,
+    beating,
+    follower,
+    jaw_sign,
+    period_s,
+)
 from kedalion.safety.config import load_yaml
 from kedalion.safety.registers import load_write_policy
 
@@ -46,19 +56,26 @@ def main(argv=None) -> int:
     ticks = round(rules["torque_limit"]["stream_s"] / period_s(root))
     policy = load_write_policy(root / REGISTERS)
     grasps, signs = [], {}
-    for name in FOLLOWERS:
-        raw, bus, codec = follower(root, name)
-        try:
-            torque_off(bus, policy, MOTORS)
-            signs[name] = jaw_sign(bus)
-            closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
-            for obj in args.object:
-                for trial in range(args.trials):
-                    input(f"{name}: torque off; {obj} between the open jaws, hands out, Enter: ")
-                    samples = grip_capture(bus, policy, closed, cap, ticks, period_s(root))
-                    grasps.append({"arm": name, "object": obj, "trial": trial, "samples": samples})
-        finally:
-            raw.disconnect(disable_torque=False)
+    with beating(root) as link:
+        for name in FOLLOWERS:
+            raw, bus, codec = follower(root, name)
+            try:
+                torque_off(bus, policy, MOTORS)
+                signs[name] = jaw_sign(bus, link)
+                closed = codec.encode({"gripper": 100.0 if signs[name] > 0 else 0.0})["gripper"]
+                for obj in args.object:
+                    for trial in range(args.trials):
+                        ask(
+                            link,
+                            f"{name}: torque off; {obj} between the open jaws, hands out, Enter: ",
+                        )
+                        samples = grip_capture(
+                            bus, policy, closed, cap, ticks, period_s(root), sleep=fed(link.feed)
+                        )
+                        entry = {"arm": name, "object": obj, "trial": trial}
+                        grasps.append(entry | {"samples": samples})
+            finally:
+                raw.disconnect(disable_torque=False)
     grasp = {"closing_sign": signs, "grasps": grasps, "torque_limit": cap}
     evidence = Path(args.evidence_dir)
     try:

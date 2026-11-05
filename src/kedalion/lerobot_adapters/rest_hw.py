@@ -6,7 +6,9 @@ preconditions, then for each follower (torque off, placed by hand on its padded 
 hands out) opens the bus without robot.connect() and runs kedalion.bringup.measure.rest_capture:
 positions with torque off over one Table 8b still window, then held where the arm rests, torque
 on, for still_min_ticks periods. The samples, each unit's calibration and its SHA-256 are sealed
-and block1-11-rest-pose is written (RECORDED; kedalion.bringup.rest_pose freezes from it).
+and block1-11-rest-pose is written (RECORDED; kedalion.bringup.rest_pose freezes from it). The
+D-08 heartbeat runs as in torque_hw (beating: refused unless the relay is armed, fed by every
+capture period, prompts inside its pause, HB,STOP on exit).
 """
 
 from __future__ import annotations
@@ -18,10 +20,17 @@ from pathlib import Path
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import RULES
 from kedalion.bringup.gate import require_energize
-from kedalion.bringup.measure import rest_capture, torque_off
+from kedalion.bringup.measure import fed, rest_capture, torque_off
 from kedalion.bringup.rest_pose import CRITERION, LIMITS, committed_calibration, rest_values
 from kedalion.evidence.canonical import sha256_hex
-from kedalion.lerobot_adapters.torque_hw import FOLLOWERS, MOTORS, follower, period_s
+from kedalion.lerobot_adapters.torque_hw import (
+    FOLLOWERS,
+    MOTORS,
+    ask,
+    beating,
+    follower,
+    period_s,
+)
 from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.registers import load_write_policy
@@ -42,26 +51,31 @@ def main(argv=None) -> int:
     rules = load_yaml(root / RULES)["rest"]
     policy = load_write_policy(root / "configs/safety/registers.yaml")
     captures = {}
-    for name in FOLLOWERS:
-        input(f"{name}: torque off; set the arm on its padded rest fixture, hands out, Enter: ")
-        raw, bus, _ = follower(root, name)
-        try:
-            torque_off(bus, policy, MOTORS)
-            capture = rest_capture(
-                bus,
-                policy,
-                MOTORS,
-                limits.ticks(limits.park.still_s),
-                int(rules["still_min_ticks"]),
-                period_s(root),
+    with beating(root) as link:
+        for name in FOLLOWERS:
+            ask(
+                link,
+                f"{name}: torque off; set the arm on its padded rest fixture, hands out, Enter: ",
             )
-        finally:
-            raw.disconnect(disable_torque=False)
-        calibration = committed_calibration(root, name)
-        captures[name] = capture | {
-            "calibration": json.loads(calibration),
-            "calibration_sha256": sha256_hex(calibration),
-        }
+            raw, bus, _ = follower(root, name)
+            try:
+                torque_off(bus, policy, MOTORS)
+                capture = rest_capture(
+                    bus,
+                    policy,
+                    MOTORS,
+                    limits.ticks(limits.park.still_s),
+                    int(rules["still_min_ticks"]),
+                    period_s(root),
+                    sleep=fed(link.feed),
+                )
+            finally:
+                raw.disconnect(disable_torque=False)
+            calibration = committed_calibration(root, name)
+            captures[name] = capture | {
+                "calibration": json.loads(calibration),
+                "calibration_sha256": sha256_hex(calibration),
+            }
     evidence = Path(args.evidence_dir)
     try:
         values = rest_values(captures, limits.park.rest_tolerance_arm_deg, rules)
