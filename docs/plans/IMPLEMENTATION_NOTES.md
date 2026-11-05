@@ -1,4 +1,4 @@
-Next required owner work: approve the clamp-warning measurement/freeze rule; execute the deferred Week-0 and Block-1 procedures in the ordered handoff below. All local code tasks are complete.
+Next item: Run 3 P0-2 (macOS camera receipt). Pending owner decision: pre-EEM calibration/payload acceptance tier; other work continues.
 
 # Implementation notes
 
@@ -2057,3 +2057,40 @@ jog and the out-of-cage chunk trials (plan Task 7.47).
    --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --bundle-dir
    $ARCHIVE/eval/<run-id>-bundle` prints G3's post-session verdict and seals the bundle; only
    PROVEN moves the evidence ladder (`uv run kedalion gate post-session <bundle>` re-derives it).
+
+
+## Run 3 (review findings)
+
+Owner-approved scope: P0-1 through P0-6, P1-1 through P1-10 and P2-1 through P2-5.
+All work stays in this local repository; no remote, upload or hardware execution.
+Owner decisions D-A through D-E supply the clamp-warning freeze rule, retain TELEOP
+saturation and 20 per-session injections, freeze S6 caps from pilot evidence, and
+require an outside-zone inline disconnect for row 6. Run 2's pending clamp-warning
+design decision is superseded by D-A and P1-1.
+
+Execution ledger: one item per commit; targeted red/green and lint/format per item;
+full selected suite and four checks after each priority group. The existing repository
+and this requested ledger are retained in place. P0 changes share the self-test and
+shutdown paths, so they run in the owner's order. P1-4 speed-cap evidence precedes
+P1-1 warning freeze in owner execution; P1-5/P1-7 bootstrapping is checked against
+the EEM prerequisites before implementation. All P2 procedure commands remain
+ready for the owner, not executed.
+
+### P0-1 — e-stop latency and independent follower polling
+
+Changed S2 to bound the first zero-byte failed request start minus press plus the
+longest successful reply duration on that bus. Each bus now polls on its own
+thread; worker exceptions abort evidence capture. Per-bus detection_completion_ms
+retains timeout completion as information only. The 100 ms limit and partial-read
+rule are unchanged; row 13 and the S2 docstring name the bounded quantity.
+Replaced the incorrect timeout-completion expectation with the owner's request
+bound: the delayed 500 ms poll still fails; the 40 ms request plus 1 ms allowance
+passes. A parallel trace dark at 15 ms with 50.5 ms timeouts bounds at 19 ms using
+its longest 4 ms healthy reply. Added thread-concurrency and exception regressions.
+Red: 5 failed, 13 passed (old bound and missing independent capture). Green:
+18 passed in 0.07s. Ruff check passed; 297 files already formatted.
+
+Preflight open question: P1-5 requires EEM before calibration and torque capture,
+but P1-7 requires the calibrated, powered payload gate before EEM. Owner asked
+to choose a narrowly scoped acceptance tier or retain that dependency as blocked.
+No exception has been implemented without the owner's answer.

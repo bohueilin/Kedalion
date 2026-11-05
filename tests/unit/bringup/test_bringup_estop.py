@@ -32,7 +32,7 @@ def trace(dark_after_ms=(40, 60), revive=False, release=True, rearm=True):
 def test_clean_press_passes_every_check():
     result = analyze_estop_trace(trace(), BUSES, 100.0)
     assert result.failed == []
-    assert result.latency_ms == 61.0  # first failed read completes 61 ms after the press
+    assert result.latency_ms == 61.0  # request start plus the longest healthy reply
     assert result.per_bus_latency_ms == {"follower_left": 41.0, "follower_right": 61.0}
 
 
@@ -66,8 +66,11 @@ def test_dark_after_release_counts_only_with_the_d08_relay_closed_again():
     assert analyze_estop_trace(refused, BUSES, 100.0).failed == ["relay_rearmed_after_release"]
 
 
-@pytest.mark.parametrize("read_start_ms,read_end_ms", [(1500, 1501), (1040, 1500)])
-def test_latency_includes_wait_until_failed_read_completes(read_start_ms, read_end_ms):
+@pytest.mark.parametrize(
+    "read_start_ms,read_end_ms,latency,failed",
+    [(1500, 1501, 501.0, ["buses_dark_within_limit"]), (1040, 1500, 41.0, [])],
+)
+def test_latency_bounds_request_plus_reply_not_timeout(read_start_ms, read_end_ms, latency, failed):
     events = [e for e in trace() if e["src"] != "bus"]
     for bus in BUSES:
         events.extend(
@@ -84,8 +87,9 @@ def test_latency_includes_wait_until_failed_read_completes(read_start_ms, read_e
             ]
         )
     result = analyze_estop_trace(events, BUSES, 100.0)
-    assert result.failed == ["buses_dark_within_limit"]
-    assert result.latency_ms == read_end_ms - 1000
+    assert result.failed == failed
+    assert result.latency_ms == latency
+    assert result.detection_completion_ms == dict.fromkeys(BUSES, read_end_ms - 1000)
 
 
 @pytest.mark.parametrize("partial_after_ms", [1060, 1500])
@@ -104,3 +108,21 @@ def test_partial_bus_response_cannot_establish_all_servos_unreadable(partial_aft
     assert result.latency_ms is None
     if partial_after_ms == 1060:
         assert not result.checks["buses_dark_within_limit"]
+
+
+def test_parallel_dark_at_15ms_with_packet_timeouts_uses_longest_healthy_reply():
+    events = [e for e in trace() if e["src"] != "bus"]
+    for bus in BUSES:
+        events.extend(
+            [
+                {"src": "bus", "bus": bus, "t0": 990 * MS, "t1": 994 * MS, "ok": True},
+                {"src": "bus", "bus": bus, "t0": 1000 * MS, "t1": 1001 * MS, "ok": True},
+                {"src": "bus", "bus": bus, "t0": 1015 * MS, "t1": 1065.5 * MS, "ok": False},
+                {"src": "bus", "bus": bus, "t0": 1250 * MS, "t1": 1300.5 * MS, "ok": False},
+            ]
+        )
+    result = analyze_estop_trace(events, BUSES, 100.0)
+    assert result.failed == []
+    assert result.latency_ms == 19.0
+    assert result.per_bus_latency_ms == dict.fromkeys(BUSES, 19.0)
+    assert result.detection_completion_ms == dict.fromkeys(BUSES, 65.5)

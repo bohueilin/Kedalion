@@ -117,7 +117,7 @@ LEDs; `uv run python -m kedalion.hardware.mcu bench --instrument <scope|logic-an
 | 10 USB map | every configured bus serial present in `ioreg -p IOUSB` | `kedalion ports map --record` |
 | 11 serial binding | every bus resolves to exactly one `/dev/cu.*` | `kedalion ports bind` |
 | 12 e-stop checks | seven S1/S2 checks on a press trace (the D-08 relay re-armed after the release, then the buses dark) | `python -m kedalion.lerobot_adapters.week0_hw estop` |
-| 13 e-stop latency | first proven all-unreadable read completion after the press vs 100 ms (partial/inconclusive reads refuse) | written by the row-12 command |
+| 13 e-stop latency | silent request start minus press plus longest successful reply duration on that bus vs 100 ms; independent bus polling (partial/inconclusive reads refuse); detection completion is informational | written by the row-12 command |
 | 14 firmware census | distinct firmware versions over all 24 servos | `python -m kedalion.lerobot_adapters.week0_hw firmware` |
 | 15 bus timing | p99 of two sequential follower sync_reads vs 4 ms; one RECORDED p99.9 record per follower bus | `python -m kedalion.lerobot_adapters.week0_hw bench` |
 | 16 soak | 10 minutes at 30 Hz: loop period, overruns, camera age | `python -m kedalion.lerobot_adapters.week0_hw soak` |

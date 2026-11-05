@@ -79,3 +79,32 @@ def test_serial_exception_aborts_and_restores_the_reader(capture):
     with pytest.raises(OSError, match="serial failure"):
         capture._estop_bus_read(bus)
     assert bus.port_handler.readPort is bus.original_read
+
+
+def test_each_bus_polls_independently_and_retains_two_post_release_reads(capture, monkeypatch):
+    import threading
+
+    barrier = threading.Barrier(2, timeout=2)
+    calls = {"left": 0, "right": 0}
+    events = [{"src": "operator", "t": 0, "event": "released"}]
+
+    def read(bus):
+        barrier.wait()  # a serial loop cannot let both buses reach this point
+        calls[bus] += 1
+        return {"ok": False, "requested_ids": [1, 2], "comm": COMM_RX_TIMEOUT, "received_bytes": 0}
+
+    monkeypatch.setattr(capture, "_estop_bus_read", read)
+    capture._capture_estop_buses({"left": "left", "right": "right"}, events)
+    assert calls == {"left": 2, "right": 2}
+    reads = [e for e in events if e["src"] == "bus"]
+    assert len(reads) == 4
+    assert all(e["t1"] >= e["t0"] > 0 and e["ok"] is False for e in reads)
+
+
+def test_poll_thread_exception_aborts_capture(capture, monkeypatch):
+    def read(bus):
+        raise OSError("serial failure")
+
+    monkeypatch.setattr(capture, "_estop_bus_read", read)
+    with pytest.raises(OSError, match="serial failure"):
+        capture._capture_estop_buses({"left": "left", "right": "right"}, [])

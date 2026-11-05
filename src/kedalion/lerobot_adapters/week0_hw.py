@@ -93,7 +93,53 @@ def _estop_bus_read(bus) -> dict:
     return {"ok": ok, "requested_ids": ids, "comm": comm, "received_bytes": received_bytes}
 
 
+def _capture_estop_buses(buses: dict, events: list[dict]) -> None:
+    """Poll independently; a timeout on one follower never delays the other's request."""
+    stop = threading.Event()
+    errors: list[Exception] = []
+
+    def poll(name, bus):
+        after_release = 0
+        try:
+            while after_release < 2 and not stop.is_set():
+                released = [e["t"] for e in events if e["src"] == "operator"]
+                t0 = time.perf_counter_ns()
+                observation = _estop_bus_read(bus)
+                events.append(
+                    {
+                        "src": "bus",
+                        "bus": name,
+                        "t0": t0,
+                        "t1": time.perf_counter_ns(),
+                        **observation,
+                    }
+                )
+                if released and t0 > released[0]:
+                    after_release += 1
+        except Exception as exc:
+            errors.append(exc)
+            stop.set()
+
+    threads = [threading.Thread(target=poll, args=(name, bus)) for name, bus in buses.items()]
+    for thread in threads:
+        thread.start()
+    try:
+        for thread in threads:
+            thread.join()
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+    if errors:
+        raise errors[0]
+
+
 def estop(args) -> int:
+    """S2: bound each silent request start plus its longest healthy reply against 100 ms.
+
+    Independent follower polls retain packet-timeout completion separately as
+    detection_completion_ms. Partial responses never establish an unreadable bus.
+    """
     root, cfg = (
         Path(args.root),
         Week0Config.from_yaml(Path(args.root) / "configs/bringup/week0.yaml"),
@@ -138,17 +184,7 @@ def estop(args) -> int:
 
     threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=operator, daemon=True).start()
-    reads_after_release = dict.fromkeys(buses, 0)
-    while min(reads_after_release.values()) < 2:  # S2: "two 50 ms timeouts" on a dark bus
-        released = [e["t"] for e in events if e["src"] == "operator"]
-        for name, bus in buses.items():
-            t0 = time.perf_counter_ns()
-            observation = _estop_bus_read(bus)
-            events.append(
-                {"src": "bus", "bus": name, "t0": t0, "t1": time.perf_counter_ns(), **observation}
-            )
-            if released and t0 > released[0]:  # every read: a re-powered bus fails the check
-                reads_after_release[name] += 1
+    _capture_estop_buses(buses, events)
     result = analyze_estop_trace(events, list(buses), cfg.estop.max_unreadable_ms)
     evidence = Path(args.evidence_dir)
     seal_measurement(
@@ -159,6 +195,7 @@ def estop(args) -> int:
                 "checks": result.checks,
                 "latency_ms": result.latency_ms,
                 "per_bus_latency_ms": result.per_bus_latency_ms,
+                "detection_completion_ms": result.detection_completion_ms,
             },
         },
     )
