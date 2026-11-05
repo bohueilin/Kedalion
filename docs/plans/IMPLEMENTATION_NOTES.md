@@ -1,4 +1,4 @@
-Next task: G5 Task 5.10 Step 1.
+Next task: G5 Task 5.11 Step 1.
 
 # Implementation notes
 
@@ -190,3 +190,10 @@ public text: 0 problem(s).
 - Task 5.9 Steps 1–5: expected missing-module collection error observed; then 2 passed; lint and format passed.
 - Task 5.9 Steps 6–10: expected missing-load_write_policy collection error observed; then 8 passed; lint and format passed.
 - Task 5.9 Steps 11–15: expected missing-Mismatch collection error observed; then 12 passed; lint and format passed.
+- Task 5.10: planned missing-module failure observed, then original 10 tests passed.
+  Correction: Step 3 used a global commissioning flag and checked Torque_Enable and
+  Lock only at context entry. Table 2 requires torque off and Lock 0 for every
+  EEPROM write. Bound permission to the named commissioning motors and rechecked
+  both registers on every write target. Three new fake-bus cases first failed
+  (3 failed, 10 passed), then all 13 passed; lint and format passed. No existing
+  assertion or threshold changed; no hardware was accessed.
