@@ -194,7 +194,14 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
     threshold = Path(eval_cli.DEFAULT_THRESHOLDS_PATH)
     (root / threshold).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO / threshold, root / threshold)
-    checkpoint = {"path": "runs/a/pretrained_model", "sha256": "e" * 64}
+    weights = b"fixture authorization weights"
+    checkpoint = {"path": "runs/a/pretrained_model", "sha256": sha256_hex(weights)}
+    weights_path = root / checkpoint["path"] / "model.safetensors"
+    weights_path.parent.mkdir(parents=True)
+    weights_path.write_bytes(weights)
+    (root / "calibration").mkdir()
+    (root / "calibration/manifest.json").write_text(json.dumps({"fixture": "1" * 64}))
+    monkeypatch.chdir(root)
     launch_plan = plan(root, "block1-08-stage-a-id", [checkpoint], 30)
     data = json.loads(launch_plan.read_bytes())
     spec = _spec(checkpoint_digest=checkpoint["sha256"])

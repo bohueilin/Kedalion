@@ -1,4 +1,4 @@
-Next task: G7 Task 7.36.
+Next task: G7 Task 7.36 Step 6.
 
 # Implementation notes
 
@@ -675,4 +675,14 @@ public text: 0 problem(s).
   then 10 passed (7 planned plus 3 regressions); lint and format passed.
   Combined promotion/shadow/boundary scope: 35 passed. Step 21 is ready for
   the owner, not executed: it depends on measured SHADOW and injection evidence.
+
+
+- Task 7.36 Steps 1–5: expected missing-eval_bundle error observed. Kept
+  Task 7.31's selected-checkpoint and authorization receipt when applying the
+  launcher patch; hash the same already-selected checkpoint, without reloading
+  the assignment. The new arming-stubbed tests needed a task/digest scope file;
+  the prior authorization regression needed actual fixture weight bytes and a
+  calibration snapshot for the new per-rollout record. Before fixture updates:
+  2 missing-spec failures and 1 missing-weight refusal; all assertions retained.
+  Then 2 planned tests and all 5 launcher tests passed; lint and format passed.
 

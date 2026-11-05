@@ -20,6 +20,12 @@ from pathlib import Path
 
 from kedalion.bringup.commands import offline_env, rollout_command
 from kedalion.bringup.config import Block1Config
+from kedalion.bringup.eval_bundle import (
+    next_rollout_sidecar,
+    rollout_record,
+    utc_now,
+    write_rollout_record,
+)
 from kedalion.bringup.evaluation import (
     LAUNCHER_GUARDS,
     Outcome,
@@ -29,6 +35,7 @@ from kedalion.bringup.evaluation import (
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.shadow import checkpoint_sha256
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.promotion import evaluate_promotion
@@ -112,6 +119,14 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         for failure in failures:
             print(f"NOT ARMED {failure}")
         return 2
+    assigned = checkpoint
+    try:  # Table 8d guard 1: the weights the policy process loads carry the sealed digest
+        weights = checkpoint_sha256(Path(assigned["path"]))
+    except OSError:  # a missing file is a mismatch; the path stays hidden (blinding)
+        weights = None
+    if weights != assigned["sha256"]:
+        print("NOT ARMED the sealed checkpoint's model.safetensors differs from its sealed digest")
+        return 2
     armed = evidence / "logs" / f"slot_{slot['order']:03d}.armed.json"  # read by kedalion_guarded
     armed.parent.mkdir(exist_ok=True)
     guards = dict.fromkeys(sorted(LAUNCHER_GUARDS), True)
@@ -145,8 +160,12 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
             f"--armed-guards={armed}",
         ],
     )
+    sidecar = next_rollout_sidecar(Path(args.session_dir))
+    started = utc_now()
     print(f"slot {slot['order']:03d}: IC {slot['ic_id']} alias {slot['alias']} (log hidden)")
     code = launch(command, evidence / "logs" / f"slot_{slot['order']:03d}.log")
+    record = rollout_record(root, slot, assigned["sha256"], args.session_id, started, code, sidecar)
+    write_rollout_record(evidence, record)
     print(f"slot {slot['order']:03d} finished with exit code {code}")
     return code
 
