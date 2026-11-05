@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 7.
+Next task: G7 Task 7.34 Step 10.
 
 # Implementation notes
 
@@ -563,4 +563,12 @@ public text: 0 problem(s).
   authorization cases first reached the fake connection sentinel (5 failed,
   1 passed); all 6 cases then passed. Compile, lint and format passed for the
   device, config and tests. No serial enumeration or device connection ran.
+
+
+- Task 7.34 Steps 7–9: planned rollout helpers compile, lint and format passed;
+  boundary tests 22 passed. Correction: the PARK loop exited at PARKED before
+  GuardedRobot's next tick could invoke torque release (Table 8b PARK_THEN_RELEASE).
+  Added that one release tick; the fake rollout regression first failed with
+  no release, then passed with exactly one release and no subsequent goal write.
+  Final compile, lint and format passed after formatting the new test.
 
