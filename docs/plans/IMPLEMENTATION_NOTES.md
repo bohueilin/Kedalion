@@ -1,4 +1,4 @@
-Next task: G5 Task 5.9 Step 1.
+Next task: G5 Task 5.9 Step 6.
 
 # Implementation notes
 
@@ -187,3 +187,4 @@ public text: 0 problem(s).
 - Task 5.6: expected missing-module collection error observed; then 16 passed; lint and format passed.
 - Task 5.7: expected missing-module collection error observed; then 6 passed; lint and format passed.
 - Task 5.8: expected missing-package collection error observed; then 6 passed; lint and format passed.
+- Task 5.9 Steps 1–5: expected missing-module collection error observed; then 2 passed; lint and format passed.
