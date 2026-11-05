@@ -1,4 +1,4 @@
-Next task: G3 Task 3.17 Step 1.
+Next task: G3 Task 3.18 Step 1.
 
 # Implementation notes
 
@@ -139,3 +139,4 @@ public text: 0 problem(s).
 - Task 3.14 Steps 21–25: expected missing-evaluate_post_session import error observed; 7 passed; lint and format passed.
 - Task 3.15: expected missing-POST_SESSION_PLANTED import error observed; 22 passed; lint and format passed.
 - Task 3.16: expected missing-decision-module error observed; 7 passed; lint and format passed.
+- Task 3.17: expected 4 unknown-prereg-command failures observed; 4 passed; lint and format passed.
