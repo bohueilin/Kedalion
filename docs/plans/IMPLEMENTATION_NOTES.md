@@ -1,4 +1,4 @@
-Next task: G7 Task 7.13 Step 1.
+Next task: G7 Task 7.14 Step 1.
 
 # Implementation notes
 
@@ -294,3 +294,5 @@ public text: 0 problem(s).
   and long-read regressions. Before correction: 4 failed, 3 passed; afterward:
   7 passed, lint and format passed. No threshold or assertion was removed.
 
+
+- Task 7.13: expected missing-module error observed; then 5 passed; lint and format passed. Checks used synthetic observations only.
