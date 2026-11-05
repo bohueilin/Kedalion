@@ -3,9 +3,12 @@
 PolicyLink starts the child with multiprocessing's spawn start method (a fresh interpreter, so no
 torch or MPS state crosses a fork) and two one-way pipes. The child builds its policy from a
 "module:function" factory and its keyword arguments, sends ("ready", policy.info) and then
-answers each request (tick, payload, stall_s) with (tick, actions, t_start_ns, t_end_ns) after
-time.sleep(stall_s) and one policy call; stall_s is the injection point of the Table 8e row 4
-self-test (time.sleep in the policy wrapper, here in the policy process). The child owns no port
+answers each request (tick, payload, stall_s, probe) with (tick, actions, t_start_ns,
+t_end_ns) after time.sleep(stall_s) and one policy call; stall_s is the injection point of the
+Table 8e row 4 self-test (time.sleep in the policy wrapper, here in the policy process). probe is
+the probe mode of the Table 8e row 3 self-test: a chunk the supervisor sends with one request,
+which the child returns in place of its policy's output, so that a seeded out-of-cage chunk
+reaches the supervisor through the same pipe and screening as a policy's. The child owns no port
 and no transition. The supervisor never waits on it in the control loop: request() hands the
 payload to a short sender thread and refuses while a request is in flight or the child is gone,
 and take() returns a reply only if one has arrived. A child that dies or hangs only stops the
@@ -55,10 +58,11 @@ def serve(requests: Any, replies: Any, factory: str, kwargs: dict[str, Any]) -> 
             return
         if message is None:
             return
-        tick, payload, stall_s = message
+        tick, payload, stall_s, probe = message
         start = time.perf_counter_ns()
         time.sleep(stall_s)  # appendix Table 8e row 4: the stall injected in the policy wrapper
-        actions = [dict(action) for action in policy(payload)]
+        chunk = policy(payload) if probe is None else probe  # Table 8e row 3: the probe chunk
+        actions = [dict(action) for action in chunk]
         replies.send((tick, actions, start, time.perf_counter_ns()))
 
 
@@ -102,12 +106,19 @@ class PolicyLink:
         except (OSError, ValueError):  # the child is gone (broken pipe)
             self._gone = True
 
-    def request(self, tick: int, payload: Any, stall_s: float = 0.0) -> bool:
-        """Hand one observation to the child; False while one is in flight or the child is gone."""
+    def request(
+        self,
+        tick: int,
+        payload: Any,
+        stall_s: float = 0.0,
+        probe: list | None = None,
+    ) -> bool:
+        """Hand one observation to the child; False while one is in flight or the child is gone.
+        A probe chunk is returned in place of the policy's output (Table 8e row 3 self-test)."""
         if self._in_flight is not None or not self.alive:
             return False
         self._in_flight = tick
-        sender = threading.Thread(target=self._send, args=((tick, payload, stall_s),))
+        sender = threading.Thread(target=self._send, args=((tick, payload, stall_s, probe),))
         sender.daemon = True
         sender.start()
         return True

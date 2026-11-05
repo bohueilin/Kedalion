@@ -1,4 +1,4 @@
-Next task: G7 Task 7.47.
+Next task: G7 Task 7.47 Step 6.
 
 # Implementation notes
 
@@ -840,3 +840,7 @@ Copied the cage version, episode rule and failing test; observed the missing-mod
 ## G7 Task 7.46 Steps 7–12
 
 Observed the expected missing-freeze_gap error, then copied measure, freeze and CLI. Combined tests: 28 passed; lint passed and 2 files already formatted. Step 12 needs the accepted owner dataset and calibrated placement; ready for the owner, not executed. The shipped gap remains TBD-measure.
+
+## G7 Task 7.47 Steps 1–5
+
+Observed the expected probe-argument failure (1 failed, 4 passed), then copied the policy-process probe mode. Tests: 5 passed; lint passed and 2 files already formatted. The child process used the hold-still stub only.

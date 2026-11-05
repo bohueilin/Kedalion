@@ -73,3 +73,15 @@ def test_the_actuation_clock_runs_on_its_own_thread_and_paces_with_blocking_wait
     now[0] = 25
     pacer.wait()  # late: no sleep, the next slot starts at once
     assert slept == [pytest.approx(6e-9)]
+
+
+def test_a_probe_chunk_replaces_the_policy_output_for_one_request():
+    link = PolicyLink(STUB, {"target": TARGET, "n_action_steps": 2})
+    try:
+        link.wait_ready(timeout_s=60.0)
+        probe = [{"left_shoulder_pan.pos": 5.0, "left_gripper.pos": 10.0}] * 2
+        assert link.request(4, {}, probe=probe)  # Table 8e row 3: emitted on command
+        assert wait_for(link).actions == probe
+        assert link.request(5, {}) and wait_for(link).actions == [TARGET] * 2  # back to the policy
+    finally:
+        link.close()
