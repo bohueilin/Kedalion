@@ -1,10 +1,23 @@
+import json
+import shutil
 from pathlib import Path
 
 import pytest
 
-from kedalion.bringup.freeze import RULES, FreezeRefused
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.freeze import FREEZE_LOG, RULES, FreezeRefused
 from kedalion.bringup.measure import ceil_times, grip_capture, lift_capture
-from kedalion.bringup.torque_caps import gripper_cap, session_torque
+from kedalion.bringup.session_registers import SessionModes
+from kedalion.bringup.torque_caps import (
+    FORCE,
+    HOLD,
+    REGISTERS,
+    VELOCITY,
+    freeze_torque,
+    freeze_velocity,
+    gripper_cap,
+    session_torque,
+)
 from kedalion.hardware.bus import FakeBus
 from kedalion.safety.config import load_yaml
 from kedalion.safety.registers import WritePolicy
@@ -108,3 +121,84 @@ def test_gripper_cap_requires_both_followers():
 
 def test_gripper_cap_never_selects_an_unconfigured_setting():
     assert gripper_cap(readings({999: (13.0, 17.0, 19.5)}), RULE)[0] is None
+
+
+@pytest.fixture
+def root(tmp_path):
+    for rel in ("tools/verify_bundle.py", REGISTERS, RULES):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, tmp_path / rel)
+    return tmp_path
+
+
+def sealed(root, criterion, payloads, value, threshold="TBD-measure", comparator="record"):
+    evidence = root / "archive" / criterion
+    seal_measurement(evidence, payloads)
+    record_measurement(
+        root,
+        evidence,
+        criterion=criterion,
+        threshold=threshold,
+        comparator=comparator,
+        unit="test",
+        label="TBD-measure synthetic" if threshold == "TBD-measure" else "doc-stated test",
+        measured_value=value,
+        run_id="test-1",
+        supervising_human="R. Roe" if criterion.startswith("8e-row") else None,
+    )
+    return evidence
+
+
+def test_freeze_velocity_and_torque_into_session_modes(root):
+    velocity = sealed(root, VELOCITY, {"velocity_unit.json": {"ratio": 1.0}}, 1.0)
+    freeze_velocity(root, velocity, "Owner Name")
+    loads = {
+        arm: {"load": [{m: -PEAK[m] for m in MOTORS}]}
+        for arm in ("follower_left", "follower_right")
+    }
+    hold = sealed(root, HOLD, {"hold_load.json": loads}, 520.0)
+    forces = {300: (9.0, 12.0, 15.0), 400: (13.0, 17.0, 19.5), 500: (16.0, 21.0, 25.0)}
+    tip = {"tip_force.json": {"readings": readings(forces)}}
+    failed = sealed(root, FORCE, tip, 25.0, threshold=20.0, comparator="<=")
+    with pytest.raises(FreezeRefused, match="outcome FAIL"):
+        freeze_torque(root, hold, failed, "R. Roe")
+    shutil.rmtree(failed)
+    force = sealed(root, FORCE, tip, 19.5, threshold=20.0, comparator="<=")
+    entry = freeze_torque(root, hold, force, "R. Roe")
+    assert entry["version"] == ["registers-v0.2.0", "registers-v0.3.0"]
+    modes = SessionModes.from_yaml(root / REGISTERS)
+    values = modes.values("AUTONOMOUS", MOTORS)
+    assert values["Goal_Velocity"]["elbow_flex"] == 1024  # Table 2 addr 46
+    assert values["Torque_Limit"] == session_torque(PEAK, MAX_TORQUE, 400, RULE)["AUTONOMOUS"]
+    assert len((root / FREEZE_LOG).read_text().splitlines()) == 2
+    assert json.loads((root / FREEZE_LOG).read_text().splitlines()[1])["records"] == {
+        FORCE: entry["records"][FORCE],
+        HOLD: entry["records"][HOLD],
+    }
+
+
+@pytest.mark.parametrize("missing", ["arm", "samples", "motor"])
+def test_freeze_torque_refuses_incomplete_hold_evidence(root, missing):
+    loads = {
+        arm: {"load": [{m: PEAK[m] for m in MOTORS}]} for arm in ("follower_left", "follower_right")
+    }
+    if missing == "arm":
+        del loads["follower_right"]
+    elif missing == "samples":
+        loads["follower_right"]["load"] = []
+    else:
+        del loads["follower_right"]["load"][0]["shoulder_lift"]
+    hold = sealed(root, HOLD, {"hold_load.json": loads}, 520.0)
+    force = sealed(
+        root,
+        FORCE,
+        {"tip_force.json": {"readings": readings({400: (13.0, 17.0, 19.5)})}},
+        19.5,
+        threshold=20.0,
+        comparator="<=",
+    )
+    before = (root / REGISTERS).read_bytes()
+    with pytest.raises(FreezeRefused, match="hold loads.*both followers.*every motor"):
+        freeze_torque(root, hold, force, "R. Roe")
+    assert (root / REGISTERS).read_bytes() == before
+    assert not (root / FREEZE_LOG).exists()

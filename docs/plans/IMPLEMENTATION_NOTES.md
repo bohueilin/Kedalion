@@ -1,4 +1,4 @@
-Next task: G7 Task 7.40 Step 12.
+Next task: G7 Task 7.40 Step 17.
 
 # Implementation notes
 
@@ -726,4 +726,14 @@ public text: 0 problem(s).
   list. Require both follower arms at every S7 distance and select only the
   configured settings. Both regressions first failed, then 5 tests passed;
   lint and format passed after formatting the new selection condition.
+
+
+- Task 7.40 Steps 12–16: expected missing-freeze_torque import error observed;
+  planned freeze/session tests passed. Correction: freeze_torque pooled whatever
+  hold samples were supplied, allowing one arm to determine both arms caps.
+  Require both followers, nonempty samples, and every manifest motor in each
+  sample (Table 2 worst-pose hold measurement on both arms). Missing arm, empty
+  arm and missing-motor regressions first failed to refuse; then 14 tests passed
+  (9 planned plus 5 task regressions), with unchanged assertions and no config
+  edits on refusal. Lint and format passed after formatting the added condition.
 

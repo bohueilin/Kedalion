@@ -20,11 +20,17 @@ RECORDED week0-17-velocity-unit record as step/s (Task 7.15 Step 21).
 
 from __future__ import annotations
 
+import argparse
+import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
-from kedalion.bringup.freeze import FreezeRefused
+from kedalion.bringup.freeze import RULES, FreezeRefused, bound_record, freeze
 from kedalion.bringup.measure import ceil_times
+from kedalion.bringup.session_registers import SessionModes
+from kedalion.safety.config import load_yaml
+from kedalion.safety.registers import RegisterManifest
 
 REGISTERS = "configs/safety/registers.yaml"
 VELOCITY = "week0-17-velocity-unit"
@@ -86,3 +92,84 @@ def gripper_cap(readings: Sequence[Mapping[str, Any]], rules: Mapping) -> tuple[
     if passing:
         return max(passing), worst[max(passing)]
     return None, min(worst.values(), default=float("inf"))
+
+
+def _rules(root: Path) -> dict[str, Any]:
+    return load_yaml(Path(root) / RULES)
+
+
+def _check(path: Path) -> None:
+    SessionModes.from_yaml(path)
+    RegisterManifest.from_yaml(path, "follower")
+
+
+def _freeze(root: Path, edits: dict, records: dict, frozen_by: str) -> dict[str, Any]:
+    return freeze(
+        root, REGISTERS, "config_version", edits, records, check=_check, frozen_by=frozen_by
+    )
+
+
+def freeze_velocity(root: Path, evidence_dir: Path, frozen_by: str) -> dict[str, Any]:
+    """Table 2's per-mode Goal_Velocity, on the owner's step/s reading of the row-17 record."""
+    record = bound_record(root, VELOCITY, evidence_dir)
+    values = _rules(root)["goal_velocity"]
+    edits = {("session_modes", mode, "Goal_Velocity"): int(v) for mode, v in values.items()}
+    return _freeze(root, edits, {VELOCITY: record}, frozen_by)
+
+
+def freeze_torque(
+    root: Path, hold_evidence: Path, force_evidence: Path, frozen_by: str
+) -> dict[str, Any]:
+    """Torque_Limit per mode from the hold loads and the gripper tip-force readings."""
+    records = {
+        HOLD: bound_record(root, HOLD, hold_evidence),
+        FORCE: bound_record(root, FORCE, force_evidence, accept=("PASS",)),
+    }
+    rules = _rules(root)["torque_limit"]
+    loads = json.loads((Path(hold_evidence) / "hold_load.json").read_bytes())
+    readings = json.loads((Path(force_evidence) / "tip_force.json").read_bytes())["readings"]
+    cap, _ = gripper_cap(readings, rules)
+    if cap is None:
+        raise FreezeRefused(f"no gripper setting stayed within {rules['tip_force_max_n']} N")
+    manifest = RegisterManifest.from_yaml(Path(root) / REGISTERS, "follower")
+    max_torque = {m: int(v["Max_Torque_Limit"]) for m, v in manifest.expected.items()}
+    if set(loads) != FOLLOWERS or any(
+        not capture["load"] or any(set(sample) != set(max_torque) for sample in capture["load"])
+        for capture in loads.values()
+    ):
+        raise FreezeRefused("hold loads require both followers and every motor in each sample")
+    peak = peak_loads({arm: capture["load"] for arm, capture in loads.items()})
+    values = session_torque(peak, max_torque, cap, rules)
+    edits = {("session_modes", mode, "Torque_Limit"): v for mode, v in values.items()}
+    return _freeze(root, edits, records, frozen_by)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="torque_caps")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    v = sub.add_parser("velocity")
+    v.add_argument("--evidence-dir", required=True, type=Path)
+    t = sub.add_parser("torque")
+    t.add_argument("--hold-evidence", required=True, type=Path)
+    t.add_argument("--force-evidence", required=True, type=Path)
+    for p in (v, t):
+        p.add_argument("--frozen-by", required=True)
+        p.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "velocity":
+            entry = freeze_velocity(args.root, args.evidence_dir, args.frozen_by)
+        else:
+            entry = freeze_torque(
+                args.root, args.hold_evidence, args.force_evidence, args.frozen_by
+            )
+    except (OSError, ValueError, KeyError, FreezeRefused) as error:
+        print(f"torque_caps: {error}")
+        return 2
+    print(json.dumps(entry["values"], sort_keys=True))
+    print(f"froze {entry['config']} {entry['version'][0]} -> {entry['version'][1]}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
