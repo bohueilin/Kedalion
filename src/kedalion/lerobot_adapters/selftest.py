@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import random
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -329,3 +331,95 @@ def _on_clock(fn: Callable, block1, loop_hz: int) -> list[dict[str, Any]]:
         switch_interval_s=rt.switch_interval_s,
     )
     return [t | {"time_constraint": granted, "missed": t["missed"] or not granted} for t in trials]
+
+
+def stall(args: argparse.Namespace) -> int:
+    block1, classes = _limits(args)
+    cfg = block1.selftest
+    robot, supervisor, guards, link, _, _ = _open(args)
+    loop_hz = supervisor.liveness.loop_hz
+    kinds = [(k, "deadline_watchdog") for k in cfg.stall_ticks]
+    kinds.append((round(cfg.stall_long_s * loop_hz), "inference_stall"))
+    schedule = kinds * cfg.trials_per_kind
+    random.Random(args.seed).shuffle(schedule)
+    feed = None
+    try:  # a policy process that never starts still ends in the e-stop prompt and HB,STOP
+        feed = _stub_feed(Path(args.root), supervisor, _still(robot), block1)
+        trials = _on_clock(
+            lambda wait: run_stalls(
+                robot,
+                supervisor,
+                feed,
+                guards,
+                schedule,
+                slot_s=1.0 / loop_hz,
+                wait=wait,
+                max_latency=max(classes[c].max_latency_ticks for _, c in kinds),
+                seed=args.seed,
+            ),
+            block1,
+            loop_hz,
+        )
+    finally:
+        if feed is not None:
+            feed.link.close()
+        _close(robot, supervisor, link, None)
+    _append(Path(args.work_dir), trials)
+    return 0
+
+
+def policy_death(args: argparse.Namespace) -> int:
+    from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, LeRobotMotorBus
+    from kedalion.lerobot_adapters.guarded_session import follower_buses
+
+    block1, classes = _limits(args)
+    robot, supervisor, guards, link, inner, _ = _open(args)
+    loop_hz = supervisor.liveness.loop_hz
+    rng = random.Random(args.seed)
+    kill_after = [
+        rng.randrange(loop_hz, 3 * loop_hz) for _ in range(block1.selftest.trials_per_kind)
+    ]
+    target = _still(robot)
+
+    def torque_on() -> bool:
+        return all(
+            set(LeRobotMotorBus(bus).sync_read("Torque_Enable", list(SO101_MOTORS)).values()) == {1}
+            for bus in follower_buses(inner).values()
+        )
+
+    try:
+        trials = _on_clock(
+            lambda wait: run_deaths(
+                robot,
+                supervisor,
+                lambda: _stub_feed(Path(args.root), supervisor, target, block1),
+                guards,
+                kill_after,
+                wait=wait,
+                torque_on=torque_on,
+                max_latency=classes["inference_stall"].max_latency_ticks,
+                seed=args.seed,
+                grace_ticks=round(supervisor.cfg.policy_grace_s * loop_hz),
+            ),
+            block1,
+            loop_hz,
+        )
+    finally:
+        _close(robot, supervisor, link, None)
+    _append(Path(args.work_dir), trials)
+    return 0
+
+
+def hold(args: argparse.Namespace) -> int:
+    """Row 8 target: hold the followers still with the heartbeat on until this process dies."""
+    robot, supervisor, _, link, _, _ = _open(args)
+    print(f"control process pid {os.getpid()}; run `selftest relay --pid {os.getpid()}`")
+    target = _still(robot)
+    pacer = Pacer(NS_PER_S // supervisor.liveness.loop_hz)
+    try:
+        while True:
+            robot.get_observation()
+            robot.send_action(target)
+            pacer.wait()
+    finally:
+        _close(robot, supervisor, link, None)

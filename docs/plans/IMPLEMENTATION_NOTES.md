@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 40.
+Next task: G7 Task 7.34 Step 43.
 
 # Implementation notes
 
@@ -624,4 +624,8 @@ public text: 0 problem(s).
 
 - Task 7.34 Steps 37–39: stub feed and clocked-run helpers compile, lint and
   format passed; 22 boundary tests passed. No self-test command was run.
+
+
+- Task 7.34 Steps 40–42: stall, policy-death and hold wrappers compile, lint
+  and format passed; 22 boundary tests passed. No wrapper was executed.
 
