@@ -10,7 +10,8 @@ get_observation becomes a HOLD instead of an exception that would end in torque-
 Without a supervisor the latch clears only when a new GuardedRobot is built. With a
 kedalion.bringup.supervision.Supervisor, G5's state machine is the state: every reaction goes
 through it (liveness, cage, enabling input, the 1 Hz telemetry and Status of Table 8a S8/S14,
-the policy deadline and grace of Table 8e rows 4 and 7), PARKING streams G5's PARK step, PARKED
+the policy deadline and grace of Table 8e rows 4 and 7, the class C pinch latch of Table 8b,
+which opens the latched gripper in the held target), PARKING streams G5's PARK step, PARKED
 calls `release` (torque off, Table 8c) and sends nothing more, `on_mode` writes and reads back
 the session registers whenever the state's mode changes (D-09; HOLD keeps them, Table 8b), and
 resume() clears the latch after the operator's ACK has brought the machine back to a streaming
@@ -186,6 +187,10 @@ class GuardedRobot:
             level, _ = self._supervisor.observe(last_tick, self.ticks)
             if level in (Level.WARN, Level.NO_NEW_EPISODE):
                 self.flags.append(f"TEMP_{level}")
+            opened = self._supervisor.pinch_check(last_tick, self._last_sent or {}, self.ticks)
+            if opened and self._last_sent is not None:
+                self._last_sent.update(opened)  # Table 8b class C: HOLD re-sends the open jaws
+                self.flags.append("PINCH_RELEASE")
         self._last_obs = obs
         return obs
 

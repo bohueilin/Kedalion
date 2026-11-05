@@ -9,7 +9,8 @@ A "deadline miss > 2 ticks", G5's policy_deadline_miss_ticks; Table 8e row 4), t
 (Table 8e row 7: HOLD, then FAULT_LATCHED), the HOLD bound (Table 8b, G5's hold_expired) and the
 PARK move (Table 8b PARK_THEN_RELEASE with G5's park settings, PARK caps and clamp_step: AT_REST
 then PARKED, TIMEOUT_10s back to HOLD; while the rest pose is TBD-measure the arm stays where
-it is and the timeout returns it to HOLD). No lerobot import here.
+it is and the timeout returns it to HOLD) and, with a PinchLatch, the class C pinch / stall latch
+(Table 8b class C, S10: the gripper opens, the arm HOLDs). No lerobot import here.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any, Literal, Self
 
 from pydantic import PositiveFloat, model_validator
 
+from kedalion.bringup.pinch import PinchLatch
 from kedalion.safety.config import FrozenModel, NotMeasuredError, load_yaml
 from kedalion.safety.demote import demote
 from kedalion.safety.limiter import LimitsConfig, clamp_step
@@ -191,8 +193,10 @@ class Supervisor:
         cfg: SupervisorConfig,
         limits: LimitsConfig,
         liveness: LivenessConfig,
+        pinch: PinchLatch | None = None,
     ) -> None:
         self.machine, self.cfg, self.limits, self.liveness = machine, cfg, limits, liveness
+        self.pinch = pinch  # Table 8b class C latch; None: not polled
         self.slot_ns = NS_PER_S // liveness.loop_hz
         self.telemetry: Mapping[str, Any] | None = None
         self.reactions: list[dict[str, Any]] = []
@@ -254,6 +258,28 @@ class Supervisor:
             self.react(level, ";".join(reasons), tick)
         return level, reasons
 
+    def pinch_check(
+        self, raw_tick: Mapping[str, Any], goal: Mapping[str, float], tick: int
+    ) -> dict[str, float]:
+        """Table 8b class C: gripper targets that open a latched pinch; the arm HOLDs through
+        the machine's HOLD edge, recorded with reaction class C (Table 8a S10)."""
+        if self.pinch is None or raw_tick.get("telemetry") is None:
+            return {}
+        present = raw_tick.get("q_follower") or {}
+        opened = self.pinch.observe(raw_tick["t_loop_start"], raw_tick["telemetry"], goal, present)
+        for key in opened:
+            reason = f"{Signal.CURRENT_HI}:{key} pinch"
+            for event in (Event.FAULT, Event.CLASS_A_FAULT):  # the HOLD edge of the state
+                if self.machine.can_fire(event):
+                    self.machine.fire(
+                        event, Owner.SUPERVISOR, reason_code=reason, reaction_class="C"
+                    )
+                    self.reactions.append(
+                        {"tick": tick, "level": "HOLD", "reason": reason, "state": str(self.state)}
+                    )
+                    break
+        return opened
+
     def episode_start_refusal(self, telemetry: Mapping[str, Any] | None = None) -> str | None:
         """Table 8a S8: no new episode at or above no_new_episode on any follower motor, judged
         on `telemetry` (a reading taken outside the loop) or else the last in-loop reading."""
@@ -298,6 +324,8 @@ class Supervisor:
         try:
             arms = {key: _arm_motor(key) for key in last_sent}
             rest = {key: park.rest_for(arm, [motor])[motor] for key, (arm, motor) in arms.items()}
+            if self.pinch is not None:  # Table 8b class C, S10: a latched gripper stays open
+                rest |= {key: float(last_sent[key]) for key in self.pinch.latched if key in rest}
             tolerance = {key: park.tolerance(motor) for key, (_, motor) in arms.items()}
             still_step = {key: park.still_step(motor) for key, (_, motor) in arms.items()}
         except NotMeasuredError as error:

@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import RULES, FreezeRefused
+from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.pinch import (
     CRITERION,
     PINCH,
@@ -14,8 +16,14 @@ from kedalion.bringup.pinch import (
     freeze_grasp,
     grasp_values,
 )
+from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.safety.config import load_yaml
+from kedalion.safety.limiter import LimitsConfig
+from kedalion.safety.liveness import LivenessConfig
+from kedalion.safety.machine import ARMED_GUARDS, READY_GUARDS, SupervisorMachine
 from kedalion.safety.registers import RegisterManifest
+from kedalion.safety.states import Event, Owner, State
 
 REPO = Path(__file__).resolve().parents[3]
 SHIPPED = PinchConfig.from_yaml(REPO / PINCH)
@@ -185,3 +193,61 @@ def test_freeze_grasp_refuses_invalid_signs_before_either_config_changes(root, s
     with pytest.raises(FreezeRefused, match="closing_sign"):
         freeze_grasp(root, evidence, "R. Roe")
     assert freeze_outputs(root) == before
+
+
+def pinched(tmp_path, fake_bimanual, limits):
+    """A TELEOP_RECORD session over the fakes: the leader closes the gripper to 0 while the
+    follower stays at 10, and two telemetry polls 1 s apart read 400 (class C latch)."""
+    machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
+    open_session(machine, State.TELEOP_RECORD, dict.fromkeys(READY_GUARDS | ARMED_GUARDS, True))
+    supervisor = Supervisor(
+        machine,
+        SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml"),
+        limits,
+        LivenessConfig.from_yaml(REPO / "configs/safety/liveness.yaml"),
+        pinch=PinchLatch(MEASURED),
+    )
+    keys = ["left_shoulder_pan.pos", KEY]
+    caps = caps_for_mode(REPO / "configs/safety/limits.yaml", "TELEOP", keys)
+    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=lambda: 0)
+    robot.get_observation()
+    for gripper in (5.0, 0.0):  # the TELEOP gripper cap is 5 units per tick (Table 8a S6)
+        robot.send_action({"left_shoulder_pan.pos": 0.0, KEY: gripper})
+    for t in (0, 1):
+        fake_bimanual.last_tick = {
+            "t_loop_start": t * S,
+            "telemetry": current(400),
+            "q_follower": AT,
+        }
+        robot.get_observation()
+    return robot, machine
+
+
+def test_a_pinch_opens_the_gripper_and_holds_with_reaction_class_c(tmp_path, fake_bimanual):
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    robot, machine = pinched(tmp_path, fake_bimanual, limits)
+    assert machine.state is State.HOLD
+    robot.send_action({"left_shoulder_pan.pos": 0.0, KEY: 0.0})  # the leader still squeezes
+    assert fake_bimanual.sent[-1] == {"left_shoulder_pan.pos": 0.0, KEY: 30.0}
+    last = json.loads((tmp_path / "transitions.jsonl").read_text().splitlines()[-1])
+    assert (last["to"], last["reaction_class"]) == ("HOLD", "C")
+    assert last["reason_code"].startswith("CURRENT_HI:left_gripper.pos")
+
+
+def test_a_latched_gripper_stays_open_through_the_park_move(tmp_path, fake_bimanual):
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    rest = {"follower_left": {"shoulder_pan": 0.0, "gripper": 2.0}}  # closer than the opening
+    measured = {
+        "rest_pose": rest,
+        "rest_tolerance_gripper": 1.0,
+        "still_max_step_arm_deg": 0.1,
+        "still_max_step_gripper": 0.1,
+    }
+    park = limits.park.model_copy(update=measured)  # synthetic measured rest pose
+    robot, machine = pinched(tmp_path, fake_bimanual, limits.model_copy(update={"park": park}))
+    machine.fire(Event.PARK, Owner.OPERATOR)  # HOLD -> PARKING, as the 60 s HOLD bound does
+    for _ in range(10):
+        robot.get_observation()
+        robot.send_action({"left_shoulder_pan.pos": 0.0, KEY: 0.0})
+    assert machine.state is State.PARKING
+    assert {sent[KEY] for sent in fake_bimanual.sent[-10:]} == {30.0}  # never back toward 2.0
