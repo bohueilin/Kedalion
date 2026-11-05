@@ -12,6 +12,7 @@ drivers turn into the Table 5 serial timeout with G5's configs/safety/liveness.y
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import threading
@@ -435,3 +436,30 @@ def velocity(args) -> int:
         run_id=args.run_id,
     )
     return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="week0_hw")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    commands = (
+        ("estop", estop),
+        ("firmware", firmware),
+        ("bench", bench),
+        ("soak", soak),
+        ("velocity", velocity),
+    )
+    for name, fn in commands:
+        p = sub.add_parser(name)
+        p.add_argument("--evidence-dir", required=True)
+        p.add_argument("--run-id", required=True)
+        p.add_argument("--root", default=".")
+        p.add_argument("--supervising-human", required=True)
+        p.set_defaults(func=fn)
+        if name == "estop":
+            p.add_argument("--session-dir")
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
