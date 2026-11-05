@@ -21,7 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.gates.qa_metrics import (
+    camera_ages,
+    duplicate_stats,
+    intervals,
     joint_matches,
+    nearest_rank,
     pooled_p999,
     step_magnitudes,
     unwrap_deg,
@@ -344,4 +348,113 @@ def _first_inconsistent_camera_tick(ticks: Sequence[SidecarTick], name: str) -> 
 Check = Callable[[Sequence[SidecarTick], EpisodeMeta, EpisodeQAConfig, _Report], None]
 
 
-_CHECKS: tuple[Check, ...] = ()
+def _camera_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    t = [tick.t_loop_start_s for tick in ticks]
+    for name, cam_fps in sorted(meta.cameras.items()):
+        period = 1.0 / cam_fps
+        ages = camera_ages(t, [tick.cameras[name].t_frame_s for tick in ticks])
+        # Table 6 camera age: p99 and max of t_loop_start - t_cam per camera.
+        p99, worst = nearest_rank(ages, 0.99), max(ages)
+        gaps = intervals([stamp for tick in ticks for stamp in tick.cameras[name].arrivals_s])
+        worst_gap = max(gaps, default=0.0)
+        duplicates, run = duplicate_stats([tick.cameras[name].frame_hash for tick in ticks])
+        fraction = duplicates / (len(ticks) - 1)
+        allowed = max(
+            cfg.duplicate_fraction_floor,
+            cfg.duplicate_beat_factor * abs(1.0 - cam_fps / meta.fps),
+        )
+        report.metrics |= {
+            f"camera_age_p99_s.{name}": p99,
+            f"camera_age_max_s.{name}": worst,
+            f"camera_arrival_gap_max_s.{name}": worst_gap,
+            f"camera_duplicate_fraction.{name}": fraction,
+            f"camera_duplicate_run.{name}": float(run),
+        }
+        if p99 > cfg.camera_age_p99_factor * period:
+            report.add("camera.age_p99", ERROR, f"{name}: p99 age {p99:.4f} s > limit")
+        if worst > cfg.camera_age_max_factor * period:
+            report.add("camera.age_max", ERROR, f"{name}: max age {worst:.4f} s > limit")
+        if worst_gap > cfg.arrival_gap_max_factor * period:
+            report.add("camera.arrival_gap", ERROR, f"{name}: gap {worst_gap:.4f} s > limit")
+        if fraction > allowed:
+            report.add("camera.duplicates", ERROR, f"{name}: {fraction:.4f} > {allowed:.4f}")
+        reject_at = cfg.duplicate_run_reject_at.get(cam_fps)
+        if reject_at is None:
+            report.add(
+                "config.not_evaluated",
+                WARNING,
+                f"{name}: no run rule for {cam_fps} fps",
+            )
+        elif run >= reject_at:
+            report.add("camera.duplicate_run", ERROR, f"{name}: {run} consecutive duplicates")
+
+
+def _loop_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    # Table 6 loop period: p99 of consecutive t_loop_start differences.
+    p99 = nearest_rank(intervals([tick.t_loop_start_s for tick in ticks]), 0.99)
+    overrun_rate = sum(tick.slot_overrun for tick in ticks) / len(ticks)
+    achieved = len(ticks) / (meta.fps * (meta.t_end_s - meta.t_start_s))
+    report.metrics |= {
+        "loop_period_p99_s": p99,
+        "slot_overrun_rate": overrun_rate,
+        "achieved_frames_ratio": achieved,
+    }
+    if p99 > cfg.loop_period_p99_factor / meta.fps:
+        report.add("loop.period_p99", ERROR, f"loop period p99 {p99:.4f} s > limit")
+    if overrun_rate > cfg.slot_overrun_rate_max:
+        report.add("loop.overruns", ERROR, f"slot overrun rate {overrun_rate:.4f} > limit")
+    if achieved < cfg.achieved_frames_min_factor:
+        report.add("loop.achieved_frames", ERROR, f"achieved/expected {achieved:.4f} < limit")
+
+
+def _bus_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    reads = [(tick.frame_index, bus, read) for tick in ticks for bus, read in tick.buses.items()]
+    report.metrics["bus_read_retries"] = float(sum(read.retry_count for _, _, read in reads))
+    if any(read.t_read_end_s < read.t_read_start_s for _, _, read in reads):
+        report.add("bus.read_window", CRITICAL, "a bus read ends before it starts")
+    failed = [(index, bus) for index, bus, read in reads if read.read_failed]
+    if failed:
+        report.add("bus.read_failed", ERROR, f"{len(failed)} failed read(s); first {failed[0]}")
+    for bus in sorted(ticks[0].buses):
+        polls = [read.status for _, name, read in reads if name == bus and read.status is not None]
+        nonzero = sorted({motor for status in polls for motor, value in status.items() if value})
+        if not polls:
+            report.add("bus.status_missing", CRITICAL, f"{bus}: Status register never polled")
+        elif nonzero:
+            report.add(
+                "bus.status",
+                ERROR,
+                f"{bus}: nonzero status byte on {', '.join(nonzero)}",
+            )
+    for name in sorted(meta.cameras):
+        dropped = meta.encoder_dropped_frames.get(name)
+        if dropped is None:
+            report.add("encoder.missing", CRITICAL, f"{name}: no encoder decode check")
+        elif dropped > 0:
+            report.add(
+                "encoder.drops",
+                ERROR,
+                f"{name}: decoded video differs from the recording by {dropped} frame(s)",
+            )
+
+
+_CHECKS: tuple[Check, ...] = (
+    _camera_checks,
+    _loop_checks,
+    _bus_checks,
+)
