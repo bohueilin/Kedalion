@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 7.
+Next task: G7 Task 7.27 Step 10.
 
 # Implementation notes
 
@@ -417,4 +417,7 @@ public text: 0 problem(s).
 
 
 - Task 7.27 Steps 4–6: guarded session preflight, timeout and register helpers compile, lint and format passed; no hardware calls ran.
+
+
+- Task 7.27 Steps 7–9: guarded session supervisor wiring compile, lint and format passed; no hardware calls ran.
 

@@ -22,19 +22,37 @@ order:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from kedalion.bringup.calibration import arm_ids
+from serial.tools import list_ports
+
+from kedalion.bringup.calibration import arm_ids, calibration_snapshot
 from kedalion.bringup.checks import serial_timeouts_s
 from kedalion.bringup.commissioning import by_register
-from kedalion.bringup.rig import RigConfig
-from kedalion.bringup.session_registers import SessionModes, after_connect, with_mode
+from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+from kedalion.bringup.session_registers import SessionModes, after_connect, change_mode, with_mode
+from kedalion.bringup.supervision import (
+    Supervisor,
+    SupervisorConfig,
+    open_session,
+    ready_voltage,
+)
 from kedalion.evidence.canonical import canonical_json_bytes
-from kedalion.lerobot_adapters.feetech_bus import LeRobotMotorBus, apply_serial_timeout
+from kedalion.hardware.mcu import McuLink
+from kedalion.lerobot_adapters.feetech_bus import (
+    SO101_MOTORS,
+    LeRobotMotorBus,
+    apply_serial_timeout,
+)
 from kedalion.lerobot_adapters.sidecar_robot import arm_buses
+from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
+from kedalion.safety.machine import SupervisorMachine
 from kedalion.safety.registers import RegisterManifest, load_write_policy
+from kedalion.safety.states import State
+from kedalion.safety.stop_actions import release
 
 FOLLOWERS = {"left": "follower_left", "right": "follower_right"}  # G5 bus names (ports.yaml)
 REGISTERS = "configs/safety/registers.yaml"
@@ -90,3 +108,76 @@ def restore_registers(root: Path, robot: Any, mode: str, report_path: Path) -> d
     if mismatches:
         raise RuntimeError(f"{mismatches} register mismatch(es) after connect; see {report_path}")
     return report
+
+
+def mode_writer(root: Path, robot: Any) -> Callable[[str], None]:
+    """GuardedRobot on_mode: change_mode on each follower bus, refused on any mismatch."""
+    modes = SessionModes.from_yaml(root / REGISTERS)
+
+    def write(mode: str) -> None:
+        for name, bus in follower_buses(robot).items():
+            mismatches = change_mode(LeRobotMotorBus(bus), modes, mode, list(SO101_MOTORS))
+            if mismatches:
+                raise RuntimeError(f"{name} {mode} session registers: {mismatches}")
+
+    return write
+
+
+def releaser(robot: Any) -> Callable[[State], None]:
+    """GuardedRobot release: G5's torque off on each follower bus (only in PARKED/IDLE/E_STOP)."""
+
+    def release_all(state: State) -> None:
+        for bus in follower_buses(robot).values():
+            release(LeRobotMotorBus(bus), list(SO101_MOTORS), state)
+
+    return release_all
+
+
+def calibration_matches(root: Path) -> bool:
+    """READY guard calibration_hash_matches: lerobot's files equal the frozen hashes (S12)."""
+    from lerobot.utils.constants import HF_LEROBOT_CALIBRATION  # utils/constants.py:76-77
+
+    rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
+    frozen = json.loads((root / "calibration" / "manifest.json").read_bytes())
+    return calibration_snapshot(Path(HF_LEROBOT_CALIBRATION), rig) == frozen
+
+
+def ready_guards(
+    telemetry: Mapping[str, Any], cfg: SupervisorConfig, calibration_ok: bool
+) -> dict[str, bool]:
+    """G5's READY guards; reaching this point means the refusals before connect passed."""
+    return {
+        "registers_match_manifest": True,  # restore_registers raised otherwise
+        "supply_voltage_in_band": ready_voltage(telemetry, cfg),
+        "ports_bound": True,  # bind_ports raised otherwise
+        "calibration_hash_matches": calibration_ok,
+        "estop_test_passed": True,  # require_energize(session) raised otherwise
+        "supervising_human_named": True,  # require_energize raised otherwise
+    }
+
+
+def heartbeat(root: Path) -> McuLink:
+    """D-08 host heartbeat to the e-stop MCU: one HB per control period (Table 5 loop rate) while
+    the loop feeds it; it stops once the loop has not fed it for the Table 8b HOLD bound."""
+    ids = load_port_identities(root / "configs/robots/ports.yaml", section="monitor")
+    port = bind_ports(ids, list_ports.comports())["estop_mcu"]
+    loop_hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
+    hold_s = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").hold.max_s
+    return McuLink(port, 1.0 / loop_hz, stale_s=hold_s)
+
+
+def start_supervisor(
+    root: Path,
+    log_path: Path,
+    start: State,
+    guards: Mapping[str, bool],
+    cfg: SupervisorConfig | None = None,
+) -> Supervisor:
+    """G5's machine from IDLE through ARM and the start events; GuardFailed refuses."""
+    cfg = cfg or SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    machine = SupervisorMachine(log_path=log_path)
+    open_session(machine, start, guards)
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+    return Supervisor(machine, cfg, limits, liveness)
