@@ -1,4 +1,4 @@
-Next task: G7 Task 7.30 Step 1.
+Next task: G7 Task 7.30 Step 6.
 
 # Implementation notes
 
@@ -462,4 +462,7 @@ public text: 0 problem(s).
 
 
 - Task 7.29: compile, lint and format passed; boundary tests 22 passed. Step 4 timing on the trained checkpoint is ready for the owner, not executed.
+
+
+- Task 7.30 Steps 1–5: expected missing-evaluation error observed; then 2 tests passed; lint and format passed.
 
