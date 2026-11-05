@@ -31,8 +31,15 @@ from typing import Any
 from kedalion.gates.episode_qa import (
     BusRead,
     CameraTick,
+    EpisodeMeta,
+    EpisodeQAConfig,
+    Gate1Result,
+    PhotometricLock,
     SidecarTick,
+    evaluate_episode_dir,
+    write_sidecar,
 )
+from kedalion.gates.verdicts import Finding, Gate1Verdict, Severity
 
 NS_PER_S = 1_000_000_000  # unit conversion
 ARM_BUSES = {"left": "follower_left", "right": "follower_right"}  # G5 bus names (ports.yaml)
@@ -116,3 +123,75 @@ def gate1_ticks(
             )
         )
     return ticks
+
+
+def episode_meta(
+    raw_ticks: Sequence[Mapping[str, Any]],
+    *,
+    episode_index: int,
+    session_id: str,
+    task: str,
+    fps: int,
+    camera_fps: Mapping[str, int],
+    calibration_sha256: Mapping[str, str],
+    dataset_calibration_sha256: Mapping[str, str],
+    telemetry_log: Sequence[tuple[int, Mapping[str, Any]]],
+    photometric_locks: Mapping[str, PhotometricLock] | None = None,
+    encoder_dropped_frames: Mapping[str, int] | None = None,
+) -> EpisodeMeta:
+    """EpisodeMeta from the episode's ticks and the session's telemetry log (1 Hz readings)."""
+    ticks = _complete(raw_ticks)
+    t_start, t_end = ticks[0]["t_loop_start"], ticks[-1]["t_send_end"]
+    readings = [
+        (t, {k: float(v) for k, v in values[TEMPERATURE].items()})
+        for t, values in telemetry_log
+        if isinstance(values.get(TEMPERATURE), Mapping)
+    ]
+    during = [(t, temps) for t, temps in readings if t_start <= t <= t_end]
+    start_c = during[0][1] if during else {}
+    end_c = during[-1][1] if during else {}
+    before = [temps for t, temps in readings if t <= t_start - BASELINE_S * NS_PER_S]
+    rise = {m: start_c[m] - before[-1][m] for m in start_c if m in before[-1]} if before else {}
+    return EpisodeMeta(
+        episode_index=episode_index,
+        session_id=session_id,
+        task=task,
+        fps=fps,
+        cameras=dict(camera_fps),
+        t_start_s=t_start / NS_PER_S,
+        t_end_s=t_end / NS_PER_S,
+        temperature_start_c=start_c,
+        temperature_end_c=end_c,
+        temperature_rise_60s_c=rise,
+        calibration_sha256=dict(calibration_sha256),
+        dataset_calibration_sha256=dict(dataset_calibration_sha256),
+        photometric_locks=dict(photometric_locks or {}),
+        encoder_dropped_frames=dict(encoder_dropped_frames or {}),
+    )
+
+
+def gate1_episode(
+    raw_ticks: Sequence[Mapping[str, Any]],
+    episode_dir: Path,
+    cfg: EpisodeQAConfig,
+    **meta_fields: Any,
+) -> Gate1Result:
+    """Write G4's sidecar for one saved episode and run Gate 1 over the stored bytes."""
+    try:
+        ticks = gate1_ticks(raw_ticks, meta_fields["fps"], sorted(meta_fields["camera_fps"]))
+        meta = episode_meta(raw_ticks, **meta_fields)
+    except ValueError as error:  # pydantic's ValidationError is a ValueError
+        finding = Finding(
+            id="sidecar.convert",
+            severity=Severity.CRITICAL,
+            message=" ".join(str(error).split())[:300],
+        )
+        return Gate1Result(
+            verdict=Gate1Verdict.INVALID_EVIDENCE,
+            findings=(finding,),
+            qa_gate_version=cfg.qa_gate_version,
+            episode_index=meta_fields.get("episode_index"),
+            session_id=meta_fields.get("session_id"),
+        )
+    write_sidecar(Path(episode_dir), ticks, meta)
+    return evaluate_episode_dir(Path(episode_dir), cfg)
