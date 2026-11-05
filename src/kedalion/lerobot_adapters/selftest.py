@@ -1,8 +1,8 @@
 """Commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 5, 7, 8 and 9 on the rig.
 
-`uv run python -m kedalion.lerobot_adapters.selftest stall|camera-freeze|policy-death|cage-chunk|hold|relay|
- thermal|record --session-dir S --session-id ID --supervising-human NAME --work-dir W ...` from
-Terminal.app.
+`uv run python -m kedalion.lerobot_adapters.selftest stall|camera-freeze|policy-death|
+ cage-chunk|hold|relay|thermal|record --session-dir S --session-id ID
+ --supervising-human NAME --work-dir W ...` from Terminal.app.
 Every powered command checks the energize preconditions, connects the followers through
 kedalion.lerobot_adapters.guarded_session (serial timeouts, Table 2 registers written back and
 read back, D-09 TELEOP session registers, D-08 heartbeat, G5's machine in TELEOP_RECORD), feeds

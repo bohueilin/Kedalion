@@ -1,4 +1,4 @@
-Next item: Run 3 P0-5 (leader alignment). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P0-6 (shared session-end PARK). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2139,3 +2139,15 @@ start; physical USB unplug and injection_logs row 5 remain optional observation.
 Red: 4 failed (missing wrapper/loop/CLI row). Green: 34 passed in 0.26s across
 camera-freeze, prior self-tests, sidecar and injection derivations. No rig run.
 Lint passed; 298 files already formatted; public text: 0 problem(s).
+
+### P0-5 — leader alignment after deliberate pauses
+
+The record driver checks the leader at session start and before every episode
+and reset record_loop. Alignment holds the last follower target inside
+link.paused(), sends no action, and prompts until every key is within one
+TELEOP cap step. Missing leader keys or a guard HOLD refuse streaming. Saturation
+remains active in TELEOP and SHADOW. Regression: a 90-unit gripper jump causes
+two alignment prompts and no write before the aligned loop; no saturation event.
+Red: 1 failed, 11 passed (missing alignment). Green: 12 passed in 0.10s.
+Lint caught a long CLI docstring line added at P0-4's commit; wrapped that text.
+Final lint passed; 298 files already formatted. Collection SOP updated.

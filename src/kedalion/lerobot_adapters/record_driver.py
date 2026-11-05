@@ -151,6 +151,33 @@ def _grey_card_step(cameras, locks) -> dict[str, tuple[float, float]]:
     return {name: (before[name], after[name]) for name in locks}
 
 
+def _align_leader(robot, teleop, link) -> None:
+    """Align every leader target within one TELEOP step before any action is sent."""
+    with link.paused():
+        observed = robot.get_observation()
+        held = robot.last_applied or {k: float(observed[k]) for k in robot.caps}
+        while True:
+            robot.check_estop()
+            if robot.holding:
+                raise RuntimeError(f"leader alignment refused: {robot.hold_reason}")
+            action = teleop.get_action()
+            if set(held) - action.keys():
+                raise ValueError("leader alignment lacks action keys")
+            distant = [k for k, cap in robot.caps.items() if abs(float(action[k]) - held[k]) > cap]
+            if not distant:
+                break
+            input(
+                "Followers hold; align the leader within one TELEOP cap step for "
+                f"{', '.join(distant)}. Keep outside the follower zone; press Enter: "
+            )
+    robot.idle()
+
+
+def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, **kwargs):
+    _align_leader(guarded, teleop, link)
+    return record_loop(robot=robot, teleop=teleop, **kwargs)
+
+
 def _thermal_baseline(sidecar, period_s: float) -> None:
     """Table 6 thermal: a Present_Temperature reading at least 60 s before the first frame; the
     followers hold their last goal while the driver waits. Refuse a rising or incomplete
@@ -397,6 +424,7 @@ def main(argv=None) -> int:
             estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
             on_tick=link.feed,
         )
+        _align_leader(robot, teleop, link)  # session start, before any streaming
         uvc_readback = {
             name: lock_camera(lock.uvc_name, lock.uvc_serial, written[name])
             for name, lock in locks.items()
@@ -425,7 +453,10 @@ def main(argv=None) -> int:
                     break
                 sidecar.open_sidecar(path, "record", k)
                 robot.idle()  # the pause before this loop was deliberate (saving, baseline)
-                record_loop(
+                _aligned_record_loop(
+                    record_loop,
+                    link=link,
+                    guarded=robot,
                     robot=loop_robot,
                     events=events,
                     fps=recording.fps,
@@ -446,7 +477,10 @@ def main(argv=None) -> int:
                 if not events["stop_recording"]:
                     sidecar.open_sidecar(attempt_path(session, "reset", k, attempt), "reset", k)
                     robot.idle()
-                    record_loop(
+                    _aligned_record_loop(
+                        record_loop,
+                        link=link,
+                        guarded=robot,
                         robot=loop_robot,
                         events=events,
                         fps=recording.fps,

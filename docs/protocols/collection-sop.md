@@ -85,3 +85,10 @@ either envelope (S4). Pressing the e-stop during the
 session opens the monitoring contact: the machine latches E_STOP_ACTIVE and nothing more is sent
 to the followers. After a failed bus read no goal is written again in the session (Table 8e row
 6), so a re-plugged cable or a re-armed relay cannot switch the servos back on.
+
+Leader alignment (Run 3 P0-5): at session start and before every episode and reset
+loop, the driver pauses the heartbeat deadline and compares each leader target
+with the follower's last applied target. Until every difference is at most one
+TELEOP cap step, the followers hold, the operator aligns the leaders, and no
+action is sent. This also applies after saving or a thermal wait. TELEOP and
+SHADOW retain the Table 8b saturation-to-HOLD rule.

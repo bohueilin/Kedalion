@@ -159,3 +159,55 @@ def test_transient_bus_loss_ends_shutdown_in_hold_for_the_estop_fallback(
     driver._park_at_end(robot, robot.supervisor, 1.0 / LIMITS.loop_hz)
     assert machine.state is State.HOLD
     assert len(fake_bimanual.sent) == 1
+
+
+def test_leader_jump_during_pause_sends_nothing_until_aligned(
+    driver, monkeypatch, tmp_path, fake_bimanual
+):
+    from contextlib import contextmanager
+
+    from kedalion.safety.states import State
+    from tests.unit.bringup.test_guarded_supervision import session
+
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    robot.send_action(dict(fake_bimanual.positions))
+    before = len(fake_bimanual.sent)
+    positions = dict(robot.last_applied)
+    actions = iter(
+        [positions | {"left_gripper.pos": 100.0}, positions | {"left_gripper.pos": 30.0}, positions]
+    )
+    paused, prompts = [], []
+
+    @contextmanager
+    def pause():
+        paused.append(True)
+        yield
+        paused.pop()
+
+    def align(prompt):
+        assert paused and len(fake_bimanual.sent) == before
+        assert machine.state is State.TELEOP_RECORD
+        prompts.append(prompt)
+
+    monkeypatch.setattr("builtins.input", align)
+    loops = []
+
+    def loop(**kwargs):
+        assert len(prompts) == 2 and len(fake_bimanual.sent) == before
+        loops.append(kwargs)
+
+    driver._aligned_record_loop(
+        loop,
+        robot=robot,
+        guarded=robot,
+        teleop=SimpleNamespace(get_action=lambda: next(actions)),
+        link=SimpleNamespace(paused=pause),
+    )
+    assert len(loops) == 1
+    assert len(prompts) == 2
+    assert len(fake_bimanual.sent) == before
+    assert robot.hold_reason is None
+    robot.get_observation()
+    robot.send_action(positions)
+    assert machine.state is State.TELEOP_RECORD
+    assert not any("CLAMP_SATURATED" in r["reason"] for r in robot.supervisor.reactions)
