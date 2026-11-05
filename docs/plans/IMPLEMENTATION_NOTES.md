@@ -1,4 +1,4 @@
-Next task: G7 Task 7.48.
+Next task: G7 Task 7.48 Step 6.
 
 # Implementation notes
 
@@ -860,3 +860,7 @@ Copied the cage-chunk command, preserving the READY callback and prior cleanup f
 ## G7 Task 7.47 Steps 19–24
 
 Observed the missing-chunk_rows error, then copied row-3 records over both injection kinds. Combined tests: 17 passed (plan 13 plus 4 logged injection/promotion regressions); lint passed and 2 files already formatted. Step 24 cage-chunk trials are ready for the owner, not executed.
+
+## G7 Task 7.48 Steps 1–5
+
+Observed the missing-fed import error, then copied the fed capture sleep. Combined tests: 14 passed (plan 9 plus 5 torque-coverage regressions); lint passed and 2 files already formatted. Captures used FakeBus only.

@@ -6,7 +6,8 @@ writes nothing) and pass it here as a MotorBus. Torque is switched only through 
 (Torque_Enable whitelist, Table 2 addr 40) and is enabled only after Goal_Position was set to
 the present position, so enabling it moves nothing. One sample per control period (loop_hz of
 configs/safety/liveness.yaml, Table 5); a goal, when given, is written every period, as Table
-8e row 10 streams the same goal at 30 Hz. Values are raw: lerobot's sync_read decodes the sign
+8e row 10 streams the same goal at 30 Hz; the rig adapters pass fed(link.feed) as the sleep, so
+every period also feeds the D-08 heartbeat. Values are raw: lerobot's sync_read decodes the sign
 bit of Present_Load (motors/motors_bus.py:1165, feetech/tables.py:207-216), so a load is a
 signed 0.1 % duty (Table 2 addr 60) and a current counts 6.5 mA steps (Table 2 addr 69).
 """
@@ -38,6 +39,20 @@ def closing_sign(open_raw: int, closed_raw: int) -> int:
     if open_raw == closed_raw:
         raise ValueError("the jaws did not move between the open and the closed reading")
     return 1 if closed_raw > open_raw else -1
+
+
+def fed(
+    feed: Callable[[], Any], sleep: Callable[[float], Any] = time.sleep
+) -> Callable[[float], Any]:
+    """A capture loop's per-period sleep that feeds the D-08 heartbeat first (McuLink.feed), as
+    GuardedRobot does every tick: a loop that stops feeding stops the beat after the Table 8b
+    HOLD bound (McuLink stale_s) and the relay opens."""
+
+    def wait(period_s: float) -> Any:
+        feed()
+        return sleep(period_s)
+
+    return wait
 
 
 def stream(
