@@ -19,7 +19,11 @@ NS_PER_S = 1_000_000_000  # unit conversion
 
 
 def liveness_tick(raw: Mapping[str, Any], slot_ns: int | None) -> LivenessTick:
-    failed = raw.get("read_error") is not None or isinstance(raw.get("status_byte"), str)
+    failed = (
+        raw.get("read_error") is not None
+        or isinstance(raw.get("status_byte"), str)
+        or any(isinstance(v, str) for v in (raw.get("telemetry") or {}).values())
+    )
     start, end = raw.get("t_loop_start"), raw.get("t_send_end")
     overrun = (
         slot_ns is not None and start is not None and end is not None and end - start > slot_ns

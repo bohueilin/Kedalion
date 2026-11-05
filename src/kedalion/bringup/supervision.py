@@ -95,6 +95,8 @@ class SupervisorConfig(FrozenModel):
         """Table 8e row 9 test config: the PARK threshold lowered to ambient + the offset."""
         t = self.temperature_c
         park = ambient_c + t.thermal_test_offset
+        if park >= t.park:  # Table 8e row 9 lowers the PARK threshold; never heat a servo to test
+            raise ValueError(f"test PARK threshold {park} C is not below the {t.park} C PARK")
         lowered = {
             **t.model_dump(),
             "warn": min(t.warn, park),
@@ -223,6 +225,23 @@ class Supervisor:
             self.reactions.append(
                 {"tick": tick, "level": str(level), "reason": reason, "state": str(self.state)}
             )
+
+    def cut(self, reason: str, tick: int) -> None:
+        """Table 8b CUT: servo power was removed in hardware; the software only observes it and
+        latches E_STOP_ACTIVE (a hardware-owned event, Table 8c; reaction class D)."""
+        if self.machine.state is State.E_STOP_ACTIVE:
+            return
+        self.machine.fire(
+            Event.ESTOP_PRESSED, Owner.HARDWARE, reason_code=reason, reaction_class="D"
+        )
+        self.reactions.append(
+            {
+                "tick": tick,
+                "level": "CUT",
+                "reason": f"ESTOP_PRESSED:{reason}",
+                "state": str(self.state),
+            }
+        )
 
     def observe(self, raw_tick: Mapping[str, Any], tick: int) -> tuple[Level, list[str]]:
         """Telemetry and Status of one sidecar tick; HOLD and stronger go to the machine."""

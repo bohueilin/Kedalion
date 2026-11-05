@@ -152,6 +152,16 @@ class SidecarRobot:
         self._note_raw = raw
         self._note_flags = list(flags)
 
+    @property
+    def pending_tick(self) -> dict[str, Any] | None:
+        """The current observation, available to the guard before any goal is written."""
+        return self._pending or None
+
+    def finish_without_action(self, flags: Iterable[str]) -> None:
+        """Keep a suppressed tick's evidence without calling the robot's send_action."""
+        if self._pending:
+            self._flush({}, {}, list(flags))
+
     # -- control surface -------------------------------------------------------
     def _camera_fields(self) -> dict[str, Any]:
         fields: dict[str, Any] = {}

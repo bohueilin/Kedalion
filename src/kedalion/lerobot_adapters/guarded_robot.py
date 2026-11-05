@@ -15,8 +15,13 @@ calls `release` (torque off, Table 8c) and sends nothing more, `on_mode` writes 
 the session registers whenever the state's mode changes (D-09; HOLD keeps them, Table 8b), and
 resume() clears the latch after the operator's ACK has brought the machine back to a streaming
 state. supervise() attaches the supervisor after connect(), once the session registers are
-written. hold_tick() is a tick without a fresh action (the policy is late): the deadline is
-checked and q_hold re-sent.
+written, with `estop_open` (the Table 8a S1 monitoring contact: open latches E_STOP_ACTIVE
+through Supervisor.cut, Table 8b CUT, and nothing more is sent) and `on_tick` (loop progress for
+the D-08 heartbeat, McuLink.feed). After the first failed bus read no goal is written again in
+the session (Table 8e row 6: a Goal_Position write would switch a re-powered servo on, Table 2
+addr 40), and the failed reads feed the liveness monitor (Table 5: 5 ticks -> FAULT_LATCHED).
+hold_tick() is a tick without a fresh action (the policy is late): the deadline is checked and
+q_hold re-sent.
 The policy and the operator never see the unguarded path. No lerobot import here.
 """
 
@@ -50,6 +55,8 @@ class GuardedRobot:
         supervisor: Supervisor | None = None,
         release: Callable[[State], None] | None = None,
         on_mode: Callable[[str], None] | None = None,
+        estop_open: Callable[[], bool] = lambda: False,
+        on_tick: Callable[[], None] = lambda: None,
         clock: Callable[[], int] = time.perf_counter_ns,
     ) -> None:
         self.inner = inner
@@ -65,18 +72,23 @@ class GuardedRobot:
         self._observed: Any = None
         self._t_fresh: int | None = None
         self._released = False
+        self._bus_lost = False
         self.ticks = 0
         self.flags: list[str] = []
         self.hold_reason: str | None = None
-        self.supervise(supervisor, release, on_mode)
+        self.supervise(supervisor, release, on_mode, estop_open=estop_open, on_tick=on_tick)
 
     def supervise(
         self,
         supervisor: Supervisor | None,
         release: Callable[[State], None] | None = None,
         on_mode: Callable[[str], None] | None = None,
+        *,
+        estop_open: Callable[[], bool] = lambda: False,
+        on_tick: Callable[[], None] = lambda: None,
     ) -> None:
         self._supervisor, self._release, self._on_mode = supervisor, release, on_mode
+        self._estop_open, self._on_tick = estop_open, on_tick  # McuLink: S1 contact, D-08 feed
         self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
 
     name = property(lambda self: self.inner.name)
@@ -95,6 +107,8 @@ class GuardedRobot:
 
     @property
     def holding(self) -> bool:
+        if self._bus_lost:
+            return True
         if self._supervisor is not None:
             return self._supervisor.state not in STREAMING
         return self.hold_reason is not None
@@ -113,19 +127,50 @@ class GuardedRobot:
     def _latch(self, reason: str) -> None:
         self._react(Level.HOLD, reason)
 
+    def check_estop(self) -> None:
+        """Table 8b CUT: the open S1 monitoring contact latches E_STOP_ACTIVE (Table 8c)."""
+        if self._supervisor is not None and self._estop_open():
+            self._supervisor.cut("S1 monitoring contact open", self.ticks)
+            self.hold_reason = self.hold_reason or "ESTOP_PRESSED"
+
+    def _live(self, raw_tick: dict[str, Any]) -> None:
+        reaction = str(self._liveness.observe(liveness_tick(raw_tick, self._slot_ns)))
+        if reaction in _HOLD_REACTIONS:
+            self._react(Level(reaction), f"LIVENESS_{reaction}")
+
     def get_observation(self) -> dict[str, Any]:
+        self.check_estop()
         try:
             obs = self.inner.get_observation()
         except _READ_ERRORS as error:
             if self._last_obs is None:
                 raise
-            self._latch("FRAME_STALE" if isinstance(error, TimeoutError) else "READ_FAIL")
+            stale = isinstance(error, TimeoutError)
+            self._latch("FRAME_STALE" if stale else "READ_FAIL")
+            self._bus_lost = self._bus_lost or not stale  # Table 8e row 6
+            failed_tick = getattr(self.inner, "last_tick", None)  # SidecarRobot's READ_FAIL tick
+            if self._liveness is not None and failed_tick is not None:  # Table 5: 5 -> FAULT
+                self._live(failed_tick)
             return dict(self._last_obs)
         last_tick = getattr(self.inner, "last_tick", None)
-        if self._liveness is not None and last_tick is not None:
-            reaction = str(self._liveness.observe(liveness_tick(last_tick, self._slot_ns)))
-            if reaction in _HOLD_REACTIONS:
-                self._react(Level(reaction), f"LIVENESS_{reaction}")
+        current = getattr(self.inner, "pending_tick", None)
+        if current is not None:
+            failed = isinstance(current.get("status_byte"), str) or any(
+                isinstance(v, str) for v in (current.get("telemetry") or {}).values()
+            )
+            if failed:
+                self._bus_lost = True
+                self._latch("READ_FAIL")
+            # Keep the completed tick's work duration, but count this observation's
+            # read failures now, before dispatch (Table 8e row 6 / Table 5).
+            live_tick = dict(last_tick or current)
+            for field in ("read_error", "status_byte", "telemetry"):
+                live_tick[field] = current.get(field)
+            last_tick = current
+        else:
+            live_tick = last_tick
+        if self._liveness is not None and live_tick is not None:
+            self._live(live_tick)
         if (
             self._supervisor is not None
             and last_tick is not None
@@ -154,9 +199,12 @@ class GuardedRobot:
         self._t_fresh = None
 
     def resume(self) -> None:
-        """After the operator's ACK returned the machine to a streaming state: clear the latch."""
+        """After the operator's ACK returned the machine to a streaming state: clear the latch.
+        A lost bus is not resumed: a new session's connect() writes and reads back the registers."""
         if self._supervisor is None or self._supervisor.state not in STREAMING:
             raise RuntimeError("resume needs a supervisor machine back in a streaming state")
+        if self._bus_lost:
+            raise RuntimeError("a bus read failed in this session; start a new session")
         self.hold_reason, self._t_fresh = None, None
 
     def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
@@ -179,7 +227,6 @@ class GuardedRobot:
         mode = MODE_FOR_STATE.get(state)
         if mode is None or mode == self._mode:
             return
-        self._mode = mode
         try:
             if self._on_mode is not None:
                 self._on_mode(mode)
@@ -190,8 +237,11 @@ class GuardedRobot:
                 machine.fire(Event.TIMEOUT_10S, Owner.SUPERVISOR, reason_code=reason)
             else:
                 self._react(Level.HOLD, reason)
+        else:
+            self._mode = mode  # only a written and read-back mode counts; a failed one is retried
 
     def _apply(self, proposed: dict[str, float] | None) -> dict[str, Any]:
+        self._on_tick()
         if self._last_sent is None:
             present = self._last_obs or {}
             if proposed is None:
@@ -199,6 +249,7 @@ class GuardedRobot:
             else:
                 self._last_sent = {k: float(present.get(k, v)) for k, v in proposed.items()}
         flags, self.flags = self.flags, []
+        self.check_estop()
         if not self._enable_input():
             self._latch("ENABLE_RELEASED")
         state = None
@@ -213,6 +264,14 @@ class GuardedRobot:
                 self._release(state)
                 self._released = True
             return dict(self._last_sent)  # a Goal_Position write would switch torque on again
+        if self._bus_lost:  # Table 8e row 6: zero goal writes after the first failed bus read;
+            if state is State.PARKING:  # Table 8b PARK_THEN_RELEASE: HOLD on I/O failure
+                machine = self._supervisor.machine
+                machine.fire(Event.TIMEOUT_10S, Owner.SUPERVISOR, reason_code="READ_FAIL")
+            if hasattr(self.inner, "finish_without_action"):
+                self.inner.finish_without_action([*flags, "HOLD_READ_FAIL"])
+            self.ticks += 1
+            return dict(self._last_sent)  # a write would switch a re-powered servo on (Table 2)
         if state is State.PARKING:
             target = self._supervisor.park_step(self._last_sent, self._last_obs or {}, self.ticks)
             flags.append("PARK")

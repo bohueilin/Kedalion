@@ -1,4 +1,4 @@
-Next task: G7 Task 7.23 Step 26.
+Next task: G7 Task 7.24 Step 1.
 
 # Implementation notes
 
@@ -375,3 +375,17 @@ public text: 0 problem(s).
 - Task 7.23 Steps 16–20: expected missing-Supervisor import error observed; then 3 tests passed; lint and format passed.
 
 - Task 7.23 Steps 21–25: expected 7 failed, 3 passed observed; then 10 supervision tests passed and 40 combined guard/supervision/boundary tests passed; lint and format passed.
+
+- Task 7.23 Steps 26–30: expected 5 failed, 10 passed observed; planned code
+  then passed 15 focused tests and 45 combined guard/supervision/boundary tests.
+  Correction: Step 28 latched bus loss only for raised observation errors;
+  SidecarRobot retained failed Status/telemetry polls as strings, allowing goals
+  after those failures contrary to Table 8e row 6. Added current-observation
+  inspection before dispatch, a permanent bus-loss latch, telemetry failures in
+  liveness counting and a sidecar completion path that writes evidence without
+  sending an action. The preceding tick's work-duration check is retained.
+  Three composed fake-hardware regressions first failed (3 failed, 15 passed).
+  After correction, 34 guard/supervision/sidecar tests passed; the planned combined
+  scope passed 48 tests (45 plus three regressions). Lint and format passed for
+  all five changed Python files. No hardware was accessed.
+

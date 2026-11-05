@@ -15,8 +15,9 @@ from kedalion.bringup.supervision import (
     telemetry_level,
 )
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.limiter import LimitsConfig
-from kedalion.safety.liveness import LivenessConfig
+from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.machine import ARMED_GUARDS, FAULT_CLEARED, READY_GUARDS, SupervisorMachine
 from kedalion.safety.states import State
 
@@ -85,7 +86,7 @@ def test_supervisor_applies_levels_and_the_deadline_through_the_machine(tmp_path
     assert fresh("refusal").episode_start_refusal(temps(55)).startswith("TEMP_HI")
 
 
-def session(tmp_path, fake_bimanual, limits=LIMITS, release=None, on_mode=None):
+def session(tmp_path, fake_bimanual, limits=LIMITS, release=None, on_mode=None, **extra):
     machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
     open_session(machine, State.TELEOP_RECORD, GUARDS)
     supervisor = Supervisor(machine, CFG, limits, LIVENESS)
@@ -97,6 +98,7 @@ def session(tmp_path, fake_bimanual, limits=LIMITS, release=None, on_mode=None):
         release=release,
         on_mode=on_mode,
         clock=clock,
+        **extra,
     )
     robot.get_observation()
     return robot, machine, clock
@@ -225,3 +227,115 @@ def test_a_failed_mode_write_falls_back_to_hold(tmp_path, fake_bimanual):
     assert machine.state is State.HOLD
     assert events(tmp_path)[-1] == ("TIMEOUT_10s", "HOLD")
     assert fake_bimanual.sent[-1]["left_shoulder_pan.pos"] == 0.0
+
+
+def test_estop_contact_latches_estop_active_and_nothing_more_is_sent(tmp_path, fake_bimanual):
+    contact, released = {"open": False}, []
+    robot, machine, _ = session(
+        tmp_path, fake_bimanual, release=released.append, estop_open=lambda: contact["open"]
+    )
+    action = {"left_shoulder_pan.pos": 1.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    contact["open"] = True  # Table 8a S1: the monitoring contact opens when the e-stop is pressed
+    robot.send_action(action)
+    robot.hold_tick()
+    assert machine.state is State.E_STOP_ACTIVE
+    assert events(tmp_path)[-1] == ("ESTOP_PRESSED", "E_STOP_ACTIVE")
+    assert len(fake_bimanual.sent) == 1  # no Goal_Position write once the contact is open
+    assert released == [State.E_STOP_ACTIVE]
+    assert robot.hold_reason == "ESTOP_PRESSED"
+
+
+def test_no_goal_write_after_a_failed_bus_read(tmp_path, fake_bimanual):
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    action = {"left_shoulder_pan.pos": 1.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    fake_bimanual.obs_error = ConnectionError("no status packet")  # Table 8e row 6
+    robot.get_observation()
+    for _ in range(LIMITS.ticks(LIMITS.hold.max_s) + 1):
+        robot.send_action(action)
+    assert machine.state is State.HOLD  # no PARK move: it would write goals
+    assert len(fake_bimanual.sent) == 1
+    assert robot.holding
+    resume_session(machine, State.TELEOP_RECORD, GUARDS)
+    with pytest.raises(RuntimeError):
+        robot.resume()
+
+
+def test_failed_reads_reach_fault_latched_through_liveness(tmp_path, fake_bimanual):
+    robot, machine, _ = session(
+        tmp_path, fake_bimanual, liveness=LivenessMonitor(LIVENESS), slot_ns=SLOT
+    )
+    fake_bimanual.obs_error = ConnectionError("no status packet")
+    fake_bimanual.last_tick = {"read_error": "ConnectionError: no status packet"}  # SidecarRobot
+    for _ in range(LIVENESS.motor_absent_fault_ticks):  # Table 5: absent 5 ticks -> FAULT
+        robot.get_observation()
+    assert machine.state is State.FAULT_LATCHED
+    assert events(tmp_path)[-2:] == [("CLASS_A_FAULT", "HOLD"), ("LATCH_FAULT", "FAULT_LATCHED")]
+
+
+def test_a_failed_park_write_is_retried_on_the_next_parking_entry(tmp_path, fake_bimanual):
+    calls = []
+
+    def flaky(mode):
+        calls.append(mode)
+        if len(calls) == 1:
+            raise RuntimeError(f"{mode}: Torque_Limit read-back differs")
+
+    robot, machine, _ = session(tmp_path, fake_bimanual, on_mode=flaky)
+    fake_bimanual.last_tick = {"telemetry": temps(60)}
+    robot.get_observation()
+    action = {"left_shoulder_pan.pos": 3.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    assert machine.state is State.HOLD
+    for _ in range(LIMITS.ticks(LIMITS.hold.max_s) + 1):  # Table 8b: HOLD <= 60 s, then PARK
+        robot.send_action(action)
+    assert machine.state is State.PARKING
+    assert calls == ["PARK", "PARK"]  # D-09: the PARK registers are written on the new entry
+
+
+def test_thermal_test_threshold_stays_below_the_normal_park():
+    assert CFG.thermal_test(22.0).temperature_c.park == 27.0
+    with pytest.raises(ValueError):
+        CFG.thermal_test(56.0)  # Table 8e row 9: never heat a servo past the normal PARK
+
+
+@pytest.mark.parametrize("register", ["Status", "Present_Temperature", "Present_Voltage"])
+def test_failed_register_poll_suppresses_goals_in_the_same_tick(
+    tmp_path, fake_bimanual, monkeypatch, register
+):
+    fake_bimanual.cameras["wrist_left"].latest_timestamp = 0.0
+    sidecar = SidecarRobot(
+        fake_bimanual, 1, 1, ["Present_Temperature", "Present_Voltage"], clock=Clock()
+    )
+    path = tmp_path / "sidecar.jsonl"
+    sidecar.open_sidecar(path, "record", 0)
+    robot, machine, _ = session(tmp_path, sidecar, liveness=LivenessMonitor(LIVENESS), slot_ns=SLOT)
+    action = {"left_shoulder_pan.pos": 1.0, "left_gripper.pos": 10.0}
+    robot.send_action(action)
+    bus = fake_bimanual.left_arm.bus
+    original = bus.sync_read
+
+    def failing(name, *args, **kwargs):
+        if name == register:
+            raise ConnectionError("register read failed")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(bus, "sync_read", failing)
+    for _ in range(LIVENESS.motor_absent_fault_ticks):
+        robot.get_observation()  # positions are still readable
+        robot.send_action(action)
+        assert len(fake_bimanual.sent) == 1
+    assert machine.state is State.FAULT_LATCHED
+    ticks = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(ticks) == LIVENESS.motor_absent_fault_ticks + 1
+    assert all(t["t_send_start"] is None and t["a_clamped"] == {} for t in ticks[1:])
+    assert all("HOLD_READ_FAIL" in t["flags"] for t in ticks[1:])
+    monkeypatch.setattr(bus, "sync_read", original)
+    robot.get_observation()
+    resume_session(machine, State.TELEOP_RECORD, GUARDS)
+    with pytest.raises(RuntimeError, match="bus read failed"):
+        robot.resume()
+    robot.send_action(action)
+    assert len(fake_bimanual.sent) == 1
+    sidecar.close_sidecar()
