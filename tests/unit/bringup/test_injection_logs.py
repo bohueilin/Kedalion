@@ -1,12 +1,18 @@
+import json
+import shutil
 from pathlib import Path
+
+import pytest
 
 from kedalion.bringup.injection_logs import (
     cage_rows,
     camera_rows,
     derive,
+    main,
     missed,
     slew_rows,
 )
+from kedalion.bringup.promotion_bundle import injection_rows
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 
 REPO = Path(__file__).resolve().parents[3]
@@ -99,3 +105,40 @@ def test_camera_rows_do_not_count_bus_loss_while_the_selected_camera_is_fresh():
     assert camera_rows(ticks, "wrist_left", 0.150) == []
     missing = [tick(0, cam=None, flags=["READ_FAIL", "HOLD_READ_FAIL"])]
     assert [row["reaction"] for row in camera_rows(missing, "wrist_left", 0.150)] == ["HOLD"]
+
+
+def test_row5_record_binds_the_derived_log_for_the_promotion_bundle(tmp_path):
+    root = tmp_path / "repo"
+    for rel in (
+        "tools/verify_bundle.py",
+        str(DEFAULT_THRESHOLDS_PATH),
+        "configs/safety/liveness.yaml",
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, root / rel)
+    session = tmp_path / "session"
+    sidecar = session / "sidecar" / "episode_000000.jsonl"
+    sidecar.parent.mkdir(parents=True)
+    ticks = []
+    for trial in range(20):  # 20 freezes, each held 1 tick after its deadline
+        base = trial * 20
+        ticks += [tick(base + n, 0.0, 0.0, cam=(base + n) * 33 * MS) for n in range(3)]
+        frozen = [tick(base + n, 0.0, 0.0, cam=(base + 2) * 33 * MS) for n in range(3, 9)]
+        frozen[-1]["flags"] = ["HOLD_LIVENESS_HOLD"]
+        ticks += frozen
+    sidecar.write_text("".join(json.dumps(t) + "\n" for t in ticks), encoding="utf-8")
+    evidence = session / "8e-row5"
+    args = ["--row", "5", "--sidecar", str(sidecar), "--camera", "wrist_left"]
+    args += ["--session-dir", str(session), "--session-id", "sess-1", "--root", str(root)]
+    args += ["--supervising-human", "R. Roe", "--evidence-dir", str(evidence)]
+    assert main(args) == 0
+    record = json.loads((session / "exit" / "8e-row5-01-camera-freeze.json").read_bytes())
+    assert (record["outcome"], record["measured_value"], record["run_id"]) == (
+        "PASS",
+        0.0,
+        "sess-1",
+    )
+    rows, steps = injection_rows(root, session, [evidence])
+    assert len(rows) == 20 and steps[0]["criterion"] == "8e-row5-01-camera-freeze"
+    with pytest.raises(SystemExit):
+        main(args[:4] + args[6:])  # row 5 without --camera

@@ -30,13 +30,19 @@ missed() counts the trials G3's class rule fails plus the trials short of min_pe
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from kedalion.gates.gate2_thresholds import Gate2Thresholds
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.limits import caps_for_mode
+from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+from kedalion.safety.liveness import LivenessConfig
 
 NS_PER_S = 1_000_000_000  # unit conversion
 LIMITS = "configs/safety/limits.yaml"
@@ -152,3 +158,102 @@ def derive(row: int, logs: Sequence[Sequence[Mapping[str, Any]]], **how: Any) ->
         else:
             rows += camera_rows(ticks, how["camera"], how["hold_s"])
     return [r | {"seed": seed} for seed, r in enumerate(rows)]
+
+
+def record_row(
+    root: Path,
+    row: int,
+    sidecars: Sequence[Path],
+    evidence_dir: Path,
+    *,
+    session_dir: Path,
+    session_id: str,
+    supervising_human: str,
+    run_id: str | None = None,
+    mode: str = "TELEOP",
+    camera: str | None = None,
+    calibrations: Mapping[str, Path] | None = None,
+):
+    """Derive the row's log, seal it with its sidecar files, write the exit record (row 5 into
+    the session directory with the session id as run id, as eval_cli run reads it)."""
+    root = Path(root)
+    cls, criterion = ROWS[row]
+    logs = [read_ticks(path) for path in sidecars]
+    if row == 2:
+        keys = sorted({k for ticks in logs for t in ticks for k in t.get("a_clamped") or {}})
+        how: dict[str, Any] = {"caps": caps_for_mode(root / LIMITS, mode, keys)}
+    elif row == 3:
+        from kedalion.sim.replay_setup import build_replay
+
+        setup = build_replay(
+            "bimanual",
+            dict(calibrations or {}),
+            sim_config=root / "configs/sim/cage.yaml",
+            mapping=root / "configs/sim/joint_mapping.yaml",
+        )
+        how = {"response": setup.cage_response}
+    else:
+        liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+        how = {"camera": camera, "hold_s": liveness.camera_hold_s}
+    rows = derive(row, logs, **how)
+    count = missed(rows, Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH), cls)
+    with tempfile.TemporaryDirectory() as scratch:
+        log = Path(scratch) / "injections.jsonl"
+        log.write_bytes(b"".join(canonical_json_bytes(r) + b"\n" for r in rows))
+        files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)}
+        summary = {"row": row, "trials": len(rows), "missed": count}
+        seal_measurement(evidence_dir, {"summary.json": summary}, {"injections.jsonl": log} | files)
+    per_session = row == 5
+    return record_measurement(
+        root,
+        evidence_dir,
+        write_to=Path(session_dir) if per_session else None,
+        criterion=criterion,
+        threshold=0.0,
+        comparator="==",
+        unit="missed reactions",
+        label=f"doc-stated appendix Table 8e row {row}",
+        measured_value=float(count),
+        run_id=session_id if per_session else run_id,
+        supervising_human=supervising_human,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="injection_logs")
+    parser.add_argument("--row", type=int, choices=sorted(ROWS), required=True)
+    parser.add_argument("--sidecar", action="append", required=True, type=Path)
+    for flag in ("--session-dir", "--session-id", "--supervising-human", "--evidence-dir"):
+        parser.add_argument(flag, required=True)
+    parser.add_argument("--run-id")
+    parser.add_argument("--mode", default="TELEOP", choices=("TELEOP", "AUTONOMOUS"))
+    parser.add_argument("--camera")
+    parser.add_argument("--calibration", action="append", default=[], metavar="UNIT=PATH")
+    parser.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    calibrations = dict(pair.split("=", 1) for pair in args.calibration)
+    if (args.row == 5) != bool(args.camera) or (args.row != 5) != bool(args.run_id):
+        parser.error("row 5 needs --camera (run id = session id); rows 2 and 3 need --run-id")
+    try:
+        record, path = record_row(
+            args.root,
+            args.row,
+            args.sidecar,
+            Path(args.evidence_dir),
+            session_dir=Path(args.session_dir),
+            session_id=args.session_id,
+            supervising_human=args.supervising_human,
+            run_id=args.run_id,
+            mode=args.mode,
+            camera=args.camera,
+            calibrations={unit: Path(p) for unit, p in calibrations.items()},
+        )
+    except (OSError, ValueError, KeyError) as error:
+        print(f"injection_logs: {error}")
+        return 2
+    print(f"{record.outcome} {path.as_posix()} (missed {record.measured_value:g})")
+    return 0 if record.outcome == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

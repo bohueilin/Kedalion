@@ -1,4 +1,4 @@
-Next task: G7 Task 7.43 Step 6.
+Next task: G7 Task 7.43 Step 11.
 
 # Implementation notes
 
@@ -784,3 +784,7 @@ Copied the grasp-current rig adapter; compile and lint passed, 1 file already fo
 ## G7 Task 7.43 Steps 1–5 — camera-specific evidence
 
 Copied the planned derivations: missing-module failure then 4 passed, lint and format. Plan treated any READ_FAIL as a camera-freeze onset, so a bus loss with fresh selected-camera frames could count toward row 5. Added a regression that failed on that false trial, then required a stale or missing selected-camera stamp. The missing-frame HOLD case still passes. All 5 tests passed; lint passed and 2 files already formatted. No threshold or existing assertion changed.
+
+## G7 Task 7.43 Steps 6–10
+
+Observed the expected missing-main import error, then copied the sealed-record producer and CLI. Combined tests: 16 passed (plan 12 plus 3 prior nonpassing-exit regressions and 1 camera-specific regression); lint passed and 2 files already formatted.
