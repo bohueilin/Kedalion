@@ -1,4 +1,4 @@
-Next task: G5 Task 5.5 Step 1.
+Next task: G5 Task 5.6 Step 1.
 
 # Implementation notes
 
@@ -183,3 +183,4 @@ public text: 0 problem(s).
 - Task 5.2 Steps 17–21: expected two log-file failures observed; then 18 passed (the plan's 16 plus two READY-entry correction cases); lint and format passed.
 - Task 5.3: expected missing-module collection error observed; then 6 passed; lint and format passed.
 - Task 5.4: expected config and limiter collection errors observed in their separate cycles; config first passed 3 tests, then both passed 18; lint and format passed.
+- Task 5.5: expected missing-module collection error observed; then 7 passed; lint and format passed.
