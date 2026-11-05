@@ -1,4 +1,4 @@
-Next task: G7 Task 7.22 Step 1.
+Next task: G7 Task 7.22 Step 6.
 
 # Implementation notes
 
@@ -361,3 +361,5 @@ public text: 0 problem(s).
   checks are ready for the owner, not executed: calibration, register commissioning,
   FK measurements, injections, drop, power, exclusion-zone and payload evidence.
 
+
+- Task 7.22 Steps 1–5: expected missing-module error observed; then 1 passed; lint and format passed for the helpers and shared fakes.
