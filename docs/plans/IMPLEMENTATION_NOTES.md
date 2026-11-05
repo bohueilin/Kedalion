@@ -1,4 +1,4 @@
-Next task: G2 Task 2.5 Step 1.
+Next task: G2 Task 2.6 Step 1.
 
 # Implementation notes
 
@@ -92,3 +92,4 @@ Next task: G2 Task 2.5 Step 1.
 - Task 2.2: expected missing-trace-module error observed; 12 passed; lint and format passed.
 - Task 2.3: expected missing-bundle-module error observed; 7 passed, including both checksum tools; lint and format passed.
 - Task 2.4: expected missing-verify_bundle import error observed; 27 passed; lint and format passed.
+- Task 2.5: expected missing-SealError import error observed; 32 passed; lint and format passed.

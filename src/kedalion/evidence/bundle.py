@@ -9,7 +9,7 @@ mirror, hash chains) are listed in docs/contracts/CONTRACT_PARITY.md.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -153,3 +153,33 @@ def verify_bundle(bundle_dir: Path) -> list[str]:
             except TraceIntegrityError as error:
                 problems.append(f"chain:{name}:{error}")
     return problems
+
+
+class SealError(RuntimeError):
+    """Sealing could not prove that the stored verdict re-derives from stored bytes."""
+
+
+def seal_bundle(bundle_dir: Path, gate: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
+    """Seal raw evidence, store the verdict, prove it re-derives byte for byte."""
+    for name in (MANIFEST, SHA256SUMS, VERDICT):
+        if (bundle_dir / name).exists():
+            raise SealError(f"bundle already holds {name}; seal a fresh directory")
+
+    def require_intact(stage: str) -> None:
+        problems = _verify_digests(bundle_dir)
+        if problems:
+            raise SealError(f"bundle failed verification after {stage}: {problems}")
+
+    write_manifest(bundle_dir)
+    write_sha256sums(bundle_dir)
+    provisional = gate(bundle_dir)
+    require_intact("the provisional gate run")
+    (bundle_dir / VERDICT).write_bytes(canonical_json_line(provisional))
+    write_manifest(bundle_dir)
+    write_sha256sums(bundle_dir)
+    require_intact("sealing the verdict")
+    offline = gate(bundle_dir)
+    require_intact("the offline gate run")
+    if (bundle_dir / VERDICT).read_bytes() != canonical_json_line(offline):
+        raise SealError("stored verdict differs from a fresh offline gate run")
+    return offline
