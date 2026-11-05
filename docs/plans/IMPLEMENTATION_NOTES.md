@@ -1,4 +1,4 @@
-Next task: G3 Task 3.11 Step 1.
+Next task: G3 Task 3.11 Step 6.
 
 # Implementation notes
 
@@ -123,3 +123,4 @@ public text: 0 problem(s).
 - Task 3.8: expected missing-experiments-package error observed; 14 passed; lint and format passed.
 - Task 3.9: expected missing-FrozenSpecMismatch import error observed; 8 passed; lint and format passed.
 - Task 3.10: expected missing-aa-module error observed; 4 passed; lint and format passed.
+- Task 3.11 Steps 1–5: expected missing-common-module error observed; 4 passed; lint and format passed.
