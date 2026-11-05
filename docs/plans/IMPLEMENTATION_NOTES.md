@@ -1,4 +1,4 @@
-Next task: G7 Task 7.31 Step 1.
+Next task: G7 Task 7.31 Step 6.
 
 # Implementation notes
 
@@ -481,4 +481,7 @@ public text: 0 problem(s).
 
 
 - Task 7.30 Steps 11–15: expected missing-Outcome error observed; then 12 tests passed (4 planned plus 8 authorization regressions); lint and format passed.
+
+
+- Task 7.31 Steps 1–5: expected missing-eval_cli import error observed; then 2 tests passed; lint and format passed.
 
