@@ -1,4 +1,4 @@
-Next task: G3 Task 3.19 Step 1.
+Next task: G4 Task 4.2 Step 1.
 
 # Implementation notes
 
@@ -141,3 +141,11 @@ public text: 0 problem(s).
 - Task 3.16: expected missing-decision-module error observed; 7 passed; lint and format passed.
 - Task 3.17: expected 4 unknown-prereg-command failures observed; 4 passed; lint and format passed.
 - Task 3.18: expected 6 unknown-gate-command failures observed; 6 passed; lint and format passed.
+
+- Task 3.19: G3 sweep 171 passed; lint passed; 33 files already formatted; 22 boundary tests passed.
+
+G3 part checks: 369 passed in 2.08s; All checks passed!; 86 files already formatted;
+public text: 0 problem(s).
+
+## G4 progress
+- Task 4.1: expected missing-episode_qa import error observed; 7 passed; lint passed; 40 files already formatted.

@@ -1,0 +1,138 @@
+"""Gate 1: episode admission over the per-tick sidecar (appendix Table 6, design 3.6).
+
+LeRobot stores timestamp = frame_index / fps and records no camera, bus or loop
+timing, so every episode carries a sidecar directory: meta.json (one EpisodeMeta) and
+ticks.jsonl (one SidecarTick per completed send_action). evaluate_episode is a pure
+function of those records and the frozen EpisodeQAConfig. All stamps are seconds on
+one monotonic host clock.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from kedalion.evidence.canonical import canonical_json_bytes
+
+SIDECAR_META = "meta.json"
+SIDECAR_TICKS = "ticks.jsonl"
+
+NonNegativeInt = Annotated[int, Field(ge=0)]
+PositiveInt = Annotated[int, Field(gt=0)]
+PositiveFloat = Annotated[float, Field(gt=0)]
+NonNegativeFloat = Annotated[float, Field(ge=0)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
+
+
+class BusRead(_Record):
+    """One bus transaction in a tick (Table 6: read window, retries, status byte)."""
+
+    t_read_start_s: float
+    t_read_end_s: float
+    retry_count: NonNegativeInt
+    read_failed: bool
+    #: Status register (address 65) per motor when polled in this tick, else None.
+    status: dict[str, NonNegativeInt] | None = None
+
+
+class CameraTick(_Record):
+    """Newest frame of one camera at tick time plus the reader thread's arrival log."""
+
+    t_frame_s: float
+    seq: NonNegativeInt
+    frame_hash: str = Field(min_length=1)
+    #: Arrival stamps of the frames delivered since the previous tick, oldest first.
+    arrivals_s: list[float]
+
+
+class SidecarTick(_Record):
+    frame_index: NonNegativeInt
+    t_loop_start_s: float
+    slot_overrun: bool
+    buses: dict[str, BusRead] = Field(min_length=1)
+    cameras: dict[str, CameraTick]
+    q_follower_deg: dict[str, float] = Field(min_length=1)
+    a_raw: dict[str, float]
+    a_clamped: dict[str, float]
+    clamped: bool
+    cage_flag: bool
+    watchdog_flag: bool
+
+
+class PhotometricLock(_Record):
+    """UVC controls written at connect, their GET_CUR read-back, grey-card step test."""
+
+    written: dict[str, int] = Field(min_length=1)
+    readback: dict[str, int]
+    illuminance_step_ratio: PositiveFloat
+    image_step_ratio: PositiveFloat
+
+
+class EpisodeMeta(_Record):
+    schema_version: Literal[1] = 1
+    episode_index: NonNegativeInt
+    session_id: str = Field(min_length=1)
+    task: str = Field(min_length=1)
+    fps: PositiveInt
+    #: Camera name -> nominal camera frame rate (f_cam).
+    cameras: dict[str, PositiveInt] = Field(min_length=1)
+    t_start_s: float
+    t_end_s: float
+    temperature_start_c: dict[str, float] = Field(min_length=1)
+    temperature_end_c: dict[str, float]
+    #: Present_Temperature at episode start minus the reading 60 s earlier, per motor.
+    temperature_rise_60s_c: dict[str, float]
+    calibration_sha256: dict[str, Sha256] = Field(min_length=1)
+    dataset_calibration_sha256: dict[str, Sha256] = Field(min_length=1)
+    photometric_locks: dict[str, PhotometricLock]
+    #: Per camera: abs(recorded frames - frames decoded from the saved video) (Table 6).
+    encoder_dropped_frames: dict[str, NonNegativeInt]
+
+
+class SidecarError(ValueError):
+    """The sidecar bytes do not parse as one EpisodeMeta plus SidecarTick lines."""
+
+
+def sidecar_line(record: BaseModel) -> bytes:
+    """One canonical JSON record terminated by LF (the sidecar's only line format)."""
+    return canonical_json_bytes(record.model_dump(mode="json")) + b"\n"
+
+
+def write_sidecar(episode_dir: Path, ticks: Sequence[SidecarTick], meta: EpisodeMeta) -> None:
+    episode_dir.mkdir(parents=True, exist_ok=True)
+    (episode_dir / SIDECAR_META).write_bytes(sidecar_line(meta))
+    (episode_dir / SIDECAR_TICKS).write_bytes(b"".join(sidecar_line(tick) for tick in ticks))
+
+
+def load_sidecar(episode_dir: Path) -> tuple[list[SidecarTick], EpisodeMeta]:
+    meta = _parse(EpisodeMeta, _read(episode_dir / SIDECAR_META), SIDECAR_META)
+    lines = _read(episode_dir / SIDECAR_TICKS).splitlines()
+    ticks = [
+        _parse(SidecarTick, line, f"{SIDECAR_TICKS}:{number}")
+        for number, line in enumerate(lines, start=1)
+    ]
+    return ticks, meta
+
+
+def _read(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        raise SidecarError(f"cannot read {path.name}: {error.strerror}") from error
+
+
+def _parse[M: BaseModel](model: type[M], payload: bytes, where: str) -> M:
+    try:
+        return model.model_validate_json(payload)
+    except ValidationError as error:
+        first = error.errors()[0]
+        location = ".".join(str(part) for part in first["loc"])
+        raise SidecarError(f"{where}: {location}: {first['msg']}") from error
