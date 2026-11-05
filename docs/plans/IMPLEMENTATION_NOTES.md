@@ -1,4 +1,4 @@
-Next task: G7 Task 7.47 Step 19.
+Next task: G7 Task 7.48.
 
 # Implementation notes
 
@@ -856,3 +856,7 @@ Observed the missing-run_cage_chunks import error, then copied the fake-link pro
 ## G7 Task 7.47 Steps 16–18
 
 Copied the cage-chunk command, preserving the READY callback and prior cleanup fixes. Compile and lint passed, 1 file already formatted; boundary plus self-test checks: 36 passed (plan 29 plus 7 prior regressions). The rig command was not executed.
+
+## G7 Task 7.47 Steps 19–24
+
+Observed the missing-chunk_rows error, then copied row-3 records over both injection kinds. Combined tests: 17 passed (plan 13 plus 4 logged injection/promotion regressions); lint passed and 2 files already formatted. Step 24 cage-chunk trials are ready for the owner, not executed.

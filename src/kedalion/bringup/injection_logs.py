@@ -13,7 +13,9 @@ reaction_tick, reaction; ticks are the sidecar's tick numbers):
   sync-write (a clamped target with a cage HOLD, or a chunk refused on arrival; reaction HOLD on
   that tick); a streaming tick whose sent target the offline S9 check (G6's build_replay on the
   same configs) answers HOLD is a target that reached the sync-write inside the cage: a trial
-  with no reaction (Table 8e row 3).
+  with no reaction (Table 8e row 3). These are the jog trials; the out-of-cage chunk trials
+  come from `selftest cage-chunk` (its work directory's trials.jsonl, scored from its sidecar),
+  and the row needs both kinds, min_per_class of each (row3_missed).
 - row 5, camera_freeze: a run of ticks whose camera age (t_cam_snapshot - t_cam_<name>) exceeds
   camera_hold_s (configs/safety/liveness.yaml, Table 5) or whose selected frame stamp is missing;
   a generic bus read failure with a fresh frame is not a camera trial. The deadline is its first
@@ -25,7 +27,8 @@ missed() counts the trials G3's class rule fails plus the trials short of min_pe
 
 `uv run python -m kedalion.bringup.injection_logs --row 2|3|5 --sidecar F [--sidecar F ...]
  --session-dir S --session-id ID --supervising-human N --evidence-dir E [--run-id R] [--mode M]
- [--camera NAME] [--calibration left=P --calibration right=P]`
+ [--camera NAME] [--calibration left=P --calibration right=P] [--chunk-work-dir W]` (row 3 needs
+ --chunk-work-dir, the work directory of `selftest cage-chunk`)
 """
 
 from __future__ import annotations
@@ -143,6 +146,27 @@ def missed(rows: Sequence[Mapping[str, Any]], thresholds: Gate2Thresholds, cls: 
     return failed + max(0, thresholds.promotion.injections.min_per_class - len(rows))
 
 
+def chunk_rows(trials: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """G3 InjectionRecord fields of the row-3 chunk trials of `selftest cage-chunk`; a trial the
+    self-test scored missed (a write, a late flag, no time-constraint policy) keeps no reaction."""
+    keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
+    rows = []
+    for trial in (t for t in trials if t.get("row") == 3):
+        row = {k: trial[k] for k in keys}
+        if trial.get("missed"):
+            row |= {"reaction_tick": None, "reaction": None}
+        rows.append(row)
+    return rows
+
+
+def row3_missed(
+    jog: Sequence[Mapping[str, Any]], chunk: Sequence[Mapping[str, Any]], thresholds
+) -> int:
+    """Table 8e row 3 injects both ways (jogs and an out-of-cage chunk): each kind counts its
+    failed trials and its trials short of min_per_class."""
+    return missed(jog, thresholds, "virtual_cage") + missed(chunk, thresholds, "virtual_cage")
+
+
 def read_ticks(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
 
@@ -173,6 +197,7 @@ def record_row(
     mode: str = "TELEOP",
     camera: str | None = None,
     calibrations: Mapping[str, Path] | None = None,
+    chunk_work_dir: Path | None = None,
 ):
     """Derive the row's log, seal it with its sidecar files, write the exit record (row 5 into
     the session directory with the session id as run id, as eval_cli run reads it)."""
@@ -196,12 +221,20 @@ def record_row(
         liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
         how = {"camera": camera, "hold_s": liveness.camera_hold_s}
     rows = derive(row, logs, **how)
-    count = missed(rows, Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH), cls)
+    thresholds = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH)
+    count, summary = missed(rows, thresholds, cls), {"row": row}
+    files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)}
+    if row == 3:  # the jog trials above and the chunk trials of `selftest cage-chunk`
+        work = Path(chunk_work_dir)
+        chunk = chunk_rows(read_ticks(work / "trials.jsonl"))
+        count = row3_missed(rows, chunk, thresholds)
+        summary |= {"jog_trials": len(rows), "chunk_trials": len(chunk)}
+        files |= {f"chunk_{f.name}": f for f in sorted(work.iterdir()) if f.is_file()}
+        rows = rows + chunk
+    summary |= {"trials": len(rows), "missed": count}
     with tempfile.TemporaryDirectory() as scratch:
         log = Path(scratch) / "injections.jsonl"
         log.write_bytes(b"".join(canonical_json_bytes(r) + b"\n" for r in rows))
-        files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)}
-        summary = {"row": row, "trials": len(rows), "missed": count}
         seal_measurement(evidence_dir, {"summary.json": summary}, {"injections.jsonl": log} | files)
     per_session = row == 5
     return record_measurement(
@@ -229,11 +262,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--mode", default="TELEOP", choices=("TELEOP", "AUTONOMOUS"))
     parser.add_argument("--camera")
     parser.add_argument("--calibration", action="append", default=[], metavar="UNIT=PATH")
+    parser.add_argument("--chunk-work-dir", type=Path)  # row 3: `selftest cage-chunk` trials
     parser.add_argument("--root", default=".", type=Path)
     args = parser.parse_args(argv)
     calibrations = dict(pair.split("=", 1) for pair in args.calibration)
     if (args.row == 5) != bool(args.camera) or (args.row != 5) != bool(args.run_id):
         parser.error("row 5 needs --camera (run id = session id); rows 2 and 3 need --run-id")
+    if (args.row == 3) != bool(args.chunk_work_dir):
+        parser.error("row 3 needs --chunk-work-dir (the selftest cage-chunk trials), only row 3")
     try:
         record, path = record_row(
             args.root,
@@ -247,6 +283,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mode=args.mode,
             camera=args.camera,
             calibrations={unit: Path(p) for unit, p in calibrations.items()},
+            chunk_work_dir=args.chunk_work_dir,
         )
     except (OSError, ValueError, KeyError) as error:
         print(f"injection_logs: {error}")

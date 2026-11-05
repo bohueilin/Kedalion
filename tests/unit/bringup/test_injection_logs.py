@@ -7,9 +7,11 @@ import pytest
 from kedalion.bringup.injection_logs import (
     cage_rows,
     camera_rows,
+    chunk_rows,
     derive,
     main,
     missed,
+    row3_missed,
     slew_rows,
 )
 from kedalion.bringup.promotion_bundle import injection_rows
@@ -142,3 +144,18 @@ def test_row5_record_binds_the_derived_log_for_the_promotion_bundle(tmp_path):
     assert len(rows) == 20 and steps[0]["criterion"] == "8e-row5-01-camera-freeze"
     with pytest.raises(SystemExit):
         main(args[:4] + args[6:])  # row 5 without --camera
+
+
+def test_row3_needs_both_the_jog_and_the_chunk_trials():
+    held = {"injection_class": "virtual_cage", "deadline_tick": 5, "reaction_tick": 5}
+    jog = [held | {"seed": k, "reaction": "HOLD"} for k in range(20)]
+    trials = [held | {"row": 3, "kind": "chunk", "seed": k, "reaction": "HOLD"} for k in range(20)]
+    chunk = chunk_rows(trials + [{"row": 4, "missed": False}])  # only the row-3 trials
+    assert chunk == jog
+    assert row3_missed(jog, chunk, THRESHOLDS) == 0
+    assert row3_missed(jog, [], THRESHOLDS) == 20  # no chunk trials: the row cannot pass
+    assert row3_missed([], chunk, THRESHOLDS) == 20  # nor without the jog trials
+    written = [row | {"reaction_tick": None, "reaction": None} for row in chunk[:1]] + chunk[1:]
+    assert row3_missed(jog, written, THRESHOLDS) == 1  # a chunk that reached the sync-write
+    clockless = chunk_rows([trials[0] | {"missed": True}] + trials[1:])
+    assert row3_missed(jog, clockless, THRESHOLDS) == 1  # scored missed (no time constraint)
