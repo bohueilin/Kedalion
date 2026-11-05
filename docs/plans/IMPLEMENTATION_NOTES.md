@@ -1,4 +1,4 @@
-Next task: G7 Task 7.44 Step 29.
+Next task: G7 Task 7.44 Step 34.
 
 # Implementation notes
 
@@ -816,3 +816,7 @@ Observed the missing-module error then copied the bench checks and ARM gate. Uni
 ## G7 Task 7.44 Steps 24–28
 
 Observed the missing-main import error, then added the ARM command. Refusal and fake-wire tests: 5 passed; lint passed and 2 files already formatted. No port opened.
+
+## G7 Task 7.44 Steps 29–33
+
+Observed the expected unsupported-bench failure (1 failed, 2 passed), then added the command. Refusal and fake-wire tests: 6 passed; compile and lint passed; 2 files already formatted. The bench body was not run.

@@ -160,15 +160,122 @@ def arm_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def bench(args: argparse.Namespace) -> int:
+    """Week-0 rows 18 and 19, no servo power: the relay module on the MCU outside the S1 coil
+    circuit, a bench switch on the contact input, the instrument on the HB pin and relay drive."""
+    from kedalion.bringup.evidence import record_measurement, seal_measurement
+    from kedalion.bringup.hb_relay import (
+        CHECKS_ROW,
+        FIRMWARE,
+        TIMEOUT_ROW,
+        board_config,
+        host_delay_ms,
+        instrument,
+        relay_checks,
+    )
+    from kedalion.safety.limiter import LimitsConfig
+    from kedalion.safety.liveness import LivenessConfig
+
+    root, evidence = Path(args.root), Path(args.evidence_dir)
+    board = board_config(root)  # the settings copied to the board
+    label, step_ms = instrument(args.instrument, args.sample_ms, args.fps)
+    limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
+    period = 1.0 / LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
+    link = McuLink(_port(root), period, stale_s=period)  # the beat stops one period after Enter
+    seen: dict[str, object] = {}
+
+    def ask(token: str) -> list[str] | None:
+        reply = link.request(token, limits.hold.max_s)  # answered in ms; the HOLD bound caps it
+        return None if reply is None else list(reply)
+
+    def wait_for(state: str, reason: str) -> list[str] | None:
+        with contextlib.suppress(KeyboardInterrupt):  # Ctrl-C ends a wait that never ends
+            while link.relay != (state, reason):
+                time.sleep(period)
+        return None if link.relay is None else list(link.relay)
+
+    with link.paused():  # HB flows while paused
+        seen["arm"] = ask("ARM")
+        seen["first_hb"] = wait_for("RUNNING", "HB")
+        input("Relay drive on. Start the capture, then press Enter to stop the heartbeat: ")
+    seen["timeout"] = wait_for("LATCHED", "TIMEOUT")
+    host_ms = host_delay_ms(link.relay_log, link.last_beat_ns)
+    with link.paused():
+        input("Stop the capture. HB pin toggling, relay drive still off? Press Enter: ")
+        seen["hb_while_latched"] = ask("?")
+        seen["arm_again"] = ask("ARM")
+        wait_for("RUNNING", "HB")
+        input("Open the bench switch on the contact input, then press Enter: ")
+        seen["contact_open"] = wait_for("LATCHED", "CONTACT")
+        seen["monitor_closed_after_opening"] = link.monitor_closed
+        seen["arm_while_open"] = ask("ARM")
+        input("Close the bench switch, then press Enter: ")
+        seen["contact_closed"] = ask("?")
+        seen["monitor_closed_after_closing"] = link.monitor_closed
+        seen["rearm"] = ask("ARM")
+        wait_for("RUNNING", "HB")
+    link.close()
+    seen["stop"] = wait_for("LATCHED", "STOP")
+    measured = float(input(f"{label}: ms from the last HB pin edge to the relay drive edge: "))
+    failed = relay_checks(
+        seen,
+        measured_ms=measured,
+        timeout_ms=board.HB_TIMEOUT_MS,
+        poll_ms=board.POLL_MS,
+        step_ms=step_ms,
+    )
+    files = {f"firmware_{name}": root / "hardware/mcu" / name for name in FIRMWARE}
+    files |= {f"attach_{k}_{Path(p).name}": Path(p) for k, p in enumerate(args.attach)}
+    result = {"seen": seen, "failed": failed, "measured_ms": measured, "host_ms": host_ms}
+    result |= {"instrument": label, "step_ms": step_ms, "relay_log": link.relay_log}
+    result |= {"timeout_ms": board.HB_TIMEOUT_MS, "poll_ms": board.POLL_MS}
+    seal_measurement(evidence, {"bench.json": result}, files)
+    rows = (
+        (CHECKS_ROW, 0.0, "==", "failed checks", float(len(failed))),
+        (TIMEOUT_ROW, 1000.0 * limits.park.timeout_s, ">=", "ms", measured),  # Table 8a S1
+    )
+    outcomes = []
+    for criterion, threshold, comparator, unit, value in rows:
+        record, path = record_measurement(
+            root,
+            evidence,
+            criterion=criterion,
+            threshold=threshold,
+            comparator=comparator,
+            unit=unit,
+            label=f"computed appendix Table 8a S1, D-08; {label}",
+            measured_value=value,
+            run_id=args.run_id,
+        )
+        print(f"{record.outcome} {path.as_posix()}")
+        outcomes.append(record.outcome)
+    print(f"failed checks: {failed}; host-observed {host_ms} ms")
+    return 0 if outcomes == ["PASS", "PASS"] else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    from kedalion.bringup.hb_relay import INSTRUMENTS, instrument
+
     parser = argparse.ArgumentParser(prog="python -m kedalion.hardware.mcu")
     sub = parser.add_subparsers(dest="cmd", required=True)
     arm_parser = sub.add_parser("arm", help="close the D-08 relay (the operator's explicit ARM)")
     arm_parser.add_argument("--supervising-human", required=True)
+    bench_parser = sub.add_parser("bench", help="Week-0 rows 18 and 19 (no servo power)")
+    for flag in ("--evidence-dir", "--run-id"):
+        bench_parser.add_argument(flag, required=True)
+    bench_parser.add_argument("--instrument", required=True, choices=INSTRUMENTS)
+    bench_parser.add_argument("--sample-ms", type=float)
+    bench_parser.add_argument("--fps", type=float)
+    bench_parser.add_argument("--attach", action="append", required=True)
     for command in sub.choices.values():
         command.add_argument("--root", default=".")
     args = parser.parse_args(argv)
-    return {"arm": arm_command}[args.cmd](args)
+    if args.cmd == "bench":
+        try:
+            instrument(args.instrument, args.sample_ms, args.fps)
+        except ValueError as error:
+            parser.error(str(error))
+    return {"arm": arm_command, "bench": bench}[args.cmd](args)
 
 
 if __name__ == "__main__":

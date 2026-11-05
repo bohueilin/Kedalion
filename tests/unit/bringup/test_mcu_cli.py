@@ -25,3 +25,11 @@ def test_the_arm_command_refuses_before_it_opens_the_port(root, capsys, human):
         "REFUSED week0-18-hb-relay-checks: MISSING",
         "REFUSED week0-19-hb-relay-timeout: MISSING",
     ]
+
+
+def test_the_bench_refuses_an_instrument_without_its_resolution(root, capsys):
+    argv = ["bench", "--instrument", "scope", "--attach", "scope.png", "--root", str(root)]
+    with pytest.raises(SystemExit) as stop:
+        main([*argv, "--evidence-dir", str(root / "e"), "--run-id", "week0-hb-1"])
+    assert stop.value.code == 2
+    assert "--instrument scope needs --sample-ms" in capsys.readouterr().err
