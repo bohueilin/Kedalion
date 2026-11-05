@@ -1,4 +1,4 @@
-Next task: G7 Task 7.27 Step 4.
+Next task: G7 Task 7.27 Step 7.
 
 # Implementation notes
 
@@ -414,4 +414,7 @@ public text: 0 problem(s).
 
 
 - Task 7.27 Steps 1–3: rig configs and MCU link compile, lint and format passed; no link or hardware was opened.
+
+
+- Task 7.27 Steps 4–6: guarded session preflight, timeout and register helpers compile, lint and format passed; no hardware calls ran.
 
