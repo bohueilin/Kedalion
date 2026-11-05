@@ -6,6 +6,7 @@ Every function is exact or closed-form; the Table 7b rows are the test vectors.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 #: Two-sided 95 % standard-normal quantile (appendix Table 7b states z = 1.959964).
 Z95 = 1.959963984540054
@@ -27,3 +28,42 @@ def wilson_interval(k: int, n: int, z: float = Z95) -> tuple[float, float]:
     low = 0.0 if k == 0 else max(0.0, center - half)
     high = 1.0 if k == n else min(1.0, center + half)
     return low, high
+
+
+_BISECTION_STEPS = 200  # halves [0, 1] far below double-precision resolution
+
+
+def _binom_pmf(i: int, n: int, p: float) -> float:
+    return math.comb(n, i) * p**i * (1.0 - p) ** (n - i)
+
+
+def _binom_cdf(k: int, n: int, p: float) -> float:
+    return sum(_binom_pmf(i, n, p) for i in range(k + 1))
+
+
+def _bisect(f: Callable[[float], float]) -> float:
+    """Root on [0, 1] of a monotone f whose values at 0 and 1 have opposite signs."""
+    lo, hi = 0.0, 1.0
+    f_lo = f(lo)
+    for _ in range(_BISECTION_STEPS):
+        mid = (lo + hi) / 2
+        f_mid = f(mid)
+        if (f_mid > 0) == (f_lo > 0):
+            lo, f_lo = mid, f_mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def clopper_pearson(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
+    """Exact (Clopper-Pearson) two-sided interval with alpha / 2 in each tail (Table 7b).
+
+    A one-sided 95 % lower confidence bound is clopper_pearson(k, n, alpha=0.10)[0].
+    """
+    _check_counts(k, n)
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"need 0 < alpha < 1, got {alpha}")
+    tail = alpha / 2
+    lower = 0.0 if k == 0 else _bisect(lambda p: (1.0 - _binom_cdf(k - 1, n, p)) - tail)
+    upper = 1.0 if k == n else _bisect(lambda p: _binom_cdf(k, n, p) - tail)
+    return lower, upper

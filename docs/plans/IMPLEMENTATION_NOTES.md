@@ -1,4 +1,4 @@
-Next task: G3 Task 3.3 Step 1.
+Next task: G3 Task 3.4 Step 1.
 
 # Implementation notes
 
@@ -115,3 +115,4 @@ public text: 0 problem(s).
 
 - Task 3.1: expected missing-gates-module error observed; 8 passed; lint and format passed.
 - Task 3.2: expected missing-stats-module error observed; 16 passed; lint and format passed.
+- Task 3.3: expected missing-clopper_pearson import error observed; 12 passed; lint and format passed.
