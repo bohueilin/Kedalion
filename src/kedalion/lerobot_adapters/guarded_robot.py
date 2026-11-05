@@ -93,6 +93,7 @@ class GuardedRobot:
         self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
 
     liveness_reaction = "NONE"  # the last Table 5 reaction; SKIP_INFERENCE gates the policy feed
+    bus_lost = property(lambda self: self._bus_lost)  # a session latch; no PARK can write
     caps = property(lambda self: dict(self._caps))
     cage = property(lambda self: self._cage_check)
     supervisor = property(lambda self: self._supervisor)
@@ -279,6 +280,8 @@ class GuardedRobot:
             if state is State.PARKING:  # Table 8b PARK_THEN_RELEASE: HOLD on I/O failure
                 machine = self._supervisor.machine
                 machine.fire(Event.TIMEOUT_10S, Owner.SUPERVISOR, reason_code="READ_FAIL")
+            elif self._supervisor is not None:
+                self._supervisor.hold_tick(self.ticks)  # the HOLD bound still advances without I/O
             if hasattr(self.inner, "finish_without_action"):
                 self.inner.finish_without_action([*flags, "HOLD_READ_FAIL"])
             self.ticks += 1

@@ -339,3 +339,18 @@ def test_failed_register_poll_suppresses_goals_in_the_same_tick(
     robot.send_action(action)
     assert len(fake_bimanual.sent) == 1
     sidecar.close_sidecar()
+
+
+def test_bus_loss_keeps_the_hold_bound_without_writing_goals(tmp_path, fake_bimanual):
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    robot.send_action(dict(fake_bimanual.positions))
+    fake_bimanual.obs_error = ConnectionError("one failed read")
+    robot.get_observation()
+    fake_bimanual.obs_error = None
+    for _ in range(LIMITS.ticks(LIMITS.hold.max_s)):
+        robot.get_observation()
+        robot.hold_tick()
+    assert machine.state is State.PARKING
+    robot.hold_tick()
+    assert machine.state is State.HOLD
+    assert len(fake_bimanual.sent) == 1

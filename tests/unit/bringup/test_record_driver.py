@@ -136,3 +136,26 @@ def test_storage_failure_does_not_bypass_shutdown_park(
     else:
         finalize()
     assert calls == ["finalize", "open", "park", "close"]
+
+
+def test_transient_bus_loss_ends_shutdown_in_hold_for_the_estop_fallback(
+    driver, monkeypatch, tmp_path, fake_bimanual
+):
+    from kedalion.safety.states import State
+    from tests.unit.bringup.test_guarded_supervision import LIMITS, session
+
+    robot, machine, _ = session(tmp_path, fake_bimanual)
+    robot.send_action(dict(fake_bimanual.positions))
+    fake_bimanual.obs_error = ConnectionError("one failed read")
+    robot.get_observation()
+    fake_bimanual.obs_error = None
+    waits = []
+
+    def wait(seconds):
+        waits.append(seconds)
+        assert len(waits) <= LIMITS.ticks(LIMITS.hold.max_s), "shutdown kept feeding forever"
+
+    monkeypatch.setattr(driver.time, "sleep", wait)
+    driver._park_at_end(robot, robot.supervisor, 1.0 / LIMITS.loop_hz)
+    assert machine.state is State.HOLD
+    assert len(fake_bimanual.sent) == 1

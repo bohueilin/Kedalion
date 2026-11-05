@@ -212,13 +212,15 @@ def _park_at_end(robot, supervisor, period_s: float) -> None:
     if supervisor is None:
         return
     robot.check_estop()
+    if robot.bus_lost:
+        return  # no PARK may write after bus loss; the caller proceeds to the e-stop prompt
     supervisor.react(Level.PARK, "SESSION_END", robot.ticks)
     robot.idle()
     parking = robot.state is State.PARKING
     while robot.state in {State.HOLD, State.PARKING}:
         robot.get_observation()
         robot.hold_tick()
-        if parking and robot.state is State.HOLD:
+        if robot.bus_lost or (parking and robot.state is State.HOLD):
             break
         parking = parking or robot.state is State.PARKING
         time.sleep(period_s)
