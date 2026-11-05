@@ -2579,3 +2579,12 @@ four Table 2 protection values. The D-05 negotiated-format observer, D-06/payloa
 D-E inline disconnect and wiring/bench measurements remain unverified until performed by
 the owner with the supervising human. Phase-2 intrinsics/pose-contract work remains deferred.
 Outward actions remain unauthorized and out of this run; no remote or upload was performed.
+
+Final audit after implementation commit `76837d9`:
+`uv run python -m kedalion.public_text --history` → public text: 0 problem(s).
+`git status --short` and `git remote -v` both produced no output. Across Run 3, the only
+changed protected path is the explicitly authorized `configs/safety/limits.yaml` for P1-4.
+The lock, project metadata, CI, boundary tests, public-text scanner and third-party files
+are unchanged from the reviewed Run 2 commit. No neighbour repository was modified; no
+hardware, remote action or upload was executed. All 21 requested Run 3 items are committed;
+the handoff's physical procedures and owner STOPs remain ready for the owner, not executed.
