@@ -1,9 +1,14 @@
 from pathlib import Path
 
 from kedalion.bringup.config import Block1Config
-from kedalion.bringup.policy_feed import ChunkQueue, screen_chunk
+from kedalion.bringup.limits import caps_for_mode
+from kedalion.bringup.policy_feed import ChunkQueue, PolicyFeed, screen_chunk
+from kedalion.bringup.supervision import Supervisor, SupervisorConfig, open_session
+from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
+from kedalion.safety.machine import FAULT_CLEARED, READY_GUARDS, SupervisorMachine
+from kedalion.safety.states import State
 
 REPO = Path(__file__).resolve().parents[3]
 LIMITS = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
@@ -63,3 +68,98 @@ def test_screen_refuses_a_chunk_that_saturates_the_clamp():
     assert screen(runaway) == ["CLAMP_SATURATED:chunk action 9 run 10"]
     far = chunk([85.0] * 25)  # converging, but clamped on 16 of the ticks of 1 s
     assert screen(far) == ["CLAMP_SATURATED:chunk action 15 16 clamped in 1 s"]
+
+
+def session(tmp_path, fake_bimanual, policy_fakes, **robot_kwargs):
+    clock_class, link_class = policy_fakes
+    clock = clock_class(SLOT)
+    machine = SupervisorMachine(log_path=tmp_path / "transitions.jsonl")
+    open_session(machine, State.TELEOP_RECORD, dict.fromkeys(READY_GUARDS | {FAULT_CLEARED}, True))
+    cfg = SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml")
+    supervisor = Supervisor(machine, cfg, LIMITS, LIVENESS)
+    keys = list(fake_bimanual.action_features)
+    caps = caps_for_mode(REPO / "configs/safety/limits.yaml", "TELEOP", keys)
+    robot = GuardedRobot(fake_bimanual, caps, supervisor=supervisor, clock=clock, **robot_kwargs)
+    link = link_class(clock, HOLD_STILL)
+    grace = round(cfg.policy_grace_s * LIVENESS.loop_hz)
+    feed = PolicyFeed(link, supervisor, ranges=RANGES, refill_at=12, grace_ticks=grace)
+    return robot, supervisor, link, feed
+
+
+def run(feed, robot, n, stall=None):
+    steps = []
+    for _ in range(n):
+        steps.append(feed.step(robot, stall))
+        feed.link.clock.tick()
+    return steps
+
+
+def reactions(supervisor):
+    return [(r["tick"], r["state"]) for r in supervisor.reactions]
+
+
+def test_the_committed_chunk_plays_and_refills_below_the_threshold(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes)
+    steps = run(feed, robot, 40)
+    assert [s.played for s in steps] == [False] + [True] * 39  # tick 0 waits for the first chunk
+    assert link.requests == [0, 12, 24, 36] and reactions(supervisor) == []
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+
+
+def test_a_stalled_policy_plays_the_chunk_out_then_holds_at_the_deadline(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes)
+    run(feed, robot, 12)
+
+    def late_by_3(queued):  # the policy wakes 3 ticks after the committed chunk runs out
+        return (queued + 3 + 0.5) * SLOT / 1e9
+
+    step = feed.step(robot, late_by_3)
+    link.clock.tick()
+    assert (step.tick, step.requested, step.queued) == (12, True, 12)
+    steps = run(feed, robot, 20)
+    assert [s.tick for s in steps if not s.played] == [25, 26, 27]  # ticks 13-24 played on
+    assert reactions(supervisor) == [(27, "HOLD")]  # first empty tick 25 + 2 allowed misses
+
+
+def test_policy_death_drains_the_chunk_holds_then_latches(tmp_path, fake_bimanual, policy_fakes):
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes)
+    run(feed, robot, 5)
+    link.kill()  # Table 8e row 7: the committed chunk covers ticks 1-24
+    steps = run(feed, robot, 60)
+    assert min(s.tick for s in steps if not s.played) == 25
+    assert reactions(supervisor) == [(27, "HOLD"), (55, "FAULT_LATCHED")]  # grace 1.0 s
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}  # never limp
+
+
+def test_a_refused_chunk_holds_and_is_never_committed(tmp_path, fake_bimanual, policy_fakes):
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes)
+    link.target = {"left_shoulder_pan.pos": 95.0, "left_gripper.pos": 10.0}
+    steps = run(feed, robot, 3)
+    assert steps[1].refused == ("CAGE_HIT:chunk action 0 left_shoulder_pan.pos=95.0 range",)
+    assert supervisor.state is State.HOLD and feed.queue.commits == 0
+    assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+
+
+def test_camera_age_in_the_skip_band_keeps_playing_without_asking(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    class Skip:
+        def observe(self, tick):
+            return "SKIP_INFERENCE"
+
+    fake_bimanual.last_tick = {"t_loop_start": 0, "t_send_end": 1, "read_error": None}
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes, liveness=Skip())
+    feed.queue.commit(0, [dict(HOLD_STILL) for _ in range(25)], now=0)
+    steps = run(feed, robot, 20)
+    assert link.requests == [] and all(s.played for s in steps)
+
+
+def test_no_first_chunk_within_the_grace_latches_the_fault(tmp_path, fake_bimanual, policy_fakes):
+    robot, supervisor, link, feed = session(tmp_path, fake_bimanual, policy_fakes)
+    link.take = lambda: None  # the policy process accepts the request and never answers
+    run(feed, robot, 31)
+    assert link.requests == [0] and reactions(supervisor) == [(30, "FAULT_LATCHED")]

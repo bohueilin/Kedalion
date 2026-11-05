@@ -1,4 +1,4 @@
-Next task: G7 Task 7.33 Step 11.
+Next task: G7 Task 7.33 Step 17.
 
 # Implementation notes
 
@@ -540,4 +540,7 @@ public text: 0 problem(s).
 
 
 - Task 7.33 Steps 6–10: expected missing-screen_chunk error observed; then 5 tests passed; lint and format passed.
+
+
+- Task 7.33 Steps 11–16: expected missing-PolicyFeed import error observed; then 37 feed/guard tests passed (34 planned plus the 3 Task 7.23 register-poll regressions); lint and format passed.
 

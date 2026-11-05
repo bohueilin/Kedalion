@@ -36,8 +36,12 @@ from __future__ import annotations
 import math
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
+from kedalion.bringup.supervision import Level, Supervisor
 from kedalion.safety.limiter import ClampMonitorConfig, clamp_step
+from kedalion.safety.liveness import Reaction
 from kedalion.safety.states import Signal
 
 
@@ -103,3 +107,68 @@ def screen_chunk(
         if sum(window) > monitor.saturation_window_fraction * window_ticks:
             return [f"{Signal.CLAMP_SATURATED}:chunk action {j} {sum(window)} clamped in 1 s"]
     return []
+
+
+@dataclass(frozen=True)
+class Step:
+    tick: int  # the tick this step sent
+    played: bool  # a committed action was sent (False: a hold tick)
+    requested: bool  # a chunk was requested in this step
+    queued: int  # actions committed for the ticks after this one
+    refused: tuple[str, ...] = ()
+    observation: dict[str, Any] = field(default_factory=dict, repr=False)
+
+
+class PolicyFeed:
+    def __init__(
+        self,
+        link: Any,
+        supervisor: Supervisor,
+        *,
+        ranges: Mapping[str, tuple[float, float]],
+        refill_at: int,
+        grace_ticks: int,
+        payload: Callable[[dict[str, Any]], Any] = lambda obs: obs,
+    ) -> None:
+        self.link, self.supervisor = link, supervisor
+        self.ranges, self.refill_at, self.grace_ticks = dict(ranges), refill_at, grace_ticks
+        self.payload = payload
+        self.queue = ChunkQueue()
+        self._first_request: int | None = None
+        limits = supervisor.limits
+        self._monitor = limits.clamp_monitor
+        self._window = limits.ticks(limits.clamp_monitor.saturation_window_s)
+
+    def step(self, robot: Any, stall: Callable[[int], float] | None = None) -> Step:
+        """One control period (module docstring); `stall(queued)` sets a request's stall_s."""
+        obs = robot.get_observation()
+        tick, refused = robot.ticks, ()
+        delivery = self.link.take()
+        ahead = [] if delivery is None else delivery.actions[max(0, tick - delivery.tick) :]
+        if ahead:  # a chunk wholly in the past is dropped
+            caps, cage = robot.caps, robot.cage
+            reasons = screen_chunk(
+                ahead, robot.last_applied, caps, self.ranges, self._monitor, self._window, cage
+            )
+            if reasons:
+                refused = tuple(reasons)
+                self.supervisor.react(Level.HOLD, ";".join(reasons), tick)
+            else:
+                self.queue.commit(delivery.tick, delivery.actions, tick)
+        waited = None if self._first_request is None else tick - self._first_request
+        if self.queue.commits == 0 and waited is not None and waited >= self.grace_ticks:
+            reason = f"{Signal.HEARTBEAT_LOST}:policy no first chunk in {waited} ticks"
+            self.supervisor.react(Level.FAULT, reason, tick)
+        action = self.queue.pop(tick)
+        queued = self.queue.remaining(tick)
+        requested = False
+        if queued <= self.refill_at and robot.liveness_reaction != Reaction.SKIP_INFERENCE:
+            stall_s = stall(queued) if stall is not None else 0.0
+            requested = self.link.request(tick, self.payload(obs), stall_s)
+            if requested and self._first_request is None:
+                self._first_request = tick
+        if action is None:
+            robot.hold_tick()
+        else:
+            robot.send_action(action)
+        return Step(tick, action is not None, requested, queued, refused, obs)

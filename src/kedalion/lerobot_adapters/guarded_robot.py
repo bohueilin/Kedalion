@@ -91,6 +91,11 @@ class GuardedRobot:
         self._estop_open, self._on_tick = estop_open, on_tick  # McuLink: S1 contact, D-08 feed
         self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
 
+    liveness_reaction = "NONE"  # the last Table 5 reaction; SKIP_INFERENCE gates the policy feed
+    caps = property(lambda self: dict(self._caps))
+    cage = property(lambda self: self._cage_check)
+    supervisor = property(lambda self: self._supervisor)
+    last_applied = property(lambda self: dict(self._last_sent or {}))
     name = property(lambda self: self.inner.name)
     robot_type = property(lambda self: getattr(self.inner, "robot_type", self.inner.name))
     observation_features = property(lambda self: self.inner.observation_features)
@@ -135,6 +140,7 @@ class GuardedRobot:
 
     def _live(self, raw_tick: dict[str, Any]) -> None:
         reaction = str(self._liveness.observe(liveness_tick(raw_tick, self._slot_ns)))
+        self.liveness_reaction = reaction
         if reaction in _HOLD_REACTIONS:
             self._react(Level(reaction), f"LIVENESS_{reaction}")
 

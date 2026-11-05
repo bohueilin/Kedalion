@@ -5,6 +5,8 @@ import threading
 
 import pytest
 
+from kedalion.bringup.policy_link import Delivery
+
 MOTORS = ["shoulder_pan", "gripper"]
 
 
@@ -81,3 +83,54 @@ def fake_bimanual():
 @pytest.fixture
 def step_clock():
     return StepClock()
+
+
+class TickClock:
+    """Fake time.perf_counter_ns of the decoupled loop: tick() advances one control period."""
+
+    def __init__(self, slot_ns):
+        self.now, self.slot = 0, slot_ns
+
+    def __call__(self):
+        return self.now
+
+    def tick(self):
+        self.now += self.slot
+
+
+class FakePolicyLink:
+    """The policy process as PolicyFeed sees it: each reply arrives stall_s after its request."""
+
+    def __init__(self, clock, target, n_action_steps=25):
+        self.clock, self.target, self.n = clock, target, n_action_steps
+        self.pending, self.alive, self.requests = None, True, []
+
+    @property
+    def in_flight(self):
+        return self.pending is not None
+
+    def request(self, tick, payload, stall_s=0.0):
+        if self.pending is not None or not self.alive:
+            return False
+        self.pending = (self.clock.now + round(stall_s * 1e9), tick)
+        self.requests.append(tick)
+        return True
+
+    def take(self):
+        if self.pending is None or not self.alive or self.clock.now < self.pending[0]:
+            return None
+        due, tick = self.pending
+        self.pending = None
+        return Delivery(tick, [dict(self.target) for _ in range(self.n)], due, due)
+
+    def kill(self):
+        self.alive = False
+
+    def close(self):
+        self.alive = False
+
+
+@pytest.fixture
+def policy_fakes():
+    """(TickClock, FakePolicyLink) for tests of the decoupled policy loop."""
+    return TickClock, FakePolicyLink
