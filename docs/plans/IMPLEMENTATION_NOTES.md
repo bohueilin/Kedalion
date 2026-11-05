@@ -1,4 +1,4 @@
-Next task: G2 Task 2.11 Step 1.
+Next task: G3 Task 3.1 Step 1.
 
 # Implementation notes
 
@@ -106,3 +106,4 @@ Next task: G2 Task 2.11 Step 1.
   repositories, so used the existing sibling and git archive directly with pipeline
   error propagation. No clone, other source read, source write or remote was used.
 - Task 2.10: expected 3 CLI failures observed; 3 passed; lint and format passed; installed CLI rejected the foreign manifest with the expected exit 1 and report.
+- Task 2.11: expected missing-document collection error observed; 3 passed; evidence sweep 122 passed; lint passed; 33 files already formatted. All G2 tasks complete.
