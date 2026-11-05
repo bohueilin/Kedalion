@@ -1,4 +1,4 @@
-Next task: G7 Task 7.41.
+Next task: G7 Task 7.41 Step 7.
 
 # Implementation notes
 
@@ -746,4 +746,12 @@ public text: 0 problem(s).
   and format passed. Steps 23–25 are ready for the owner, not executed:
   velocity-unit interpretation, hold-load/tip-force captures and torque freeze
   require measured evidence and owner choices. No repository value was frozen.
+
+
+- Checkpoint after Task 7.40: 905 passed, 2 deselected in 6.72s; ruff check
+  passed; 274 files already formatted; public text: 0 problem(s). Clean tree,
+  no remote, 194 local commits.
+- Task 7.41 Steps 1–6: expected missing-rest_pose module error observed;
+  then 29 passed (26 planned plus 3 prior failed-read regressions); lint and
+  format passed. Derivation and freezes used synthetic data and temporary configs.
 

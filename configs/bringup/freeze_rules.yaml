@@ -17,3 +17,6 @@ goal_velocity:  # Table 2 addr 46 in step/s, per session mode
   AUTONOMOUS: 1024  # Table 2 addr 46: AUTONOMOUS 1024 (90 deg/s)
   PARK: 341  # Table 2 addr 46: PARK 341 (30 deg/s)
   RECOVERY: 341  # Table 2 addr 46: PARK 341; Table 8c RECOVERY jogs at 0.5 deg/tick, below it
+rest:  # PARK thresholds of configs/safety/limits.yaml (kedalion.bringup.rest_pose)
+  still_factor: 1.5  # Table 8a S6: limits calibrated at 1.5 x p99.9 of the measured steps
+  still_min_ticks: 10000  # Table 5: a p99.9 needs >= 10,000 ticks
