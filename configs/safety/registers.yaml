@@ -1,0 +1,99 @@
+# STS3215 register manifest (plan group G5), from appendix Table 2 "Recommended lab value".
+# Names are LeRobot 0.6.1 register names; values are raw register units. Every EEPROM
+# value is written once with torque off and Lock 0, read back after a power cycle, and
+# verified read-only at every READY entry (Table 2 rule). A TBD-measure entry is reported
+# as "unmeasured" by diff_readback, so READY stays refused until it is filled.
+schema_version: 1
+# Version string of the measured values; every freeze bumps it (plan Task 7.38).
+config_version: "registers-v0.1.0"
+# Motor names and IDs 1-6: LeRobot v0.6.1 src/lerobot/robots/so_follower/so_follower.py:50-62
+motors: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
+write_policy:
+  torque_enable_allowed: [0, 1, 2]  # Table 2 addr 40; 128 only inside the calibration tool
+  eeprom_registers:  # Table 2 Area column = EPROM
+    - ID
+    - Baud_Rate
+    - Return_Delay_Time
+    - Min_Position_Limit
+    - Max_Position_Limit
+    - Max_Temperature_Limit
+    - Max_Voltage_Limit
+    - Min_Voltage_Limit
+    - Max_Torque_Limit
+    - Phase
+    - Unloading_Condition
+    - P_Coefficient
+    - D_Coefficient
+    - I_Coefficient
+    - Protection_Current
+    - Homing_Offset
+    - Operating_Mode
+    - Protective_Torque
+    - Protection_Time
+    - Overload_Torque
+    - Over_Current_Protection_Time
+roles:
+  follower:
+    all_motors:
+      Return_Delay_Time: 0  # Table 2 addr 7: 0 (LeRobot writes 0 at every connect)
+      Max_Temperature_Limit: 70  # Table 2 addr 13: keep 70 until the F14 bench test
+      Max_Voltage_Limit: 140  # Table 2 addr 14: followers 140 (14.0 V)
+      Min_Voltage_Limit: 80  # Table 2 addr 15: followers 80 (8.0 V)
+      Unloading_Condition: 44  # Table 2 addr 19: followers 44, never add the voltage bit
+      P_Coefficient: 16  # Table 2 addr 21: keep LeRobot's 16
+      D_Coefficient: 32  # Table 2 addr 22: keep LeRobot's 32
+      I_Coefficient: 0  # Table 2 addr 23: keep LeRobot's 0
+      Operating_Mode: 0  # Table 2 addr 33: 0 (position)
+      Over_Current_Protection_Time: 100  # Table 2 addr 38: 100 (1 s) all joints
+    per_motor:
+      shoulder_pan:
+        Max_Torque_Limit: 700  # Table 2 addr 16: pan 700
+        Torque_Limit: 700  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: arm joints 300-350
+        Protective_Torque: TBD-measure  # Table 2 addr 34: arm joints 20-35
+        Protection_Time: 100  # Table 2 addr 35: arm joints 100 (1 s)
+        Overload_Torque: TBD-measure  # Table 2 addr 36: arm joints 60-70
+      shoulder_lift:
+        Max_Torque_Limit: 800  # Table 2 addr 16: shoulder_lift 800
+        Torque_Limit: 800  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: arm joints 300-350
+        Protective_Torque: TBD-measure  # Table 2 addr 34: arm joints 20-35
+        Protection_Time: 100  # Table 2 addr 35: arm joints 100 (1 s)
+        Overload_Torque: TBD-measure  # Table 2 addr 36: arm joints 60-70
+      elbow_flex:
+        Max_Torque_Limit: 800  # Table 2 addr 16: elbow_flex 800
+        Torque_Limit: 800  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: arm joints 300-350
+        Protective_Torque: TBD-measure  # Table 2 addr 34: arm joints 20-35
+        Protection_Time: 100  # Table 2 addr 35: arm joints 100 (1 s)
+        Overload_Torque: TBD-measure  # Table 2 addr 36: arm joints 60-70
+      wrist_flex:
+        Max_Torque_Limit: 700  # Table 2 addr 16: wrists 700
+        Torque_Limit: 700  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: arm joints 300-350
+        Protective_Torque: TBD-measure  # Table 2 addr 34: arm joints 20-35
+        Protection_Time: 100  # Table 2 addr 35: arm joints 100 (1 s)
+        Overload_Torque: TBD-measure  # Table 2 addr 36: arm joints 60-70
+      wrist_roll:
+        Max_Torque_Limit: 700  # Table 2 addr 16: wrists 700
+        Torque_Limit: 700  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: arm joints 300-350
+        Protective_Torque: TBD-measure  # Table 2 addr 34: arm joints 20-35
+        Protection_Time: 100  # Table 2 addr 35: arm joints 100 (1 s)
+        Overload_Torque: TBD-measure  # Table 2 addr 36: arm joints 60-70
+      gripper:
+        Max_Torque_Limit: 500  # Table 2 addr 16: gripper 500 (LeRobot writes 500 at every connect)
+        Torque_Limit: 500  # Table 2 addr 48: power-up copy of addr 16; sessions write their cap
+        Protection_Current: TBD-measure  # Table 2 addr 28: ceil(1.3 x p95 grasp), [140, 415]
+        Protective_Torque: 0  # Table 2 addr 34: gripper 0 under D-07 pinch-release
+        Protection_Time: TBD-measure  # Table 2 addr 35: gripper 30-100 per D-07
+        Overload_Torque: TBD-measure  # Table 2 addr 36: ceil(1.3 x p95 measured grasp duty)
+  leader:
+    all_motors:
+      Return_Delay_Time: 0  # Table 2 addr 7: 0 (LeRobot writes 0 at every connect)
+      Max_Temperature_Limit: 70  # Table 2 addr 13: keep 70
+      Max_Voltage_Limit: 85  # Table 2 addr 14: leaders 85
+      Min_Voltage_Limit: 40  # Table 2 addr 15: leaders 40
+      Unloading_Condition: 45  # Table 2 addr 19: leaders 45
+      Operating_Mode: 0  # Table 2 addr 33: 0 (position)
+    per_motor: {}

@@ -22,6 +22,20 @@ class _RoleSpec(FrozenModel):
 
 
 @dataclass(frozen=True)
+class WritePolicy:
+    torque_enable_allowed: frozenset[int]
+    eeprom_registers: frozenset[str]
+
+
+def load_write_policy(path: Path) -> WritePolicy:
+    policy = load_yaml(path)["write_policy"]
+    return WritePolicy(
+        torque_enable_allowed=frozenset(int(v) for v in policy["torque_enable_allowed"]),
+        eeprom_registers=frozenset(str(r) for r in policy["eeprom_registers"]),
+    )
+
+
+@dataclass(frozen=True)
 class RegisterManifest:
     role: str
     expected: Mapping[str, Mapping[str, Expected]]  # motor -> register -> value
