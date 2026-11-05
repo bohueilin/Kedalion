@@ -27,7 +27,12 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
-from typing import Any
+import time
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import IO, Any
+
+from kedalion.evidence.canonical import canonical_json_bytes
 
 _BUS_ERRORS = (ConnectionError, RuntimeError, TimeoutError, OSError)
 BUS_LOGGER = "lerobot.motors.motors_bus"  # lerobot motors/motors_bus.py:55 (module logger)
@@ -66,3 +71,179 @@ def arm_buses(robot: Any) -> dict[str, Any]:
     if hasattr(robot, "left_arm") and hasattr(robot, "right_arm"):
         return {"left": robot.left_arm.bus, "right": robot.right_arm.bus}
     return {"arm": robot.bus} if hasattr(robot, "bus") else {}
+
+
+class SidecarRobot:
+    def __init__(
+        self,
+        inner: Any,
+        status_every_ticks: int,
+        telemetry_every_ticks: int,
+        telemetry_registers: Iterable[str],
+        clock: Callable[[], int] = time.perf_counter_ns,
+        frame_hash_stride: int = 1,
+    ) -> None:
+        self.inner = inner
+        self._status_every = status_every_ticks
+        self._telemetry_every = telemetry_every_ticks
+        self._telemetry_registers = tuple(telemetry_registers)
+        self._clock = clock
+        self._stride = frame_hash_stride
+        self._file: IO[bytes] | None = None
+        self._phase = "idle"
+        self._episode: int | None = None
+        self._tick = 0
+        self._prev_start: int | None = None
+        self._pending: dict[str, Any] = {}
+        self._note_raw: dict[str, float] | None = None
+        self._note_flags: list[str] = []
+        self._cam_last: dict[str, int | None] = {}
+        self._cam_seq: dict[str, int] = {}
+        self.last_tick: dict[str, Any] | None = None
+        self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
+        self._retries = retry_counter()
+        self._tick_retries: dict[str, int] = {}
+        for arm, bus in arm_buses(inner).items():
+            bus.sync_read = self._counted(arm, bus.sync_read)
+
+    def _counted(self, arm: str, read: Callable) -> Callable:
+        """bus.sync_read that adds lerobot's failed attempts during the call to this tick."""
+
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            before = self._retries.failed
+            try:
+                return read(*args, **kwargs)
+            finally:
+                failed = self._retries.failed - before
+                self._tick_retries[arm] = self._tick_retries.get(arm, 0) + failed
+
+        return counted
+
+    # -- forwarded surface ---------------------------------------------------
+    name = property(lambda self: self.inner.name)
+    robot_type = property(lambda self: getattr(self.inner, "robot_type", self.inner.name))
+    observation_features = property(lambda self: self.inner.observation_features)
+    action_features = property(lambda self: self.inner.action_features)
+    cameras = property(lambda self: getattr(self.inner, "cameras", {}))
+    is_connected = property(lambda self: self.inner.is_connected)
+    is_calibrated = property(lambda self: self.inner.is_calibrated)
+
+    def connect(self, calibrate: bool = False) -> None:
+        self.inner.connect(calibrate=calibrate)
+
+    def disconnect(self) -> None:
+        self.close_sidecar()
+        self.inner.disconnect()
+
+    # -- sidecar files ---------------------------------------------------------
+    def open_sidecar(self, path: Path, phase: str, episode_index: int | None) -> None:
+        self.close_sidecar()
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._file = Path(path).open("xb")  # noqa: SIM115 (open across ticks; see close_sidecar)
+        self._phase, self._episode, self._tick, self._prev_start = phase, episode_index, 0, None
+
+    def close_sidecar(self) -> None:
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+
+    def note(self, raw: dict[str, float] | None = None, flags: Iterable[str] = ()) -> None:
+        """Called by an outer wrapper before send_action: the pre-guard action and flags."""
+        self._note_raw = raw
+        self._note_flags = list(flags)
+
+    # -- control surface -------------------------------------------------------
+    def _camera_fields(self) -> dict[str, Any]:
+        fields: dict[str, Any] = {}
+        for name, cam in self.cameras.items():
+            with cam.frame_lock:
+                stamp, frame = cam.latest_timestamp, getattr(cam, "latest_frame", None)
+            stamp_ns = None if stamp is None else int(stamp * 1e9)
+            if stamp_ns is not None and stamp_ns != self._cam_last.get(name):
+                self._cam_seq[name] = self._cam_seq.get(name, 0) + 1
+            self._cam_last[name] = stamp_ns
+            fields[f"t_cam_{name}"] = stamp_ns
+            fields[f"cam_{name}_seq"] = self._cam_seq.get(name, 0)
+            fields[f"cam_{name}_hash"] = None if frame is None else frame_hash(frame, self._stride)
+        fields["t_cam_snapshot"] = self._clock()
+        return fields
+
+    def _registers(self, register: str) -> dict[str, int] | str:
+        values: dict[str, int] = {}
+        for arm, bus in arm_buses(self.inner).items():
+            try:
+                read = bus.sync_read(register, normalize=False)
+            except _BUS_ERRORS as error:
+                return f"{type(error).__name__}: {error}"
+            values.update({f"{arm}/{motor}": int(v) for motor, v in read.items()})
+        return values
+
+    def get_observation(self) -> dict[str, Any]:
+        self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
+        start = self._clock()
+        try:
+            obs = self.inner.get_observation()
+            error = None
+        except _BUS_ERRORS as exc:
+            obs, error = None, f"{type(exc).__name__}: {exc}"
+        end = self._clock()
+        tick = {
+            "episode_index": self._episode,
+            "phase": self._phase,
+            "tick": self._tick,
+            "t_loop_start": start,
+            "t_bus_read_start": start,
+            "t_bus_read_end": end,
+            "loop_period": None if self._prev_start is None else start - self._prev_start,
+            "read_error": error,
+            "q_follower": None
+            if obs is None
+            else {k: float(v) for k, v in obs.items() if k.endswith(".pos")},
+            **self._camera_fields(),
+        }
+        tick["status_byte"] = (
+            self._registers("Status") if self._tick % self._status_every == 0 else None
+        )
+        tick["telemetry"] = (
+            {reg: self._registers(reg) for reg in self._telemetry_registers}
+            if self._tick % self._telemetry_every == 0
+            else None
+        )
+        if tick["telemetry"] is not None:
+            self.telemetry_log.append((start, tick["telemetry"]))
+        self._prev_start = start
+        self._pending = tick
+        if obs is None:
+            self._flush({}, {}, ["READ_FAIL"])
+            raise (
+                TimeoutError(error) if error.startswith("TimeoutError") else ConnectionError(error)
+            )
+        return obs
+
+    def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+        start = self._clock()
+        sent = self.inner.send_action(action)
+        self._pending.update(t_send_start=start, t_send_end=self._clock())
+        raw = self._note_raw if self._note_raw is not None else action
+        self._flush(raw, sent, self._note_flags)
+        return sent
+
+    def _flush(self, raw: dict, sent: dict, flags: list[str]) -> None:
+        raw_f = {k: float(v) for k, v in raw.items()}
+        sent_f = {k: float(v) for k, v in sent.items()}
+        tick = {
+            "t_send_start": None,
+            "t_send_end": None,
+            **self._pending,
+            "a_raw": raw_f,
+            "a_clamped": sent_f,
+            "clamped": sorted(k for k in sent_f if k in raw_f and sent_f[k] != raw_f[k]),
+            "flags": sorted(flags),
+            "read_retry_count": dict(self._tick_retries),
+        }
+        if self._file is not None:
+            self._file.write(canonical_json_bytes(tick) + b"\n")
+            self._file.flush()
+        self.last_tick = tick
+        self._tick += 1
+        self._pending, self._note_raw, self._note_flags = {}, None, []
