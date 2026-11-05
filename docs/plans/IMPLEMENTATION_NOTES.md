@@ -1,4 +1,4 @@
-Next task: G7 Task 7.28 Step 1.
+Next task: G7 Task 7.29 Step 1.
 
 # Implementation notes
 
@@ -453,4 +453,10 @@ public text: 0 problem(s).
 - Task 7.27 Steps 19–21: collection SOP added, with thermal preflight and normal
   shutdown wording aligned to the corrections above. Boundary tests: 22 passed.
   Step 22 recording and later SHADOW are ready for the owner, not executed.
+
+
+- Task 7.28: expected missing-table4c_cli import error observed; then 2 tests
+  passed; lint and format passed. Steps 6–8 are ready for the owner, not executed:
+  training measurements and Stage A require admitted measured datasets; recording
+  requires the physical rig and supervising human. No subprocess training ran.
 
