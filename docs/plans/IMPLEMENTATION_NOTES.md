@@ -1,4 +1,4 @@
-Next task: G1 Task 1.5 Step 1.
+Next task: G1 Task 1.6 Step 1.
 
 # Implementation notes
 
@@ -18,6 +18,9 @@ Next task: G1 Task 1.5 Step 1.
 
 - G1 Task 1.4: expected six missing-attribute failures and boundary import error
   observed; implementation passed 7 tests; planted text violation was detected.
+
+- G1 Task 1.5: 4 passed, then the planted import produced the expected 2 failures
+  and 2 passes; removing the probe restored 4 passed. Lint and format passed.
 
 ## Plan corrections
 
