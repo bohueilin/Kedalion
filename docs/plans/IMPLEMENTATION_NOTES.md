@@ -1,4 +1,4 @@
-Next task: G7 Task 7.34 Step 34.
+Next task: G7 Task 7.34 Step 37.
 
 # Implementation notes
 
@@ -614,4 +614,10 @@ public text: 0 problem(s).
   copied caller then required the grace_ticks argument added above. Passed its
   existing configured value; 7 tests passed (4 planned plus 3 regressions);
   lint and format passed. No process on a rig was killed.
+
+
+- Task 7.34 Steps 34–36: rig session helpers compile, lint and format passed;
+  22 boundary tests passed. Bound the required READY register callback above
+  to both follower buses and save each readback in the existing self-test work
+  directory for sealing. No session was opened.
 

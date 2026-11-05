@@ -27,7 +27,12 @@ rig.
 
 from __future__ import annotations
 
+import argparse
+import json
+import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from kedalion.bringup.policy_feed import PolicyFeed
@@ -35,7 +40,8 @@ from kedalion.bringup.selftest import (
     death_trial,
     stall_trial,
 )
-from kedalion.bringup.supervision import Supervisor, ready_voltage, resume_session
+from kedalion.bringup.supervision import TORQUE_OFF, Supervisor, ready_voltage, resume_session
+from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.safety.states import State
 
 NS_PER_S = 1_000_000_000  # unit conversion
@@ -159,3 +165,109 @@ def run_deaths(
         feed.link.close()
         _resume(robot, supervisor, guards)
     return trials
+
+
+def _append(work: Path, trials: Sequence[dict[str, Any]]) -> None:
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / "trials.jsonl").open("ab") as handle:
+        handle.writelines(canonical_json_bytes(trial) + b"\n" for trial in trials)
+    print(json.dumps([{k: t[k] for k in ("row", "missed")} for t in trials]))
+
+
+def _open(args: argparse.Namespace, teleop: bool = False, cfg=None):
+    """Energize-checked follower session in TELEOP_RECORD; returns what the commands need."""
+    import yaml
+    from lerobot.robots import make_robot_from_config
+    from lerobot.teleoperators import make_teleoperator_from_config
+    from lerobot.utils.utils import init_logging
+    from serial.tools import list_ports
+
+    from kedalion.bringup.gate import require_energize
+    from kedalion.bringup.limits import caps_for_mode
+    from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+    from kedalion.bringup.supervision import SupervisorConfig
+    from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
+    from kedalion.lerobot_adapters.guarded_session import (
+        apply_timeouts,
+        calibration_matches,
+        heartbeat,
+        mode_writer,
+        preflight,
+        ready_guards,
+        registers_match,
+        releaser,
+        restore_registers,
+        start_supervisor,
+    )
+    from kedalion.lerobot_adapters.rig_lerobot import build_configs
+    from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+    from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
+
+    init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
+    root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
+    require_energize(root, args.supervising_human, session_dir=session, session_id=args.session_id)
+    preflight(root, "TELEOP")
+    rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
+    ports = bind_ports(
+        load_port_identities(root / "configs/robots/ports.yaml"), list_ports.comports()
+    )
+    robot_cfg, teleop_cfg = build_configs(rig, ports)
+    inner = make_robot_from_config(robot_cfg)
+    side = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text(encoding="utf-8"))
+    sidecar = SidecarRobot(
+        inner,
+        side["status_every_ticks"],
+        side["telemetry_every_ticks"],
+        side["telemetry_registers"],
+    )
+    run = f"{args.cmd}_{time.strftime('%Y%m%dT%H%M%S')}"
+    sidecar.open_sidecar(work / f"sidecar_{run}.jsonl", "selftest", None)
+    if (
+        input(
+            f"Supervising human {args.supervising_human!r} holds the e-stop; followers rest on the "
+            "padded fixture; nobody inside 0.55 m of either base; no hand in an envelope (S2, S4, "
+            "S11) [type yes] "
+        ).strip()
+        != "yes"
+    ):
+        sys.exit("aborted by operator")
+    link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
+    leader = make_teleoperator_from_config(teleop_cfg) if teleop else None
+    if leader is not None:
+        leader.connect()
+    sidecar.connect(calibrate=False)
+    apply_timeouts(root, inner)
+    restore_registers(root, inner, "TELEOP", work / f"registers_{run}.json")
+    cfg = cfg or SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
+    guards = ready_guards(sidecar.read_telemetry(), cfg, calibration_matches(root))
+    supervisor = start_supervisor(root, work / f"transitions_{run}.jsonl", START, guards, cfg)
+    live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+    robot = GuardedRobot(
+        sidecar,
+        caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        liveness=LivenessMonitor(live),  # Table 5, every tick
+        slot_ns=NS_PER_S // live.loop_hz,
+        supervisor=supervisor,
+        release=releaser(inner),
+        on_mode=mode_writer(root, inner),
+        estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
+        on_tick=link.feed,
+    )
+    robot.ready_registers_match = lambda: registers_match(
+        root, inner, "TELEOP", work / f"registers_resume_{time.perf_counter_ns()}.json"
+    )
+    return robot, supervisor, guards | {"fault_condition_cleared": True}, link, inner, leader
+
+
+def _close(robot: Any, supervisor: Supervisor, link: Any, leader: Any) -> None:
+    if supervisor.state not in TORQUE_OFF:  # Table 8c: torque off only in PARKED/IDLE/E_STOP
+        while link.monitor_closed is not False and link.armed:  # the e-stop, or the D-08 drop
+            input("Followers hold: supervising human, press the e-stop, then press Enter: ")
+        robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
+    try:
+        robot.disconnect()
+    except ConnectionError as error:  # after the e-stop the servos no longer answer
+        print(f"disconnect after the e-stop: {error}")
+    link.close()
+    if leader is not None:
+        leader.disconnect()
