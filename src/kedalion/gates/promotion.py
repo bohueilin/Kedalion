@@ -17,7 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from kedalion.experiments.spec import Sha256
 from kedalion.gates.gate2_thresholds import (
     EnvelopeThresholds,
+    InjectionThresholds,
     LatencyThresholds,
+    ShadowThresholds,
 )
 from kedalion.gates.verdicts import Finding, Severity
 from kedalion.stats import percentile_nearest_rank
@@ -110,6 +112,74 @@ def _envelope(
             _hard(
                 "envelope.violations",
                 f"{len(violating)} of {len(frames)} frames outside the envelope: {by_reason}",
+            )
+        ]
+    return []
+
+
+def _injections(
+    rows: list[InjectionRecord], limits: InjectionThresholds, out: dict[str, Any]
+) -> list[Finding]:
+    findings = []
+    summary: dict[str, dict[str, int]] = {}
+    present = {row.injection_class for row in rows}
+    for name, rule in limits.classes.items():
+        if name not in limits.required and name not in present:
+            continue
+        mine = [row for row in rows if row.injection_class == name]
+        fired = [
+            row
+            for row in mine
+            if row.reaction in rule.expected_reactions
+            and row.reaction_tick is not None
+            and row.reaction_tick - row.deadline_tick <= rule.max_latency_ticks
+        ]
+        summary[name] = {
+            "n": len(mine),
+            "fired_within_limit": len(fired),
+            "max_latency_ticks": rule.max_latency_ticks,
+        }
+        if len(mine) < limits.min_per_class:
+            findings.append(
+                _hard(
+                    f"injections.{name}.count",
+                    f"{len(mine)} injections < {limits.min_per_class} required",
+                )
+            )
+        if len(fired) < len(mine):
+            findings.append(
+                _hard(
+                    f"injections.{name}.reaction",
+                    f"fired in {len(fired)}/{len(mine)} injections within "
+                    f"<= {rule.max_latency_ticks} ticks "
+                    f"of the deadline (expected {list(rule.expected_reactions)})",
+                )
+            )
+    out["injections"] = summary
+    return findings
+
+
+def _shadow(
+    ticks: list[TickRecord], limits: ShadowThresholds, out: dict[str, Any]
+) -> list[Finding]:
+    diverged = sum(1 for row in ticks if row.shadow_divergence)
+    out["shadow_divergence_ticks"] = diverged
+    if diverged == 0:
+        return []
+    cap = limits.max_divergence_tick_fraction
+    if cap is None:
+        message = (
+            f"{diverged} divergence ticks; threshold TBD-measure, "
+            "so divergence caps the verdict at CONDITIONAL"
+        )
+        return [Finding(id="shadow.divergence", severity=Severity.WARNING, message=message)]
+    fraction = diverged / len(ticks)
+    if fraction > cap:
+        return [
+            Finding(
+                id="shadow.divergence",
+                severity=Severity.WARNING,
+                message=f"divergence fraction {fraction} > {cap}",
             )
         ]
     return []

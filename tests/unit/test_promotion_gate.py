@@ -17,8 +17,11 @@ from kedalion.gates.promotion import (
     PromotionHeader,
     TickRecord,
     _envelope,
+    _injections,
     _latency,
+    _shadow,
 )
+from kedalion.gates.verdicts import Severity
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.yaml"
 
@@ -73,3 +76,21 @@ def test_latency_and_envelope_checks_name_their_limit(thresholds: Gate2Threshold
     hit = [frames[0].model_copy(update={"violations": ("cage",)}), *frames[1:]]
     assert [f.id for f in _envelope(hit, limits.envelope, out)] == ["envelope.violations"]
     assert out["envelope_violations_by_reason"] == {"cage": 1}
+
+
+def test_injection_and_shadow_checks(thresholds: Gate2Thresholds) -> None:
+    limits = thresholds.promotion
+    content = promotion_content(thresholds)
+    rows = _records(InjectionRecord, content.injections)
+    out: dict[str, Any] = {}
+    assert _injections(rows, limits.injections, out) == []
+    assert out["injections"]["camera_freeze"]["n"] == limits.injections.min_per_class
+    missed = [rows[0].model_copy(update={"reaction_tick": None}), *rows[1:]]
+    ids = [f.id for f in _injections(missed, limits.injections, {})]
+    assert ids == [f"injections.{rows[0].injection_class}.reaction"]
+    ticks = _records(TickRecord, content.ticks)
+    assert _shadow(ticks, limits.shadow, out) == []
+    diverged = [ticks[0].model_copy(update={"shadow_divergence": True}), *ticks[1:]]
+    # max_divergence_tick_fraction is TBD-measure (null): any divergence is a soft finding.
+    soft = [(f.id, f.severity) for f in _shadow(diverged, limits.shadow, {})]
+    assert soft == [("shadow.divergence", Severity.WARNING)]

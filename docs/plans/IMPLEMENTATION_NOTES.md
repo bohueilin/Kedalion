@@ -1,4 +1,4 @@
-Next task: G3 Task 3.12 Step 16.
+Next task: G3 Task 3.12 Step 21.
 
 # Implementation notes
 
@@ -129,3 +129,4 @@ public text: 0 problem(s).
 - Task 3.12 Steps 1–5: expected missing-fixture-module error observed; 1 passed; lint and format passed.
 - Task 3.12 Steps 6–10: expected missing-promotion-module error observed; 2 passed; lint and format passed.
 - Task 3.12 Steps 11–15: expected missing-_envelope import error observed; 3 passed; lint and format passed.
+- Task 3.12 Steps 16–20: expected missing-_injections import error observed; 4 passed; lint and format passed.
