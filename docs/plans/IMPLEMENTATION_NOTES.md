@@ -1,4 +1,4 @@
-Next task: G5 Task 5.2 Step 17.
+Next task: G5 Task 5.3 Step 1.
 
 # Implementation notes
 
@@ -180,3 +180,4 @@ public text: 0 problem(s).
   ending a session must supply current guard results.
 - Task 5.2 Steps 7–11: expected missing-GuardFailed import error observed; 10 passed (plan 8 plus 2 corrected END_SESSION cases); lint and format passed.
 - Task 5.2 Steps 12–16: expected two release-latch failures observed; then 15 passed (the plan's 13 plus two READY-entry correction cases); lint and format passed.
+- Task 5.2 Steps 17–21: expected two log-file failures observed; then 18 passed (the plan's 16 plus two READY-entry correction cases); lint and format passed.

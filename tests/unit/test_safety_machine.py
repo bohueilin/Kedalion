@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 
 import pytest
 
+from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.safety.machine import (
     ARMED_GUARDS,
     FAULT_CLEARED,
@@ -179,3 +181,36 @@ def test_can_fire_reports_edges_without_logging() -> None:
     assert m.can_fire(Event.FAULT)
     assert not m.can_fire(Event.CLASS_A_FAULT)
     assert m.records == []
+
+
+def test_every_call_appends_one_canonical_chained_line(tmp_path: Path) -> None:
+    log = tmp_path / "transitions.jsonl"
+    m = fixed_clock_machine(log_path=log)
+    m.fire(Event.ARM, OP, ALL_READY)
+    with pytest.raises(IllegalTransition):
+        m.fire(Event.START_AUTO, OP, {})
+    m.fire(Event.START_TELEOP, OP, {})
+    lines = log.read_bytes().splitlines()
+    assert len(lines) == len(m.records) == 3
+    previous = "0" * 64
+    for index, line in enumerate(lines):
+        row = json.loads(line)
+        assert set(row) == LOG_KEYS
+        assert canonical_json_bytes(row) == line
+        assert row["sequence"] == index
+        assert row["previous_hash"] == previous
+        previous = row["current_hash"]
+    assert [json.loads(x)["accepted"] for x in lines] == [True, False, True]
+
+
+def test_first_record_digest_is_pinned() -> None:
+    m = fixed_clock_machine()
+    record = m.fire(Event.ARM, OP, ALL_READY)
+    assert record.current_hash == "c2463b4358df6d979ddbcb1895b01672739b8df31ce36c1b9b5df5a67b6ee738"
+
+
+def test_existing_log_is_never_appended_to(tmp_path: Path) -> None:
+    log = tmp_path / "transitions.jsonl"
+    log.write_bytes(b'{"sequence":0}\n')
+    with pytest.raises(FileExistsError):
+        SupervisorMachine(log_path=log)

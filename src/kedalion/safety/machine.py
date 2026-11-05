@@ -11,6 +11,7 @@ END_SESSION re-checks READY guards as required by Tables 2 and 8c, although the
 diagram omits brackets on those two edges.
 """
 
+import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -166,6 +167,9 @@ class SupervisorMachine:
     ) -> None:
         self.state = State(state)
         self._log_path = Path(log_path) if log_path is not None else None
+        log = self._log_path
+        if log is not None and log.exists() and log.stat().st_size > 0:
+            raise FileExistsError(f"transition log already has records: {log.name}")
         self._mono_ns = mono_ns
         self._wall = wall
         self._sequence = 0
@@ -237,6 +241,11 @@ class SupervisorMachine:
             "previous_hash": self._previous_hash,
         }
         current = sha256_hex(canonical_json_bytes(body))
+        if self._log_path is not None:
+            with self._log_path.open("ab") as handle:
+                handle.write(canonical_json_bytes({**body, "current_hash": current}) + b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
         record = TransitionRecord(
             sequence=self._sequence,
             source=State(context["from"]),
