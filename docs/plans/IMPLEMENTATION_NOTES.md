@@ -1,4 +1,4 @@
-Next task: G7 Task 7.23 Step 6.
+Next task: G7 Task 7.23 Step 11.
 
 # Implementation notes
 
@@ -367,3 +367,5 @@ public text: 0 problem(s).
 - Task 7.22 Steps 6–10: expected missing-SidecarRobot error observed; then 8 tests passed; lint and format passed. Tests used only fake robots, buses and cameras.
 
 - Task 7.23 Steps 1–5: expected missing-limits error observed; then 8 guarded-wrapper tests passed; lint and format passed.
+
+- Task 7.23 Steps 6–10: expected missing-supervision error observed; then 1 config test passed; lint and format passed.

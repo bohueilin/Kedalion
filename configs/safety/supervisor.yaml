@@ -1,0 +1,23 @@
+# Supervisor reactions of GuardedRobot (plan group G7): 1 Hz follower telemetry and the Status
+# poll (Table 8a S8 thermal duty, S14 power, Table 2 addr 62/63/65, Table 8b classes A and B)
+# and the policy grace (Table 8e row 7). Raw register units: deg C (Present_Temperature),
+# 0.1 V (Present_Voltage), bit numbers of the one-byte Status register. Thresholds labelled
+# experience in the appendix; Status bit meanings are unverified (facts-lerobot.md, Unverified).
+schema_version: 1
+policy_grace_s: 1.0  # Table 8e row 7: HOLD for the grace period (0.5-1.0 s), then FAULT_LATCHED
+temperature_c:
+  warn: 50  # Table 8a S8: 50 C warn
+  no_new_episode: 55  # Table 8a S8: 55 C no new episode
+  park: 60  # Table 8a S8 and Table 8b class B: 60 C PARK
+  fault: 65  # Table 8a S8: 65 C FAULT_LATCHED until <= 50 C
+  fault_clear: 50  # Table 8a S8: FAULT_LATCHED until <= 50 C
+  thermal_test_offset: 5  # Table 8e row 9: test PARK threshold = ambient + 5 C
+voltage_raw:
+  ready_min: 114  # Table 8a S14: READY check followers 114-126 (11.4-12.6 V)
+  ready_max: 126  # Table 8a S14: READY check followers 114-126 (11.4-12.6 V)
+  hold_below: 110  # Table 8a S14: < 110 -> HOLD
+  park_below: 105  # Table 8a S14: < 105 -> PARK
+  park_above: 130  # Table 2 addr 62: 12 V bus band 110-130; Table 8b class B: out of band -> PARK
+status_bits:
+  fault: [0, 3]  # Table 8a S14: Status bit0/bit3 -> FAULT (design 3.10: FAULT_LATCHED via HOLD)
+  park: [5]  # design 3.10 class B and Table 8b: Status overload bit 5 -> PARK
