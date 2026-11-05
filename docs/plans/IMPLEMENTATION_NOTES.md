@@ -1,4 +1,4 @@
-Next task: G4 Task 4.10 Step 1.
+Next task: G4 Task 4.11 Step 1.
 
 # Implementation notes
 
@@ -157,3 +157,4 @@ public text: 0 problem(s).
 - Task 4.7: expected missing-evaluate_episode import error observed; 7 passed; lint passed; 48 files already formatted.
 - Task 4.8: expected 11 failures observed; 11 passed; Gate 1 sweep 52 passed; lint passed; 49 files already formatted.
 - Task 4.9: expected 10 failures observed; 10 passed; Gate 1 sweep 62 passed; lint passed; 50 files already formatted.
+- Task 4.10: expected 11 failures observed; 11 passed; Gate 1 sweep 73 passed; lint passed; 51 files already formatted.

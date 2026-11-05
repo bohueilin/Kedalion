@@ -531,10 +531,64 @@ def _action_checks(
         report.add("supervisor.flags", WARNING, f"cage/watchdog flag on {len(flagged)} tick(s)")
 
 
+def _meta_checks(
+    ticks: Sequence[SidecarTick],
+    meta: EpisodeMeta,
+    cfg: EpisodeQAConfig,
+    report: _Report,
+) -> None:
+    motors = set(meta.temperature_start_c)
+    if set(meta.temperature_end_c) != motors or set(meta.temperature_rise_60s_c) != motors:
+        report.add("thermal.keys", CRITICAL, "temperature records cover different motors")
+    else:
+        report.metrics["temperature_end_max_c"] = max(meta.temperature_end_c.values())
+        for finding_id, values, limit in (
+            ("thermal.end", meta.temperature_end_c, cfg.temp_end_max_c),
+            ("thermal.start", meta.temperature_start_c, cfg.temp_start_max_c),
+            (
+                "thermal.rising",
+                meta.temperature_rise_60s_c,
+                cfg.temp_start_rise_60s_max_c,
+            ),
+        ):
+            hot = sorted(motor for motor, value in values.items() if value > limit)
+            if hot:
+                report.add(finding_id, ERROR, f"above {limit}: {', '.join(hot)}")
+    current, frozen = meta.calibration_sha256, meta.dataset_calibration_sha256
+    if current != frozen:
+        differing = sorted(
+            k for k in current.keys() | frozen.keys() if current.get(k) != frozen.get(k)
+        )
+        report.add("calibration.hash", CRITICAL, f"differs from the dataset epoch: {differing}")
+    for name in sorted(meta.cameras):
+        lock = meta.photometric_locks.get(name)
+        if lock is None:
+            report.add("photometric.missing", CRITICAL, f"{name}: no photometric lock record")
+            continue
+        if lock.readback != lock.written:
+            report.add("photometric.readback", ERROR, f"{name}: GET_CUR read-back differs")
+        ratio_error = abs(lock.image_step_ratio / lock.illuminance_step_ratio - 1.0)
+        report.metrics[f"photometric_ratio_error.{name}"] = ratio_error
+        if ratio_error > cfg.photometric_ratio_tolerance:
+            report.add(
+                "photometric.ratio",
+                ERROR,
+                f"{name}: step ratio error {ratio_error:.3f}",
+            )
+    duration = meta.t_end_s - meta.t_start_s
+    report.metrics["duration_s"] = duration
+    median = cfg.task_median_duration_s.get(meta.task)
+    if median is None:
+        report.add("config.not_evaluated", WARNING, f"median duration of {meta.task} is TBD")
+    elif not cfg.duration_band[0] * median <= duration <= cfg.duration_band[1] * median:
+        report.add("episode.duration", WARNING, f"duration {duration:.2f} s outside the band")
+
+
 _CHECKS: tuple[Check, ...] = (
     _camera_checks,
     _loop_checks,
     _bus_checks,
     _motion_checks,
     _action_checks,
+    _meta_checks,
 )
