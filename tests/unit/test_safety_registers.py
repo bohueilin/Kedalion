@@ -2,9 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from kedalion.hardware.bus import FakeBus
 from kedalion.safety.registers import (
+    Mismatch,
     RegisterManifest,
+    diff_readback,
     load_write_policy,
+    read_registers,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -87,6 +91,41 @@ def test_follower_manifest_covers_table_8d_guard_7() -> None:
     } <= set(m.registers())
 
 
+def test_matching_readback_reports_only_unmeasured_entries(
+    small: RegisterManifest,
+) -> None:
+    readback = {
+        "Max_Voltage_Limit": {"a": 140, "b": 140},
+        "Max_Torque_Limit": {"a": 800, "b": 500},
+    }
+    assert diff_readback(small, readback) == [
+        Mismatch("b", "Overload_Torque", "TBD-measure", None, "unmeasured")
+    ]
+
+
+def test_changed_missing_and_unexpected_are_reported(small: RegisterManifest) -> None:
+    readback = {
+        "Max_Voltage_Limit": {"a": 80, "c": 140},
+        "Max_Torque_Limit": {"a": 800, "b": 500},
+    }
+    assert diff_readback(small, readback) == [
+        Mismatch("a", "Max_Voltage_Limit", 140, 80, "changed"),
+        Mismatch("b", "Max_Voltage_Limit", 140, None, "missing"),
+        Mismatch("b", "Overload_Torque", "TBD-measure", None, "unmeasured"),
+        Mismatch("c", "Max_Voltage_Limit", None, 140, "unexpected"),
+    ]
+
+
+def test_shipped_manifest_never_passes_until_measured() -> None:
+    m = RegisterManifest.from_yaml(REGISTERS, "follower")
+    perfect: dict[str, dict[str, int]] = {}
+    for motor, values in m.expected.items():
+        for register, value in values.items():
+            if value != "TBD-measure":
+                perfect.setdefault(register, {})[motor] = value
+    assert {mismatch.kind for mismatch in diff_readback(m, perfect)} == {"unmeasured"}
+
+
 def test_with_calibration_adds_the_three_calibration_registers() -> None:
     m = RegisterManifest.from_yaml(REGISTERS, "follower").with_calibration(CALIBRATION)
     assert m.expected["gripper"]["Homing_Offset"] == -7
@@ -98,6 +137,25 @@ def test_with_calibration_refuses_other_motors() -> None:
     m = RegisterManifest.from_yaml(REGISTERS, "follower")
     with pytest.raises(ValueError, match="calibration motors differ"):
         m.with_calibration({"shoulder_pan": CALIBRATION["shoulder_pan"]})
+
+
+def test_read_registers_does_one_sync_read_per_register(
+    small: RegisterManifest,
+) -> None:
+    bus = FakeBus(
+        {
+            "Max_Voltage_Limit": {"a": 140, "b": 140},
+            "Max_Torque_Limit": {"a": 800, "b": 500},
+            "Overload_Torque": {"b": 25},
+        }
+    )
+    readback = read_registers(bus, small)
+    assert [name for _, name, _ in bus.calls] == [
+        "Max_Torque_Limit",
+        "Max_Voltage_Limit",
+        "Overload_Torque",
+    ]
+    assert readback["Overload_Torque"] == {"b": 25}
 
 
 def test_digest_is_stable_and_value_sensitive(small: RegisterManifest) -> None:

@@ -8,10 +8,13 @@ does not name). Any mismatch refuses READY (Table 2 rule; Table 8d guard 7).
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from kedalion.evidence.canonical import canonical_digest
-from kedalion.safety.config import FrozenModel, load_yaml
+from kedalion.safety.config import TBD, FrozenModel, load_yaml
+
+if TYPE_CHECKING:
+    from kedalion.hardware.bus import MotorBus
 
 Expected = int | Literal["TBD-measure"]
 
@@ -33,6 +36,15 @@ def load_write_policy(path: Path) -> WritePolicy:
         torque_enable_allowed=frozenset(int(v) for v in policy["torque_enable_allowed"]),
         eeprom_registers=frozenset(str(r) for r in policy["eeprom_registers"]),
     )
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    motor: str
+    register: str
+    expected: int | str | None
+    observed: int | None
+    kind: Literal["changed", "missing", "unmeasured", "unexpected"]
 
 
 @dataclass(frozen=True)
@@ -74,3 +86,31 @@ class RegisterManifest:
     def digest(self) -> str:
         plain = {m: dict(v) for m, v in self.expected.items()}
         return canonical_digest({"role": self.role, "expected": plain})
+
+
+def read_registers(bus: "MotorBus", manifest: RegisterManifest) -> dict[str, dict[str, int]]:
+    """One sync_read per register over the motors that carry it."""
+    readback: dict[str, dict[str, int]] = {}
+    for register in manifest.registers():
+        motors = sorted(m for m, values in manifest.expected.items() if register in values)
+        readback[register] = bus.sync_read(register, motors)
+    return readback
+
+
+def diff_readback(
+    manifest: RegisterManifest, readback: Mapping[str, Mapping[str, int]]
+) -> list[Mismatch]:
+    mismatches: list[Mismatch] = []
+    for motor in sorted(manifest.expected):
+        for register, want in sorted(manifest.expected[motor].items()):
+            got = readback.get(register, {}).get(motor)
+            if want == TBD:
+                mismatches.append(Mismatch(motor, register, want, got, "unmeasured"))
+            elif got is None:
+                mismatches.append(Mismatch(motor, register, want, None, "missing"))
+            elif got != want:
+                mismatches.append(Mismatch(motor, register, want, got, "changed"))
+    for register, values in sorted(readback.items()):
+        for motor in sorted(set(values) - set(manifest.expected)):
+            mismatches.append(Mismatch(motor, register, None, values[motor], "unexpected"))
+    return mismatches
