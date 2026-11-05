@@ -1,0 +1,10 @@
+INFO 2026-11-20 09:00:01 ot_train.py:599 Start offline training on a fixed dataset, with effective batch size: 8
+INFO 2026-11-20 09:00:42 ot_train.py:641 step:50 smpl:400 ep:3 epch:0.08 loss:9.871 grdn:210.552 lr:1.0e-05 updt_s:1.402 data_s:0.611 smp/s:4 l1_loss:0.912
+INFO 2026-11-20 09:01:24 ot_train.py:641 step:100 smpl:800 ep:6 epch:0.16 loss:7.214 grdn:180.104 lr:1.0e-05 updt_s:0.905 data_s:0.090 smp/s:8 l1_loss:0.801
+INFO 2026-11-20 09:02:05 ot_train.py:641 step:150 smpl:1K ep:9 epch:0.24 loss:6.002 grdn:150.371 lr:1.0e-05 updt_s:0.850 data_s:0.060 smp/s:9 l1_loss:0.744
+INFO 2026-11-20 09:02:47 ot_train.py:641 step:200 smpl:2K ep:12 epch:0.32 loss:5.410 grdn:120.882 lr:1.0e-05 updt_s:0.830 data_s:0.050 smp/s:9 l1_loss:0.700
+INFO 2026-11-20 09:03:28 ot_train.py:641 step:250 smpl:2K ep:15 epch:0.40 loss:5.002 grdn:110.004 lr:1.0e-05 updt_s:0.820 data_s:0.040 smp/s:9 l1_loss:0.660
+INFO 2026-11-20 09:04:10 ot_train.py:641 step:300 smpl:2K ep:18 epch:0.48 loss:4.801 grdn:101.240 lr:1.0e-05 updt_s:0.818 data_s:0.040 smp/s:9 l1_loss:0.640
+INFO 2026-11-20 09:04:51 ot_train.py:641 step:350 smpl:3K ep:21 epch:0.56 loss:4.650 grdn:99.120 lr:1.0e-05 updt_s:0.812 data_s:0.030 smp/s:10 l1_loss:0.621
+INFO 2026-11-20 09:05:33 ot_train.py:641 step:400 smpl:3K ep:24 epch:0.64 loss:4.500 grdn:97.300 lr:1.0e-05 updt_s:0.814 data_s:0.290 smp/s:7 l1_loss:0.610
+INFO 2026-11-20 09:06:14 ot_train.py:641 step:450 smpl:4K ep:27 epch:0.72 loss:4.410 grdn:95.100 lr:1.0e-05 updt_s:0.810 data_s:0.030 smp/s:10 l1_loss:0.600

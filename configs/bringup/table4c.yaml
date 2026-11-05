@@ -1,0 +1,13 @@
+# Appendix Table 4c measurement protocol (ACT training step time on the Mac, MPS, fp32).
+schema_version: 1
+policy_type: act                # Table 4c item 1
+device: mps                     # Table 4c item 1
+batch_size: 8                   # Table 4c item 1 (repeat at 16 per item 3)
+steps: 1500                     # Table 4c item 1
+log_freq: 50                    # Table 4c item 1
+num_workers: 4                  # Table 4c item 1
+discard_steps: 300              # Table 4c item 1: discard the first 200-300 steps (upper end)
+dataloader_bound_ratio: 0.3     # Table 4c item 2: dataloading_s > 0.3 x update_s
+min_episodes: 5                 # Table 4c item 1: real 3-camera dataset, >= 5 episodes
+inference_warmup: 100           # Table 4c item 5
+inference_timed: 1000           # Table 4c item 5

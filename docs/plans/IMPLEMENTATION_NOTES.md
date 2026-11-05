@@ -1,4 +1,4 @@
-Next task: G7 Task 7.16 Step 1.
+Next task: G7 Task 7.17 Step 1.
 
 # Implementation notes
 
@@ -330,3 +330,5 @@ public text: 0 problem(s).
   e-stop circuit, powered handshake, firmware census, bus benchmark, soak and
   velocity-unit capture require the physical rig and supervising human.
 
+
+- Task 7.16: expected missing-module error observed; then 4 fixture-based tests passed; lint and format passed.
