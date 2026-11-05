@@ -1,4 +1,4 @@
-Next task: G7 Task 7.7 Step 1.
+Next task: G7 Task 7.8 Step 1.
 
 # Implementation notes
 
@@ -256,3 +256,8 @@ public text: 0 problem(s).
   storage requires the mounted SSD and completed backup; codec measurement opens
   cameras and needs measured bytes before freezing. No archive, measurement record
   or codec freeze was fabricated; recording.yaml remains frozen: false.
+- Task 7.7 code: expected missing-adapter-package collection error observed;
+  then 1 passed with the probe patched; lint and format passed. Steps 6 and 7
+  are ready for the owner, not executed: the environment evidence belongs in the
+  SSD archive established by Task 7.6, and the prerequisites procedure opens a
+  camera and requests permissions for the owner's Terminal app.
