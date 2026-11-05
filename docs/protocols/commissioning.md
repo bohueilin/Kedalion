@@ -350,3 +350,38 @@ The writer and Block-1 energize tier require both acceptance records to be PASS.
 recording-camera ChArUco intrinsics and the Phase-2 camera-pose contract (table registration,
 lever-arm/extrinsic transforms and their versioned per-session evidence) remain Phase-2
 items; this bench comparison does not complete that pipeline.
+
+## Commissioned follower peak and row-2 sources
+
+From the completed commissioning teleop raw sidecars, measure and freeze the Table 6 bound.
+Use consecutive complete position samples from both followers; the gripper units are excluded.
+The stored `follower_commissioned_peak_deg_s` is 1.25 times the observed peak, and Gate-1 uses
+that bound directly. The sealed report retains the raw peak separately.
+
+```sh
+uv run python -m kedalion.bringup.commissioned_peak measure --sidecar "$COMMISSIONING_SIDECAR" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
+uv run python -m kedalion.bringup.commissioned_peak freeze --evidence-dir "$ARCHIVE/commissioned-peak" --frozen-by "$OPERATOR"
+```
+
+This produces `block1-17-commissioned-peak` (RECORDED) and bumps `qa_gate_version` on freeze.
+Repeat `--sidecar` for multiple captures; deltas never cross capture boundaries.
+
+After Tasks 7.50 and 7.49 freeze the final caps and warning, collect the natural row-2 teleop
+source with those caps. Then run both synthetic cap profiles, with the global hardware
+preconditions and D-08 re-arming before each powered command:
+
+```sh
+uv run python -m kedalion.lerobot_adapters.selftest slew --profile TELEOP --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/row2-teleop" --seed 0
+uv run python -m kedalion.lerobot_adapters.selftest slew --profile AUTONOMOUS --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/row2-autonomous" --seed 0
+uv run python -m kedalion.bringup.injection_logs --row 2 --sidecar "$ROW2_NATURAL_SIDECAR" --slew-work-dir "$ARCHIVE/row2-teleop" --slew-work-dir "$ARCHIVE/row2-autonomous" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --evidence-dir "$ARCHIVE/row2" --run-id block1-row2-1
+```
+
+The stub policy emits one seeded calibrated endpoint beyond one cap step per quiet clamp
+window. The actuation limiter, commissioning FK bound, tracking and saturation checks remain
+active; an interrupted or unclamped trial misses. The commissioning machine remains in
+TELEOP_RECORD while the selected profile controls caps, D-09 register writes and READY
+read-back. This grants no autonomous rollout permission. PARK uses its own profile. Each
+profile needs 20 trials; the record also needs 20 natural over-cap ticks. Both work directories,
+register reports, transitions, raw sidecars and the applicable limits are sealed into
+`8e-row2-01-slew-limiter`. A changed limits file requires new synthetic trials. Procedures
+are ready for the owner, not executed.

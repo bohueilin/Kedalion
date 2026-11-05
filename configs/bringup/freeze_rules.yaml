@@ -56,3 +56,5 @@ eem:
   pose_loss_max_s: 0.16666666666666666  # Design 3.11 D-06: no loss > 1/6 s
   pose_drift_max_mm: 5.0  # Design 3.11 D-06: <= 5 mm drift at 60 s
   pose_drift_interval_s: 60.0  # Design 3.11 D-06 drift interval
+commissioned_peak:
+  factor: 1.25  # Table 6 follower velocity spike: commissioned bound = 1.25 x peak abs(delta q)/delta t

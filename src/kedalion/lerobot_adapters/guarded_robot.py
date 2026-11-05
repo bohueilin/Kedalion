@@ -57,12 +57,16 @@ class GuardedRobot:
         slot_ns: int | None = None,
         *,
         supervisor: Supervisor | None = None,
+        commissioning_profile: str | None = None,
         release: Callable[[State], None] | None = None,
         on_mode: Callable[[str], None] | None = None,
         estop_open: Callable[[], bool] = lambda: False,
         on_tick: Callable[[], None] = lambda: None,
         clock: Callable[[], int] = time.perf_counter_ns,
     ) -> None:
+        if commissioning_profile not in (None, "TELEOP", "AUTONOMOUS"):
+            raise ValueError("commissioning profile must be TELEOP or AUTONOMOUS")
+        self._commissioning_profile = commissioning_profile
         self.inner = inner
         self._caps = dict(caps)
         self._cage_check = cage_check
@@ -93,10 +97,12 @@ class GuardedRobot:
     ) -> None:
         self._supervisor, self._release, self._on_mode = supervisor, release, on_mode
         self._estop_open, self._on_tick = estop_open, on_tick  # McuLink: S1 contact, D-08 feed
-        self._mode = MODE_FOR_STATE.get(supervisor.state) if supervisor is not None else None
+        self._mode = self._profile_for_state(supervisor.state) if supervisor is not None else None
         self._clamp_monitor = None
         if supervisor is not None:
-            if self._mode is not None and isinstance(supervisor.limits.measured_caps, dict):
+            if self._mode is not None and (
+                isinstance(supervisor.limits.measured_caps, dict) or self._commissioning_profile
+            ):
                 self._caps = supervisor.limits.caps_for_mode(self._mode, self._caps)
             cfg = supervisor.limits.clamp_monitor
             self._clamp_monitor = ClampMonitor(
@@ -254,9 +260,16 @@ class GuardedRobot:
             self._supervisor.deadline(self._t_fresh, self._clock(), self.ticks, fresh=False)
         return self._apply(None)
 
+    def _profile_for_state(self, state: State) -> str | None:
+        # Row-2 commissioning can test AUTO limits without autonomous rollout authority.
+        # Only TELEOP_RECORD is overridden; PARK/RECOVERY retain their actual profiles.
+        if state is State.TELEOP_RECORD and self._commissioning_profile is not None:
+            return self._commissioning_profile
+        return MODE_FOR_STATE.get(state)
+
     def _mode_change(self, state: State) -> None:
         """D-09: the session registers follow the mode; a failed write falls back to HOLD."""
-        mode = MODE_FOR_STATE.get(state)
+        mode = self._profile_for_state(state)
         if mode is None or mode == self._mode:
             return
         try:

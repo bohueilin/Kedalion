@@ -257,6 +257,27 @@ def chunk_rows(trials: Sequence[Mapping[str, Any]]) -> list[dict]:
     return rows
 
 
+def slew_trial_rows(trials):
+    keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
+    return [
+        {k: t[k] for k in keys}
+        | (dict(reaction_tick=None, reaction=None) if t.get("missed") else {})
+        for t in trials
+        if t.get("row") == 2
+    ]
+
+
+def row2_missed(natural, synthetic, thresholds):
+    return missed(natural, thresholds, "slew_limiter") + sum(
+        missed(
+            slew_trial_rows([t for t in synthetic if t.get("cap_profile") == profile]),
+            thresholds,
+            "slew_limiter",
+        )
+        for profile in ("TELEOP", "AUTONOMOUS")
+    )
+
+
 def row3_missed(
     jog: Sequence[Mapping[str, Any]], chunk: Sequence[Mapping[str, Any]], thresholds
 ) -> int:
@@ -297,6 +318,7 @@ def record_row(
     calibrations: Mapping[str, Path] | None = None,
     chunk_work_dir: Path | None = None,
     transitions: Sequence[Path] = (),
+    slew_work_dirs: Sequence[Path] = (),
 ):
     """Derive the row's log, seal it with its sidecar files, write the exit record (row 5 into
     the session directory with the session id as run id, as eval_cli run reads it)."""
@@ -332,6 +354,19 @@ def record_row(
     thresholds = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH)
     count, summary = missed(rows, thresholds, cls), {"row": row}
     files = {f"sidecar_{k:03d}.jsonl": Path(p) for k, p in enumerate(sidecars)} | bus_files
+    if row == 2:
+        if not slew_work_dirs:
+            raise ValueError("row 2 needs --slew-work-dir for both cap profiles")
+        synthetic = []
+        for k, work in enumerate(slew_work_dirs):
+            if (work / "limits.yaml").read_bytes() != (root / LIMITS).read_bytes():
+                raise ValueError("slew cap configuration changed; repeat both profiles")
+            synthetic += [t for t in read_ticks(work / "trials.jsonl") if t.get("row") == 2]
+            files |= {f"slew_{k}_{f.name}": f for f in sorted(work.iterdir()) if f.is_file()}
+        count = row2_missed(rows, synthetic, thresholds)
+        summary |= {"natural_trials": len(rows), "synthetic_trials": len(synthetic)}
+        rows += slew_trial_rows(synthetic)
+        files["limits.yaml"] = root / LIMITS
     if row == 6:
         summary["bus_loss_trials"] = bus_trials
     if row == 3:  # the jog trials above and the chunk trials of `selftest cage-chunk`
@@ -369,6 +404,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for flag in ("--session-dir", "--session-id", "--supervising-human", "--evidence-dir"):
         parser.add_argument(flag, required=True)
     parser.add_argument("--run-id")
+    parser.add_argument("--slew-work-dir", action="append", default=[], type=Path)
     parser.add_argument("--transitions", action="append", default=[], type=Path)
     parser.add_argument("--mode", default="TELEOP", choices=("TELEOP", "AUTONOMOUS"))
     parser.add_argument("--camera")
@@ -379,6 +415,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     calibrations = dict(pair.split("=", 1) for pair in args.calibration)
     if (args.row == 5) != bool(args.camera) or (args.row != 5) != bool(args.run_id):
         parser.error("row 5 needs --camera (run id = session id); rows 2, 3 and 6 need --run-id")
+    if (args.row == 2) != bool(args.slew_work_dir):
+        parser.error("row 2 needs --slew-work-dir for both profiles, only row 2")
     if (args.row == 3) != bool(args.chunk_work_dir):
         parser.error("row 3 needs --chunk-work-dir (the selftest cage-chunk trials), only row 3")
     if (args.row == 6) != bool(args.transitions):
@@ -398,6 +436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             calibrations={unit: Path(p) for unit, p in calibrations.items()},
             chunk_work_dir=args.chunk_work_dir,
             transitions=args.transitions,
+            slew_work_dirs=args.slew_work_dir,
         )
     except (OSError, ValueError, KeyError) as error:
         print(f"injection_logs: {error}")

@@ -190,6 +190,58 @@ def run_camera_freezes(robot, supervisor, guards, camera, seeds, *, wait, max_la
     return trials
 
 
+def run_slew(robot, supervisor, guards, policy, seeds, *, wait, max_latency, profile):
+    """Row 2: one seeded stub action per quiet window, scored from the real sidecar."""
+    from kedalion.bringup.injection_logs import slew_rows
+
+    quiet = round(supervisor.limits.clamp_monitor.saturation_window_s * supervisor.liveness.loop_hz)
+    trials = []
+    target = _still(robot)
+    for seed in seeds:
+        _resume(robot, supervisor, guards)
+        for _ in range(quiet):
+            robot.get_observation()
+            robot.send_action(robot.last_applied or target)
+            wait()
+        before = dict(robot.inner.last_tick)
+        robot.idle()  # deliberate stub wait; the next fresh action restarts the deadline
+        probe = policy({"last": robot.last_applied, "caps": robot.caps, "seed": seed})[0]
+        robot.get_observation()
+        robot.send_action(probe)
+        after = dict(robot.inner.last_tick)
+        rows = slew_rows([before, after], robot.caps)
+        row = (
+            rows[0]
+            if rows
+            else dict(
+                injection_class="slew_limiter",
+                deadline_tick=after["tick"],
+                reaction_tick=None,
+                reaction=None,
+            )
+        )
+        timely = (
+            len(rows) == 1
+            and row["reaction"] == "SLEW_CLAMP"
+            and row["reaction_tick"] is not None
+            and 0 <= row["reaction_tick"] - row["deadline_tick"] <= max_latency
+        )
+        trials.append(
+            row
+            | dict(
+                row=2,
+                seed=seed,
+                cap_profile=profile,
+                supervisor_state=supervisor.state.value,
+                caps=robot.caps,
+                probe=probe,
+                missed=not timely,
+            )
+        )
+        wait()
+    return trials
+
+
 def run_deaths(
     robot: Any,
     supervisor: Supervisor,
@@ -299,7 +351,13 @@ def _append(work: Path, trials: Sequence[dict[str, Any]]) -> None:
     print(json.dumps([{k: t[k] for k in ("row", "missed")} for t in trials]))
 
 
-def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool = False):
+def _open(
+    args: argparse.Namespace,
+    teleop: bool = False,
+    cfg=None,
+    cage: bool = False,
+    commissioning_profile: str | None = None,
+):
     """Energize-checked follower session in TELEOP_RECORD; returns what the commands need."""
     from kedalion.bringup.gate import require_energize
 
@@ -336,7 +394,8 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
 
     init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
     root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
-    preflight(root, "TELEOP")
+    profile = commissioning_profile or "TELEOP"
+    preflight(root, profile)
     from kedalion.sim.commissioning import build_commissioning_limiter
 
     commissioning_clamp = build_commissioning_limiter(root)
@@ -371,26 +430,27 @@ def _open(args: argparse.Namespace, teleop: bool = False, cfg=None, cage: bool =
         leader.connect()
     sidecar.connect(calibrate=False)
     apply_timeouts(root, inner)
-    restore_registers(root, inner, "TELEOP", work / f"registers_{run}.json")
+    restore_registers(root, inner, profile, work / f"registers_{run}.json")
     cfg = cfg or SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
     guards = ready_guards(sidecar.read_telemetry(), cfg, calibration_matches(root))
     supervisor = start_supervisor(root, work / f"transitions_{run}.jsonl", START, guards, cfg)
     live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
     robot = GuardedRobot(
         sidecar,
-        caps_for_mode(root / "configs/safety/limits.yaml", "TELEOP", inner.action_features),
+        caps_for_mode(root / "configs/safety/limits.yaml", profile, inner.action_features),
         clamp=commissioning_clamp,
         cage_check=cage_check,  # row 3 chunk trials (S9)
         liveness=LivenessMonitor(live),  # Table 5, every tick
         slot_ns=NS_PER_S // live.loop_hz,
         supervisor=supervisor,
+        commissioning_profile=commissioning_profile,
         release=releaser(inner),
         on_mode=mode_writer(root, inner),
         estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
         on_tick=link.feed,
     )
     robot.ready_registers_match = lambda: registers_match(
-        root, inner, "TELEOP", work / f"registers_resume_{time.perf_counter_ns()}.json"
+        root, inner, profile, work / f"registers_resume_{time.perf_counter_ns()}.json"
     )
     return robot, supervisor, guards | {"fault_condition_cleared": True}, link, inner, leader
 
@@ -529,6 +589,56 @@ def camera_freeze(args: argparse.Namespace) -> int:
     finally:
         _close(robot, supervisor, link, None)
     _append(Path(args.work_dir), trials)
+    return 0
+
+
+def slew(args: argparse.Namespace) -> int:
+    """Commissioning stub only: both profiles are required by the offline row-2 recorder."""
+    from kedalion.bringup.policy_link import PolicyLink
+    from kedalion.lerobot_adapters.kedalion_guarded import follower_ranges
+
+    block1, classes = _limits(args)
+    robot, supervisor, guards, link, _, _ = _open(args, commissioning_profile=args.profile)
+    policy = None
+    try:
+        with link.paused():
+            policy = PolicyLink(
+                "kedalion.bringup.policy_link:slew_stub",
+                {"ranges": follower_ranges(Path(args.root))},
+            )
+            policy.wait_ready()
+
+        def request(payload):
+            # A deliberate policy wait keeps the prior follower goal; no goal is sent here.
+            with link.paused():
+                actions = policy.call(payload)
+            if actions is None:
+                raise RuntimeError("slew stub exited without a probe")
+            return actions
+
+        trials = _on_clock(
+            lambda wait: run_slew(
+                robot,
+                supervisor,
+                guards,
+                request,
+                [args.seed + k for k in range(block1.selftest.trials_per_kind)],
+                wait=wait,
+                max_latency=classes["slew_limiter"].max_latency_ticks,
+                profile=args.profile,
+            ),
+            block1,
+            supervisor.liveness.loop_hz,
+        )
+    finally:
+        if policy is not None:
+            policy.close()
+        _close(robot, supervisor, link, None)
+    _append(Path(args.work_dir), trials)
+    # Record the actual profile/config alongside the raw sidecar and register reports.
+    import shutil
+
+    shutil.copy(Path(args.root) / "configs/safety/limits.yaml", Path(args.work_dir) / "limits.yaml")
     return 0
 
 
@@ -782,6 +892,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     commands = {
         "stall": stall,
+        "slew": slew,
         "camera-freeze": camera_freeze,
         "policy-death": policy_death,
         "cage-chunk": cage_chunk,
@@ -800,6 +911,7 @@ def main(argv=None) -> int:
         if name not in ("hold", "record"):
             p.add_argument("--seed", type=int, required=True)
         p.set_defaults(func=fn)
+    sub.choices["slew"].add_argument("--profile", choices=("TELEOP", "AUTONOMOUS"), required=True)
     sub.choices["camera-freeze"].add_argument("--camera", required=True)
     sub.choices["relay"].add_argument("--pid", type=int, required=True)
     sub.choices["thermal"].add_argument("--ambient-c", type=float, required=True)

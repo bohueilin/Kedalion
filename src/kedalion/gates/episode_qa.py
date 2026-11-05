@@ -173,6 +173,7 @@ class EpisodeQAConfig(BaseModel):
     achieved_frames_min_factor: PositiveFloat
     velocity_spike_factor: PositiveFloat
     follower_v_noload_deg_s: PositiveFloat
+    # Run 3 P1-10: historical name; stores the already-margined Table 6 bound.
     follower_commissioned_peak_deg_s: PositiveFloat | None
     spike_joint_suffixes: list[str] = Field(min_length=1)
     unwrap_joint_suffixes: list[str]
@@ -474,7 +475,7 @@ def _motion_checks(
     peak = cfg.follower_commissioned_peak_deg_s
     if peak is None:
         report.add("motion.velocity_prior", INFO, "no-load prior in use; commissioned peak TBD")
-    limit = cfg.velocity_spike_factor * (cfg.follower_v_noload_deg_s if peak is None else peak)
+    limit = cfg.velocity_spike_factor * cfg.follower_v_noload_deg_s if peak is None else peak
     spikes = [(joint, i) for joint, q in follower.items() for i in velocity_spikes(q, t, limit)]
     report.metrics |= {
         "velocity_limit_deg_s": limit,

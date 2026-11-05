@@ -50,8 +50,9 @@ def test_tbd_leader_limits_make_the_clean_control_conditional():
     assert any(f.id == "config.not_evaluated" and "leader" in f.message for f in result.findings)
 
 
-def test_commissioned_peak_replaces_the_prior():
-    result = evaluate_episode(*clean_episode(), _frozen(follower_commissioned_peak_deg_s=20.0))
+def test_commissioned_bound_replaces_the_prior_without_a_second_margin():
+    # Run 3 P1-10 stores the Table 6 margin in the field: raw peak 20 -> bound 25.
+    result = evaluate_episode(*clean_episode(), _frozen(follower_commissioned_peak_deg_s=25.0))
     assert result.metrics["velocity_limit_deg_s"] == pytest.approx(25.0)
     assert "motion.velocity_prior" not in _ids(result)
     assert result.verdict == Gate1Verdict.HOLD

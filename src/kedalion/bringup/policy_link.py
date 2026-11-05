@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib
 import multiprocessing
+import random
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -43,6 +44,27 @@ def hold_still(target: Mapping[str, float], n_action_steps: int) -> Callable[[An
         return [dict(target) for _ in range(n_action_steps)]
 
     policy.info = {"policy": "hold_still", "n_action_steps": n_action_steps}
+    return policy
+
+
+def slew_stub(ranges: Mapping[str, tuple[float, float]]) -> Callable[[Any], list]:
+    """Row 2: a seeded single-motor endpoint beyond one cap step, within calibration.
+
+    This is a synthetic request, never a bypass of the actuation limiter. One probe
+    tick followed by a full quiet window avoids sustained saturation during the test.
+    """
+
+    def policy(payload):
+        last, caps = payload["last"], payload["caps"]
+        choices = [
+            (k, end) for k in sorted(last) for end in ranges[k] if abs(end - last[k]) > caps[k]
+        ]
+        if not choices:
+            raise ValueError("no calibrated endpoint exceeds one cap step")
+        key, end = random.Random(payload["seed"]).choice(choices)
+        return [dict(last) | {key: float(end)}]
+
+    policy.info = {"policy": "slew_stub", "n_action_steps": 1}
     return policy
 
 

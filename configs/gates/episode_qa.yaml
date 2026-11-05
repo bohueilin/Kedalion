@@ -12,7 +12,7 @@ slot_overrun_rate_max: 0.02  # Table 6 loop period: slot_overruns <= 2% of ticks
 achieved_frames_min_factor: 0.9  # Table 6 achieved frames: >= 0.9 x fps x wall duration
 velocity_spike_factor: 1.25  # Table 6 follower joint velocity spike: 1.25 x v_noload x dt
 follower_v_noload_deg_s: 270.3  # Table 1.5 and Table 6: ST-3215-C018 no-load speed at 12 V
-follower_commissioned_peak_deg_s: null  # TBD-measure: commissioned peak replaces it (Table 6)
+follower_commissioned_peak_deg_s: null  # TBD-measure: Table 6 bound, already 1.25 x commissioned peak (Run 3 P1-10)
 # Table 1.1 arm joints in degrees; the gripper is 0-100, not degrees (Table 1.25)
 spike_joint_suffixes: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll]  # Table 1.1
 unwrap_joint_suffixes: [wrist_roll]  # Table 6 velocity spike: unwrap wrist_roll (0..4095 seam)

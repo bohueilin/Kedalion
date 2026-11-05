@@ -1,4 +1,4 @@
-Next item: Run 3 P1-10 (commissioned peak and synthetic slew).
+Next item: Run 3 P2-1/P2-2 (dependency-ordered owner handoff).
 
 # Implementation notes
 
@@ -2435,3 +2435,35 @@ Red: 7 failed for missing helper/evidence. Green: expanded capture set → 48 pa
 payload fake now supplies its synthetic EEPROM read set; all prior assertions are retained.
 Ruff check and format check passed; public-text scan → 0 problems. Hardware procedures are
 ready for the owner, not executed.
+
+### P1-10 — commissioned velocity bound and synthetic row-2 probes
+
+Added `commissioned_peak measure` / `freeze`: raw commissioning teleop sidecars supply
+both followers' arm-joint positions and timestamps; the report seals the observed peak
+and 1.25 times that peak (Table 6), then freezes `follower_commissioned_peak_deg_s` with a
+QA version bump. Grippers are excluded, wrist unwrap follows QA, and captures never share
+a delta. The historical field now holds the already-margined bound as requested; Gate-1's
+measured branch uses it directly. Replaced the old raw-20 → 25 assertion with the correct
+frozen-25 → 25 assertion to avoid applying 1.25 twice; the unmeasured prior retains its
+factor. No measured value was invented.
+
+Added `selftest slew --profile TELEOP|AUTONOMOUS`: the seeded stub policy emits calibrated
+endpoints beyond one cap step, through the real limiter, one probe per quiet clamp window.
+Both profiles write/read the corresponding D-09 registers, retain their caps through READY
+and streaming ticks, and keep the commissioning machine in TELEOP_RECORD without granting
+rollout authority. PARK retains its own profile. Deliberate stub waits hold the previous
+goal and restart the deadline at the next fresh action. Saturation and the FK bound remain
+active. `injection_logs --row 2 --slew-work-dir ...` requires 20 natural trials plus 20
+synthetic trials under each profile, preserves misses, binds the raw work directories and
+limits, and refuses changed limits. The commissioning protocol gives exact owner commands;
+all procedures are ready for the owner, not executed.
+
+Red: peak tests → 17 failed, 9 passed (missing measurement and double margin); synthetic
+profile/scoring tests → 4 failed; delayed stub regression → 2 failed, 4 passed (unreset
+intentional-pause deadline). Green: peak/QA/config/pilot subset → 33 passed; synthetic,
+self-test, injection and supervisor subset → 59 passed; delayed-stub set → 6 passed.
+
+P1 group verification: `uv run --locked pytest -m "not hardware and not mps and not slow"`
+→ 1068 passed, 2 deselected in 13.49s. `uv run ruff check` passed;
+`uv run ruff format --check` → 317 files already formatted;
+`uv run python -m kedalion.public_text` → 0 problems.
