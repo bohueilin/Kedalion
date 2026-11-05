@@ -1,0 +1,35 @@
+Next task: G1 Task 1.4 Step 1.
+
+# Implementation notes
+
+## Progress
+
+- G1 Task 1.1 complete: commit `5b32476`; expected version-test failure observed,
+  then 1 passed; lint passed; 2 files already formatted. Environment matched the plan:
+  uv 0.9.26, CPython 3.12.12, 123 resolved packages and 22 installed packages;
+  optional robot dependencies absent. License digest matched.
+- G1 Task 1.2 complete: commit `f7c2222`; expected CLI import error observed,
+  then 3 passed; version and usage exit code matched; lint passed;
+  4 files already formatted. Full suite at this commit: 4 passed in 0.01s.
+- G1 Task 1.3: expected collection import error observed before implementation.
+  Owner supplied the six private names on 2026-11-04; their sorted lowercase SHA-256
+  digests exactly matched all six constants. The hash command ran in a non-login
+  shell; no names were written to any file. Then 45 passed; lint and format passed.
+
+## Plan corrections
+
+- G1 Task 1.3 Step 5: the plan expected 6 files already formatted; actual output
+  was 7. A verbose formatter run identified this requested progress document as the
+  additional file. Retain the document and include it in named-path staging; do not
+  change formatter configuration or tests. Later formatter file counts also include
+  this additional Markdown file.
+
+## STOP gates
+
+- G1 Tasks 1.11–1.13 require separate explicit authorization; no outward step ran.
+- G2 Task 2.9 requires fixture redistribution permission before committing its copy.
+- G7 Task 7.17 Step 5 requires EEM sign-off; Task 7.45 requires four owner values.
+- No hardware procedure, robot connection or upload has run. Keep hardware procedures
+  for the owner and retain HF_HUB_OFFLINE=1.
+- No neighbouring repository was modified. G1 is incomplete; its part-level four-check
+  sweep has not run. The repository public-text scan is introduced by Task 1.4.
