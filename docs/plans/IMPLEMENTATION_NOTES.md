@@ -1,4 +1,4 @@
-Next task: G7 Task 7.46.
+Next task: G7 Task 7.46 Step 7.
 
 # Implementation notes
 
@@ -832,3 +832,7 @@ Copied the range config and tests, observed the missing-module error, then copie
 ## G7 Task 7.45 Steps 7–12
 
 Observed the missing-main error, then copied the command line. Combined tests: 30 passed; lint passed and 2 files already formatted. Step 12 requires the owner to supply all four Table 2 choices and is ready for the owner, not executed; no values guessed or frozen in shipped config.
+
+## G7 Task 7.46 Steps 1–6
+
+Copied the cage version, episode rule and failing test; observed the missing-module error. Copied the gap report: 1 passed; lint passed and 2 files already formatted. Only synthetic simulation frames were evaluated.

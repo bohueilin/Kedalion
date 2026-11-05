@@ -2,6 +2,7 @@
 # Everything computed with this file is sim-only evidence (appendix Table 9).
 # Each value cites its source; TBD-measure values come from a Week-0/Block-1 evidence file.
 schema_version: 1
+config_version: cage-v0.1.0  # bumped by every freeze into this file (plan Task 7.38)
 model:
   xml: third_party/menagerie/robotstudio_so101/so101.xml
   menagerie_commit: 3abca2e302625cec9429c49806121ea2855cef81  # Table 9 "Model of record"

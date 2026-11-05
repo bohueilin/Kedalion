@@ -31,3 +31,5 @@ owner_ranges:  # follower values Table 2 gives as ranges, chosen by the owner (k
     Overload_Torque: [60, 70]  # Table 2 addr 36: arm joints 60-70 (%)
   gripper:
     Protection_Time: [30, 100]  # Table 2 addr 35: gripper 30-100 (10 ms) per D-07 (short)
+gripper_gap:  # S9 gripper-vs-gripper threshold of configs/sim/cage.yaml (kedalion.bringup.gripper_gap)
+  min_episodes: 100  # Table 4a Demonstrations: Task 1 100 accepted demos (10 per cell x 10 cells)
