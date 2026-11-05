@@ -1,4 +1,4 @@
-Next task: G7 Task 7.1 Step 1.
+Next task: G7 Task 7.2 Step 1.
 
 # Implementation notes
 
@@ -234,3 +234,14 @@ public text: 0 problem(s).
   retained every existing expected field, and added an XML-change regression.
   Before the correction: 2 failed, 1 passed; afterward: 8 setup/CLI tests passed
   (planned 7 plus one regression), with lint and format passing.
+
+## G6 part checks
+
+- Full suite: 663 passed in 3.59s. Ruff check: All checks passed!
+  Ruff format: 159 files already formatted. Public-text scan: 0 problem(s).
+  G6 is complete; outputs remain sim-only.
+
+## G7 progress
+
+- Task 7.1: expected missing-module collection error observed; then 7 passed;
+  lint and format passed.
