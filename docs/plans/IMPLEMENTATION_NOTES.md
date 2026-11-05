@@ -1,4 +1,4 @@
-Next task: G5 Task 5.15 Step 1.
+Next task: G6 Task 6.1 Step 1.
 
 # Implementation notes
 
@@ -201,3 +201,4 @@ public text: 0 problem(s).
 - Task 5.12: expected missing-module collection error observed; then 7 passed; lint and format passed.
 - Task 5.13: expected missing-module collection error observed; then 10 passed; lint and format passed.
 - Task 5.14: expected missing-module error, then dispatch failure (1 failed, 5 passed) observed; registered command yielded 6 passed. With pyserial confirmed absent, installed entry point returned the exact install hint and exit 2 without device access; lint and format passed.
+- Task 5.15: initial 6 passed; removing the line-25 citation produced the exact 1 failed, 5 passed, then restoration returned 6 passed. Whole G5 group: 156 passed (planned 150 plus six correction cases from Tasks 5.2 and 5.10); lint and format passed.
