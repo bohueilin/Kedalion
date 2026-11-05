@@ -1,4 +1,4 @@
-Next task: G7 Task 7.9 Step 1.
+Next task: G7 Task 7.10 Step 1.
 
 # Implementation notes
 
@@ -270,3 +270,4 @@ public text: 0 problem(s).
   The new cases first produced 5 failed, 1 passed; after correction, 6 passed.
   Compile, lint, format and all 22 boundary tests passed. No camera library or
   device was used by these tests. Step 4 is ready for the owner, not executed.
+- Task 7.9: expected missing-module collection error observed; then 3 passed against the illustrative USB fixture; lint and format passed. No system USB query ran.

@@ -1,0 +1,51 @@
++-o Root  <class IORegistryEntry, id 0x100000100, retain 35>
+  +-o AppleT8132USBXHCI@00000000  <class AppleT8132USBXHCI, id 0x100000301, registered, matched, active, busy 0 (10 ms), retain 40>
+  | | {
+  | |   "IOClass" = "AppleT8132USBXHCI"
+  | |   "locationID" = 0
+  | | }
+  | | 
+  | +-o USB Single Serial@00100000  <class IOUSBHostDevice, id 0x100000a01, registered, matched, active, busy 0 (5 ms), retain 20>
+  | |   {
+  | |     "USB Serial Number" = "5A46A00001"
+  | |     "USB Vendor Name" = "QinHeng Electronics"
+  | |     "USB Product Name" = "USB Single Serial"
+  | |     "idVendor" = 6790
+  | |     "idProduct" = 21971
+  | |     "UsbLinkSpeed" = 12000000
+  | |     "locationID" = 1048576
+  | |   }
+  | |   
+  +-o AppleT8132USBXHCI@03000000  <class AppleT8132USBXHCI, id 0x10000053b, registered, matched, active, busy 0 (10 ms), retain 144>
+    | {
+    |   "IOClass" = "AppleT8132USBXHCI"
+    |   "locationID" = 50331648
+    | }
+    | 
+    +-o USB2 Hub@03100000  <class IOUSBHostDevice, id 0x100000b85, registered, matched, active, busy 0 (5 ms), retain 30>
+      | {
+      |   "USB Product Name" = "USB2 Hub"
+      |   "idVendor" = 1452
+      |   "idProduct" = 32779
+      |   "UsbLinkSpeed" = 480000000
+      |   "locationID" = 51380224
+      | }
+      | 
+      +-o USB Single Serial@03120000  <class IOUSBHostDevice, id 0x100000c01, registered, matched, active, busy 0 (5 ms), retain 20>
+      |   {
+      |     "USB Serial Number" = "5A46A00002"
+      |     "USB Product Name" = "USB Single Serial"
+      |     "idVendor" = 6790
+      |     "idProduct" = 21971
+      |     "UsbLinkSpeed" = 12000000
+      |     "locationID" = 51511296
+      |   }
+      |   
+      +-o USB Camera@03130000  <class IOUSBHostDevice, id 0x100000c02, registered, matched, active, busy 0 (5 ms), retain 20>
+          {
+            "USB Product Name" = "USB Camera"
+            "idVendor" = 3141
+            "idProduct" = 25446
+            "UsbLinkSpeed" = 480000000
+            "locationID" = 51576832
+          }
