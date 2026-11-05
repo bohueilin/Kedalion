@@ -16,3 +16,9 @@ upstream publishes (design proposal v0.2, section 4.2; Master PRD prompt v1.1, L
   listed in docs/contracts/CONTRACT_PARITY.md.
 - Universal Manipulation Interface (Chi et al. 2024), MIT: the Phase-2 capture method; no UMI
   code is included.
+
+This product includes code adapted from Hermes (https://github.com/bohueilin/Hermes,
+commit 5c448232014f289d5f4cd3162c0581c0a2262616), licensed under the Apache License,
+Version 2.0: canonical JSON (src/hermes/evidence/canonical.py), the hash-chain rule
+(src/hermes/evidence/trace.py) and the integrity limitation sentence
+(src/hermes/evidence/artifacts.py).

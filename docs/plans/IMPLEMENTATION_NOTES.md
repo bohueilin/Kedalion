@@ -1,4 +1,4 @@
-Next required STOP: G1 Task 1.11 Step 2 — owner authorization to create the private repository.
+Next task: G2 Task 2.2 Step 1.
 
 # Implementation notes
 
@@ -62,7 +62,20 @@ Next required STOP: G1 Task 1.11 Step 2 — owner authorization to create the pr
   the design copy and its boundary test. Task 1.10 directory listings also include
   the requested notes file.
 
-## STOP gates
+## Owner decisions for the local continuation (2026-11-05)
+
+- G1 Tasks 1.11–1.13: owner steps, not executed. The owner declined all GitHub
+  creation, remote configuration, pushes and visibility changes for this run.
+  These steps do not block G2–G7. Run the CI workflow commands locally.
+- G2 Task 2.9: the owner authorized copying the archived fixture and provenance
+  under Apache-2.0. Read its source only through git archive; modify no neighbour.
+- G7 Task 7.17 Step 5 and Task 7.45 Step 12: owner procedures for later execution.
+  Implement code/tests and list exact commands as ready for the owner, not executed.
+- All hardware procedures remain unexecuted. Optional robot imports may be checked
+  in a separate environment; installation failure is recorded and does not block
+  the core implementation. No remote or Hub uploads are authorized.
+
+## Original STOP gates (superseded where stated above)
 
 - G1 Tasks 1.11–1.13 require separate explicit authorization; no outward step ran.
 - G2 Task 2.9 requires fixture redistribution permission before committing its copy.
@@ -72,3 +85,7 @@ Next required STOP: G1 Task 1.11 Step 2 — owner authorization to create the pr
 - No neighbouring repository was modified. The proposal G1 plan received only the
   documented inventory correction. G1 outward Tasks 1.11–1.13 remain pending; G2–G7
   have not started. The final local four-check sweep is reported in chat at this STOP.
+
+## G2 progress
+
+- Task 2.1: expected 2 collection errors observed; 34 passed; lint passed; 8 files already formatted.
