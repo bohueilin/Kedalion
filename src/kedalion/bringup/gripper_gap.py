@@ -29,11 +29,20 @@ kedalion.bringup.freeze, whose load check requires the sealed threshold.
 
 from __future__ import annotations
 
+import argparse
+import json
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
-from kedalion.gates.episode_qa import EpisodeMeta, SidecarTick
+from kedalion.bringup.admission import admitted_episodes
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.freeze import RULES, FreezeRefused, bound_record, freeze
+from kedalion.bringup.pilot_freeze import sealed_episodes
+from kedalion.gates.episode_qa import EpisodeMeta, SidecarTick, load_sidecar
+from kedalion.safety.config import load_yaml
+from kedalion.sim.cage import CageConfig
 from kedalion.sim.model import lerobot_to_model
 from kedalion.sim.replay_setup import ReplaySetup, build_replay
 
@@ -84,3 +93,102 @@ def gap_report(episodes: Sequence[Episode], setup: ReplaySetup, min_episodes: in
         "query_cap_m": cap,
         "inputs": setup.inputs,
     }
+
+
+def _min_episodes(root: Path) -> int:
+    return int(load_yaml(Path(root) / RULES)["gripper_gap"]["min_episodes"])
+
+
+def measure(
+    root: Path,
+    session_dir: Path,
+    calibrations: Mapping[str, Path],
+    evidence_dir: Path,
+    run_id: str,
+):
+    """Seal the accepted demos with gap.json; write the RECORDED block1-14-gripper-gap record."""
+    root, session = Path(root), Path(session_dir)
+    ledger = session / "gate1_ledger.jsonl"
+    folders = [session / "gate1" / f"episode_{k:06d}" for k in admitted_episodes(ledger)]
+    setup = replay_setup(root, calibrations)
+    report = gap_report([load_sidecar(f) for f in folders], setup, _min_episodes(root))
+    files = {f"{f.name}.{name}": f / name for f in folders for name in ("meta.json", "ticks.jsonl")}
+    files["gate1_ledger.jsonl"] = ledger
+    files |= {f"calibration_{unit}.json": Path(path) for unit, path in calibrations.items()}
+    seal_measurement(evidence_dir, {"gap.json": report}, files)
+    record, path = record_measurement(
+        root,
+        evidence_dir,
+        criterion=CRITERION,
+        threshold="TBD-measure",
+        comparator="record",
+        unit="m",
+        label="TBD-measure appendix Table 8a S9: min gripper-vs-gripper distance, accepted demos",
+        measured_value=report["min_observed_m"],
+        run_id=run_id,
+    )
+    return record, path, report
+
+
+def freeze_gap(root: Path, evidence_dir: Path, frozen_by: str) -> dict[str, Any]:
+    """Re-derive gap.json from its sealed bytes, then freeze the minimum (new config_version)."""
+    root, evidence = Path(root), Path(evidence_dir)
+    record = bound_record(root, CRITERION, evidence)
+    report = json.loads((evidence / "gap.json").read_bytes())
+    calibrations = {unit: evidence / f"calibration_{unit}.json" for unit in ("left", "right")}
+    setup = replay_setup(root, calibrations)
+    changed = sorted(k for k, v in setup.inputs.items() if report["inputs"].get(k) != v)
+    if changed:
+        raise FreezeRefused(f"the measurement ran on other inputs; changed since: {changed}")
+    if gap_report(sealed_episodes(evidence), setup, _min_episodes(root)) != report:
+        raise FreezeRefused("gap.json does not re-derive from the sealed sidecars")
+
+    def check(path: Path) -> None:
+        hold = CageConfig.from_yaml(path).hold_m("gripper_gripper")
+        if not math.isclose(hold, report["threshold_m"]):
+            raise ValueError(f"derived threshold {hold} m, sealed {report['threshold_m']} m")
+
+    return freeze(
+        root,
+        CAGE,
+        "config_version",
+        {KEY: report["min_observed_m"]},
+        {CRITERION: record},
+        check=check,
+        frozen_by=frozen_by,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gripper_gap")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("measure")
+    m.add_argument("--session-dir", required=True, type=Path)
+    m.add_argument("--calibration", action="append", required=True, metavar="UNIT=PATH")
+    m.add_argument("--run-id", required=True)
+    f = sub.add_parser("freeze")
+    f.add_argument("--frozen-by", required=True)
+    for p in (m, f):
+        p.add_argument("--evidence-dir", required=True, type=Path)
+        p.add_argument("--root", default=".", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "measure":
+            pairs = dict(pair.split("=", 1) for pair in args.calibration)
+            calibrations = {unit: Path(path) for unit, path in pairs.items()}
+            record, path, report = measure(
+                args.root, args.session_dir, calibrations, args.evidence_dir, args.run_id
+            )
+            print(json.dumps({k: report[k] for k in ("min_observed_m", "threshold_m", "at")}))
+            print(f"{record.outcome} {path.as_posix()}")
+        else:
+            entry = freeze_gap(args.root, args.evidence_dir, args.frozen_by)
+            print(f"froze {entry['config']} {entry['version'][0]} -> {entry['version'][1]}")
+    except (OSError, ValueError, FreezeRefused) as error:
+        print(f"gripper_gap: {error}")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,4 +1,4 @@
-Next task: G7 Task 7.46 Step 7.
+Next task: G7 Task 7.47.
 
 # Implementation notes
 
@@ -836,3 +836,7 @@ Observed the missing-main error, then copied the command line. Combined tests: 3
 ## G7 Task 7.46 Steps 1–6
 
 Copied the cage version, episode rule and failing test; observed the missing-module error. Copied the gap report: 1 passed; lint passed and 2 files already formatted. Only synthetic simulation frames were evaluated.
+
+## G7 Task 7.46 Steps 7–12
+
+Observed the expected missing-freeze_gap error, then copied measure, freeze and CLI. Combined tests: 28 passed; lint passed and 2 files already formatted. Step 12 needs the accepted owner dataset and calibrated placement; ready for the owner, not executed. The shipped gap remains TBD-measure.

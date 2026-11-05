@@ -4,8 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from kedalion.bringup.freeze import RULES, set_value
-from kedalion.bringup.gripper_gap import CAGE, MAPPING, gap_report, replay_setup
+from kedalion.bringup.freeze import FREEZE_LOG, RULES, FreezeRefused, set_value
+from kedalion.bringup.gripper_gap import (
+    CAGE,
+    CRITERION,
+    MAPPING,
+    freeze_gap,
+    gap_report,
+    main,
+    measure,
+    replay_setup,
+)
+from kedalion.gates.episode_qa import write_sidecar
 from kedalion.gates.planted import clean_episode
 from kedalion.sim.cage import CageConfig
 from kedalion.sim.model import MOTORS
@@ -75,3 +85,49 @@ def test_gap_report_takes_the_closest_jaws_and_derives_the_s9_threshold(root, ca
     (root / MAPPING).write_text((REPO / MAPPING).read_text(encoding="utf-8"), encoding="utf-8")
     with pytest.raises(ValueError, match="joint mapping not identified"):
         gap_report([(frames, meta)], replay_setup(root, calibrations), 1)
+
+
+def demos(tmp_path, n=100, passed=100):
+    """n Gate 1 sidecars of which the first `passed` are PASS; episode 7 swings closest."""
+    session = tmp_path / "session"
+    lines = []
+    for k in range(n):
+        write_sidecar(
+            session / "gate1" / f"episode_{k:06d}", *episode(k, [0.0, 29.0 if k == 7 else 0.0])
+        )
+        lines.append({"episode_index": k, "verdict": "PASS" if k < passed else "HOLD"})
+    ledger = "".join(json.dumps(line) + "\n" for line in lines)
+    (session / "gate1_ledger.jsonl").write_text(ledger, encoding="utf-8")
+    return session
+
+
+def test_measure_then_freeze_writes_the_minimum_with_a_new_config_version(
+    root, calibrations, tmp_path
+):
+    evidence = tmp_path / "archive" / "gap"
+    record, path, report = measure(root, demos(tmp_path), calibrations, evidence, "block1-gap-1")
+    assert (record.outcome, path.name) == ("RECORDED", f"{CRITERION}.json")
+    assert report["at"]["episode_index"] == 7 and len(report["episodes"]) == 100
+    entry = freeze_gap(root, evidence, "R. Roe")
+    cfg = CageConfig.from_yaml(root / CAGE)
+    assert entry["version"] == ["cage-v0.1.0", "cage-v0.2.0"]
+    assert cfg.gripper_gripper_min_observed_m == report["min_observed_m"]
+    assert cfg.hold_m("gripper_gripper") == report["threshold_m"]
+    assert CRITERION in (root / CAGE).read_text(encoding="utf-8")  # cited on the value's line
+    with pytest.raises(FreezeRefused, match="changed since: \\['sim_config_sha256'\\]"):
+        freeze_gap(root, evidence, "R. Roe")
+
+
+def test_measure_and_freeze_refuse_short_or_failed_evidence(root, calibrations, tmp_path):
+    with pytest.raises(ValueError, match="99 Gate 1 PASS episodes < 100"):
+        measure(root, demos(tmp_path, passed=99), calibrations, tmp_path / "short", "r-1")
+    evidence = tmp_path / "archive" / "gap"
+    with pytest.raises(FreezeRefused, match="no exit record"):
+        freeze_gap(root, evidence, "R. Roe")
+    measure(root, demos(tmp_path / "second"), calibrations, evidence, "block1-gap-1")
+    ticks = evidence / "episode_000007.ticks.jsonl"
+    ticks.write_bytes(ticks.read_bytes()[:-1])
+    args = ["freeze", "--evidence-dir", str(evidence), "--frozen-by", "R. Roe", "--root", str(root)]
+    assert main(args) == 2
+    assert not (root / FREEZE_LOG).exists()
+    assert CageConfig.from_yaml(root / CAGE).gripper_gripper_min_observed_m is None
