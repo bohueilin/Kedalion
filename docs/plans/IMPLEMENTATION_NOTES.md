@@ -1,4 +1,4 @@
-Next task: G7 Task 7.24 Step 1.
+Next task: G7 Task 7.24 Step 6.
 
 # Implementation notes
 
@@ -389,3 +389,5 @@ public text: 0 problem(s).
   scope passed 48 tests (45 plus three regressions). Lint and format passed for
   all five changed Python files. No hardware was accessed.
 
+
+- Task 7.24 Steps 1–5: expected missing-admission error observed; then 3 tests passed; lint and format passed.
