@@ -1,4 +1,4 @@
-Next item: Run 3 P1-1 (Task 7.49 clamp-warning freeze). Pending owner decision: pre-EEM acceptance tier.
+Next item: Run 3 P1-2 (clamp evidence fields). Pending owner decision: pre-EEM acceptance tier.
 
 # Implementation notes
 
@@ -2179,3 +2179,40 @@ drivers/self-tests. All fake devices; no rig execution.
 All P0 items are complete. The 15 additional regression cases account for the
 change from Run 2's 977 passing tests; previously incorrect expectations changed
 only where the owner specifically identified the error.
+
+### P1-1 — Task 7.49 clamp-warning measurement and freeze
+
+Implemented D-A's explicitly approved rule, with same-line appendix citations in
+freeze_rules.yaml. The floor and adaptation of S6's percentile/factor to a warning
+window are owner choices; Table 8c supplies the anti-chatter purpose. The command
+selects the ledger's latest PASS admissions, loads their Gate 1 sidecars, resets
+each replay at the first follower position, and counts clamped ticks under the
+AUTONOMOUS caps in each rolling window. It enforces 100 episodes and 10,000 ticks,
+seals the sidecars/ledger/config inputs with warning.json and writes the RECORDED
+block1-15-clamp-warning. Freeze re-derives the report, verifies bound evidence,
+refuses changed limits/rules or a capped result, and bumps config_version through
+Task 7.38. No shipped threshold was filled and the measured warning stays enabled.
+
+Red: missing clamp_warning module (1 collection error). Initial implementation
+exposed the ExitRecord label prefix and paired TBD-label contract (3 failed,
+1 passed); corrected the producer label, with no test change. Green: 4 passed in
+1.26s. Lint passed; 301 files already formatted; public text: 0 problem(s).
+Tests cover normal/capped windows, episode resets, latest-admission exclusion,
+insufficient samples and a changed cap without a version bump.
+
+#### Task 7.49 owner procedure — ready for the owner, not executed
+
+After the 100-episode PASS dataset and Task 7.50's speed-cap freeze, before spec
+preregistration and the A/A pilot, run from the repository root with the shell
+variables in the handoff. Any later limits change requires this measurement again.
+
+```sh
+uv run python -m kedalion.bringup.clamp_warning measure --session-dir $ARCHIVE/sessions/<dataset-session> --evidence-dir $ARCHIVE/block1/clamp-warning-1 --run-id block1-clamp-warning-1
+uv run python -m kedalion.bringup.clamp_warning freeze --evidence-dir $ARCHIVE/block1/clamp-warning-1 --frozen-by "<owner>"
+git add configs/safety/limits.yaml configs/freeze_log.jsonl exit/block1-15-clamp-warning.json
+git commit -m "chore(block1): freeze measured clamp warning"
+```
+
+Expected: RECORDED measurement followed by a config version bump. A capped
+result refuses freeze and directs review of the AUTONOMOUS caps against the
+demonstrated speed; never disable the warning to bypass that result.
