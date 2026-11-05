@@ -2,14 +2,17 @@ from pathlib import Path
 
 from kedalion.bringup.supervision import (
     Level,
+    Supervisor,
     SupervisorConfig,
     fault_cleared,
+    open_session,
     ready_voltage,
     telemetry_level,
 )
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.liveness import LivenessConfig
-from kedalion.safety.machine import ARMED_GUARDS, FAULT_CLEARED, READY_GUARDS
+from kedalion.safety.machine import ARMED_GUARDS, FAULT_CLEARED, READY_GUARDS, SupervisorMachine
+from kedalion.safety.states import State
 
 REPO = Path(__file__).resolve().parents[3]
 CFG = SupervisorConfig.from_yaml(REPO / "configs/safety/supervisor.yaml")
@@ -56,3 +59,21 @@ def test_telemetry_levels_follow_s8_and_s14():
     assert fault_cleared(temps(50), CFG) and not fault_cleared(temps(51), CFG)
     test = CFG.thermal_test(22.0).temperature_c
     assert (test.warn, test.no_new_episode, test.park, test.fault) == (27.0, 27.0, 27.0, 65.0)
+
+
+def test_supervisor_applies_levels_and_the_deadline_through_the_machine(tmp_path):
+    def fresh(name):
+        machine = SupervisorMachine(log_path=tmp_path / f"{name}.jsonl")
+        open_session(machine, State.TELEOP_RECORD, GUARDS)
+        return Supervisor(machine, CFG, LIMITS, LIVENESS)
+
+    park = fresh("park")
+    park.observe({"telemetry": temps(61)}, tick=1)
+    assert park.state is State.PARKING
+    assert "TEMP_HI" in park.reactions[-1]["reason"]
+    hold = fresh("hold")
+    hold.deadline(0, 3 * SLOT, 3, fresh=True)  # Table 8e row 4: 2 missed ticks keep running
+    assert hold.state is State.TELEOP_RECORD
+    hold.deadline(0, 4 * SLOT, 4, fresh=True)  # 3 missed ticks
+    assert hold.state is State.HOLD
+    assert fresh("refusal").episode_start_refusal(temps(55)).startswith("TEMP_HI")

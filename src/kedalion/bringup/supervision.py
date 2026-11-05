@@ -21,8 +21,13 @@ from typing import Any, Literal, Self
 
 from pydantic import PositiveFloat, model_validator
 
-from kedalion.safety.config import FrozenModel, load_yaml
-from kedalion.safety.states import Signal, State
+from kedalion.safety.config import FrozenModel, NotMeasuredError, load_yaml
+from kedalion.safety.demote import demote
+from kedalion.safety.limiter import LimitsConfig, clamp_step
+from kedalion.safety.liveness import LivenessConfig, Reaction
+from kedalion.safety.machine import AT_REST_GUARDS, SupervisorMachine
+from kedalion.safety.states import Event, Owner, Signal, State
+from kedalion.safety.stop_actions import hold_expired
 
 NS_PER_S = 1_000_000_000  # unit conversion
 STATUS_BITS = 8  # Status is a one-byte register (appendix Table 2 addr 65)
@@ -173,3 +178,153 @@ def _arm_motor(key: str) -> tuple[str, str]:
             f"{key}: expected a BiSOFollower key left_<motor>.pos or right_<motor>.pos"
         )
     return f"follower_{side}", motor
+
+
+class Supervisor:
+    """One session's supervisor: the machine is the only state; GuardedRobot asks it each tick."""
+
+    def __init__(
+        self,
+        machine: SupervisorMachine,
+        cfg: SupervisorConfig,
+        limits: LimitsConfig,
+        liveness: LivenessConfig,
+    ) -> None:
+        self.machine, self.cfg, self.limits, self.liveness = machine, cfg, limits, liveness
+        self.slot_ns = NS_PER_S // liveness.loop_hz
+        self.telemetry: Mapping[str, Any] | None = None
+        self.reactions: list[dict[str, Any]] = []
+        self._hold_ticks = self._park_ticks = self._still_ticks = 0
+        self._previous: dict[str, float] | None = None
+        self._seen = machine.state
+
+    @property
+    def state(self) -> State:
+        return self.machine.state
+
+    def begin_tick(self) -> State:
+        """The state for this tick; HOLD and PARK counters restart whenever the state changed."""
+        if self.machine.state is not self._seen:
+            self._seen = self.machine.state
+            self._hold_ticks = self._park_ticks = self._still_ticks = 0
+            self._previous = None
+        return self._seen
+
+    def react(self, level: Level, reason: str, tick: int) -> None:
+        """Apply a level through the machine; a level with no edge from the state is a no-op."""
+        before = self.machine.state
+        if level in (Level.HOLD, Level.FAULT):
+            demote(self.machine, Reaction(level.value), [reason])
+        elif level is Level.PARK and self.machine.can_fire(Event.CLASS_B_FAULT):
+            self.machine.fire(
+                Event.CLASS_B_FAULT, Owner.SUPERVISOR, reason_code=reason, reaction_class="B"
+            )
+        if self.machine.state is not before:
+            self.reactions.append(
+                {"tick": tick, "level": str(level), "reason": reason, "state": str(self.state)}
+            )
+
+    def observe(self, raw_tick: Mapping[str, Any], tick: int) -> tuple[Level, list[str]]:
+        """Telemetry and Status of one sidecar tick; HOLD and stronger go to the machine."""
+        if raw_tick.get("telemetry") is not None:
+            self.telemetry = raw_tick["telemetry"]
+        level, reasons = telemetry_level(
+            raw_tick.get("telemetry"), raw_tick.get("status_byte"), self.cfg
+        )
+        if _RANK[level] >= _RANK[Level.HOLD]:
+            self.react(level, ";".join(reasons), tick)
+        return level, reasons
+
+    def episode_start_refusal(self, telemetry: Mapping[str, Any] | None = None) -> str | None:
+        """Table 8a S8: no new episode at or above no_new_episode on any follower motor, judged
+        on `telemetry` (a reading taken outside the loop) or else the last in-loop reading."""
+        reading = telemetry if telemetry is not None else self.telemetry
+        values = _values((reading or {}).get("Present_Temperature"))
+        if not values:
+            return "no Present_Temperature reading yet (Table 8a S8 telemetry)"
+        hottest = max(values, key=values.__getitem__)
+        if values[hottest] >= self.cfg.temperature_c.no_new_episode:
+            return f"{Signal.TEMP_HI}:{hottest}={values[hottest]} (no new episode, Table 8a S8)"
+        return None
+
+    def deadline(self, t_fresh_ns: int, now_ns: int, tick: int, *, fresh: bool) -> None:
+        """Table 8b class A deadline miss, then the Table 8e row 7 grace, since the last action.
+        Missed ticks are the slots since the last fresh action without one (this tick counts
+        when it brings no fresh action)."""
+        elapsed = now_ns - t_fresh_ns
+        missed = elapsed // self.slot_ns - (1 if fresh else 0)
+        if elapsed >= self.cfg.policy_grace_s * NS_PER_S:
+            self.react(Level.FAULT, f"{Signal.HEARTBEAT_LOST}:policy elapsed_ns={elapsed}", tick)
+        elif missed > self.liveness.policy_deadline_miss_ticks:
+            self.react(Level.HOLD, f"{Signal.DEADLINE_MISS}:policy missed={missed}", tick)
+
+    def hold_tick(self, tick: int) -> None:
+        """Table 8b HOLD is time-bounded: after hold.max_s the supervisor fires T_HOLD_60s."""
+        if self.state is not State.HOLD:
+            return
+        self._hold_ticks += 1
+        if hold_expired(self._hold_ticks, self.limits):
+            self.machine.fire(Event.T_HOLD_60S, Owner.SUPERVISOR, reason_code="HOLD bound")
+            self.reactions.append(
+                {"tick": tick, "level": "PARK", "reason": "T_HOLD_60s", "state": str(self.state)}
+            )
+
+    def park_step(
+        self, last_sent: Mapping[str, float], present: Mapping[str, float], tick: int
+    ) -> dict[str, float]:
+        """One PARKING tick in LeRobot units; returns the target to send."""
+        park = self.limits.park
+        self._park_ticks += 1
+        target = dict(last_sent)
+        try:
+            arms = {key: _arm_motor(key) for key in last_sent}
+            rest = {key: park.rest_for(arm, [motor])[motor] for key, (arm, motor) in arms.items()}
+            tolerance = {key: park.tolerance(motor) for key, (_, motor) in arms.items()}
+            still_step = {key: park.still_step(motor) for key, (_, motor) in arms.items()}
+        except NotMeasuredError as error:
+            reason = f"PARK_UNMEASURED:{error}"
+        else:
+            at_rest = all(abs(present[k] - rest[k]) <= tolerance[k] for k in rest)
+            still = self._previous is not None and all(
+                abs(present[k] - self._previous[k]) <= still_step[k] for k in rest
+            )
+            self._previous = {k: float(present[k]) for k in rest}
+            self._still_ticks = self._still_ticks + 1 if at_rest and still else 0
+            if self._still_ticks >= self.limits.ticks(park.still_s):
+                guards = dict.fromkeys(AT_REST_GUARDS, True)
+                self.machine.fire(Event.AT_REST, Owner.SUPERVISOR, guards, reason_code="at rest")
+                self.reactions.append(
+                    {"tick": tick, "level": "PARK", "reason": "AT_REST", "state": str(self.state)}
+                )
+                return target
+            reason = "PARK_TIMEOUT"
+            caps = self.limits.caps_for(State.PARKING, rest)
+            target, _ = clamp_step(dict(last_sent), rest, caps)
+        if self._park_ticks >= self.limits.ticks(park.timeout_s):
+            self.machine.fire(Event.TIMEOUT_10S, Owner.SUPERVISOR, reason_code=reason)
+            self.reactions.append(
+                {"tick": tick, "level": "HOLD", "reason": reason, "state": str(self.state)}
+            )
+            return dict(last_sent)
+        return target
+
+
+START_EVENTS = {
+    State.TELEOP_RECORD: (Event.START_TELEOP,),
+    State.SHADOW: (Event.START_SHADOW,),
+    State.AUTONOMOUS_SUPERVISED: (Event.ARM_AUTO, Event.START_AUTO),
+}
+
+
+def open_session(machine: SupervisorMachine, start: State, guards: Mapping[str, bool]) -> None:
+    """IDLE -> ARM [READY guards] -> READY -> the operator's start events (Table 8c, 8d)."""
+    machine.fire(Event.ARM, Owner.OPERATOR, guards)
+    for event in START_EVENTS[start]:
+        machine.fire(event, Owner.OPERATOR, guards)
+
+
+def resume_session(machine: SupervisorMachine, start: State, guards: Mapping[str, bool]) -> None:
+    """HOLD or FAULT_LATCHED -> ACK [READY guards, fault cleared] -> READY -> start events."""
+    machine.fire(Event.ACK, Owner.OPERATOR, guards)
+    for event in START_EVENTS[start]:
+        machine.fire(event, Owner.OPERATOR, guards)
