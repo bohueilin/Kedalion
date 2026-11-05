@@ -1,4 +1,4 @@
-Next task: G7 Task 7.32 Step 1.
+Next task: G7 Task 7.32 Step 6.
 
 # Implementation notes
 
@@ -499,4 +499,11 @@ public text: 0 problem(s).
   pre-connect check. Two fake-launch regressions first failed (substitution
   launched; receipt omitted authorization), then all 5 tests passed. Final lint
   and format passed after formatting the added test. No rollout was launched.
+
+
+- Checkpoint after Task 7.31: 832 passed, 2 deselected in 4.68s; ruff check
+  passed; 247 files already formatted; public text: 0 problem(s). Working tree
+  clean, git remote -v empty, 156 local commits.
+- Task 7.32 Steps 1–5: expected missing-policy_link error observed; then 3 tests
+  passed; lint and format passed. Child processes ran only the stub policy.
 
