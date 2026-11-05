@@ -1,0 +1,44 @@
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> READY: ARM [READY guards] / operator
+    READY --> TELEOP_RECORD: START_TELEOP / operator
+    READY --> SHADOW: START_SHADOW / operator
+    READY --> ARMED: ARM_AUTO [8 guards of 8d] / operator
+    ARMED --> AUTONOMOUS_SUPERVISED: START_AUTO [enabling input held] / operator
+    AUTONOMOUS_SUPERVISED --> SOFT_CLAMP_WARNING: CLAMP_COUNTER / supervisor
+    SOFT_CLAMP_WARNING --> AUTONOMOUS_SUPERVISED: COUNTER_CLEAR / supervisor
+    SOFT_CLAMP_WARNING --> HOLD: CLAMP_SATURATED or CLASS_A_FAULT or STOP or ENABLE_RELEASED / supervisor or operator
+    SOFT_CLAMP_WARNING --> PARKING: CLASS_B_FAULT or PARK / supervisor or operator
+    TELEOP_RECORD --> HOLD: CLASS_A_FAULT or STOP / supervisor or operator
+    SHADOW --> HOLD: CLASS_A_FAULT or CLASS_B_FAULT or STOP / supervisor or operator
+    ARMED --> HOLD: FAULT / supervisor
+    AUTONOMOUS_SUPERVISED --> HOLD: CLASS_A_FAULT or STOP or ENABLE_RELEASED / supervisor or operator
+    TELEOP_RECORD --> READY: END_SESSION / operator
+    SHADOW --> READY: END_SESSION / operator
+    TELEOP_RECORD --> PARKING: CLASS_B_FAULT / supervisor
+    AUTONOMOUS_SUPERVISED --> PARKING: CLASS_B_FAULT or PARK / supervisor or operator
+    HOLD --> READY: ACK [READY guards] / operator
+    HOLD --> PARKING: PARK or T_HOLD_60s / operator or supervisor
+    HOLD --> FAULT_LATCHED: fault latched (reason_code, class) / supervisor
+    FAULT_LATCHED --> RECOVERY: ACK_FAULT / operator
+    FAULT_LATCHED --> READY: ACK [full READY guards] / operator
+    RECOVERY --> READY: GUARDS_PASS / operator
+    RECOVERY --> PARKING: PARK / operator
+    PARKING --> PARKED: AT_REST [within 3 deg, still 0.5 s] / supervisor
+    PARKING --> HOLD: TIMEOUT_10s / supervisor
+    PARKED --> IDLE: DISARM / operator
+    PARKED --> READY: ARM [READY guards] / operator
+    TELEOP_RECORD --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    SHADOW --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    ARMED --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    AUTONOMOUS_SUPERVISED --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    HOLD --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    READY --> HOLD: FAULT / supervisor
+    IDLE --> E_STOP_ACTIVE: ESTOP_PRESSED / hardware
+    READY --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    SOFT_CLAMP_WARNING --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    PARKING --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    PARKED --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    RECOVERY --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    FAULT_LATCHED --> E_STOP_ACTIVE: ESTOP_PRESSED or POWER_LOST or USB_GONE / hardware
+    E_STOP_ACTIVE --> IDLE: PHYSICAL_RELEASE then ACK / operator

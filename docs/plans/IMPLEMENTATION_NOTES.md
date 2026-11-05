@@ -1,4 +1,4 @@
-Next task: G5 Task 5.2 Step 1.
+Next task: G5 Task 5.2 Step 7.
 
 # Implementation notes
 
@@ -166,3 +166,15 @@ public text: 0 problem(s).
 
 ## G5 progress
 - Task 5.1: expected missing-safety-package error observed; 8 passed; lint passed; 3 files already formatted.
+- Task 5.2 Steps 1–6: expected missing-machine-module error observed; original
+  transition tests 8 passed. Added the every-READY-entry invariant; it and the
+  strengthened guard-parity check failed on END_SESSION, then 9 passed after the
+  correction; lint and format passed; full suite 468 passed in 2.48s.
+- Task 5.2 correction: the plan omitted READY_GUARDS on END_SESSION from
+  TELEOP_RECORD and SHADOW, and its parity test expected those edges unguarded.
+  Design 3.10 S7 and appendix Tables 2 and 8c require checks at every READY entry.
+  Added the existing guard set to both edges and strengthened parity/invariant
+  tests; preserve the verbatim diagram fixture and every edge target. The later
+  round-trip test must supply ALL_READY, with refusal tests for missing guards.
+  This adds one transition test and two machine cases to the plan counts; callers
+  ending a session must supply current guard results.
