@@ -10,6 +10,7 @@ one monotonic host clock.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -17,6 +18,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.gates.verdicts import Finding, Gate1Verdict
 
 SIDECAR_META = "meta.json"
 SIDECAR_TICKS = "ticks.jsonl"
@@ -181,3 +183,37 @@ class EpisodeQAConfig(BaseModel):
     @classmethod
     def from_yaml(cls, path: Path) -> EpisodeQAConfig:
         return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+CRITICAL, ERROR, WARNING, INFO = "CRITICAL", "ERROR", "WARNING", "INFO"
+#: Non-compensatory precedence, first match wins; INVALID_EVIDENCE prevails
+#: (Table 6 gate governance).
+_PRECEDENCE = (
+    (CRITICAL, Gate1Verdict.INVALID_EVIDENCE),
+    (ERROR, Gate1Verdict.HOLD),
+    (WARNING, Gate1Verdict.CONDITIONAL),
+)
+
+
+@dataclass(frozen=True)
+class Gate1Result:
+    verdict: Gate1Verdict
+    findings: tuple[Finding, ...]
+    metrics: dict[str, float] = field(default_factory=dict)
+    qa_gate_version: str = ""
+    trim_start_index: int = 0
+    episode_index: int | None = None
+    session_id: str | None = None
+
+    @property
+    def admitted(self) -> bool:
+        """PASS and CONDITIONAL are kept; HOLD and INVALID_EVIDENCE are quarantined."""
+        return self.verdict in (Gate1Verdict.PASS, Gate1Verdict.CONDITIONAL)
+
+
+def verdict_from_findings(findings: Sequence[Finding]) -> Gate1Verdict:
+    severities = {str(finding.severity) for finding in findings}
+    for severity, verdict in _PRECEDENCE:
+        if severity in severities:
+            return verdict
+    return Gate1Verdict.PASS
