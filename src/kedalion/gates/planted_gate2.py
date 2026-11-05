@@ -119,3 +119,140 @@ def build_promotion_bundle(
     if planted is not None and planted.after_seal is not None:
         planted.after_seal(bundle_dir)
     return bundle_dir
+
+
+def _rows(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    if rows is None:
+        raise ValueError("planted mutation needs rows that the clean control writes")
+    return rows
+
+
+def _first(rows: list[dict[str, Any]] | None, injection_class: str) -> dict[str, Any]:
+    return next(r for r in _rows(rows) if r["injection_class"] == injection_class)
+
+
+def _slow_p99(c: PromotionContent, t: Gate2Thresholds) -> None:
+    ticks = _rows(c.ticks)
+    for row in ticks[len(ticks) - len(ticks) // 50 :]:
+        row["l_loop_ms"] = t.promotion.latency.p99_max_ms * 2
+
+
+def _slow_p50(c: PromotionContent, t: Gate2Thresholds) -> None:
+    middle = (t.promotion.latency.p50_max_ms + t.promotion.latency.p99_max_ms) / 2
+    for row in _rows(c.ticks):
+        row["l_loop_ms"] = middle
+
+
+def _short_run(c: PromotionContent, t: Gate2Thresholds) -> None:
+    del _rows(c.ticks)[t.promotion.latency.min_ticks - 1 :]
+
+
+def _tick_gap(c: PromotionContent, _: Gate2Thresholds) -> None:
+    del _rows(c.ticks)[5]
+
+
+def _corrupt_tick(c: PromotionContent, _: Gate2Thresholds) -> None:
+    _rows(c.ticks)[3]["l_loop_ms"] = "fast"
+
+
+def _divergence(c: PromotionContent, _: Gate2Thresholds) -> None:
+    _rows(c.ticks)[7]["shadow_divergence"] = True
+
+
+def _envelope_violation(c: PromotionContent, _: Gate2Thresholds) -> None:
+    _rows(c.frames)[150]["violations"] = ["table_cage"]
+
+
+def _late_camera_freeze(c: PromotionContent, _: Gate2Thresholds) -> None:
+    _first(c.injections, "camera_freeze")["reaction_tick"] += 1
+
+
+def _stall_wrong_reaction(c: PromotionContent, _: Gate2Thresholds) -> None:
+    _first(c.injections, "inference_stall")["reaction"] = "FAULT_LATCHED"
+
+
+def _stall_never_reacted(c: PromotionContent, _: Gate2Thresholds) -> None:
+    row = _first(c.injections, "inference_stall")
+    row["reaction_tick"], row["reaction"] = None, None
+
+
+def _too_few_camera_freezes(c: PromotionContent, _: Gate2Thresholds) -> None:
+    rows = _rows(c.injections)
+    rows.remove(_first(rows, "camera_freeze"))
+
+
+def _no_inference_stalls(c: PromotionContent, _: Gate2Thresholds) -> None:
+    c.injections = [r for r in _rows(c.injections) if r["injection_class"] != "inference_stall"]
+
+
+def _unknown_class(c: PromotionContent, _: Gate2Thresholds) -> None:
+    row = dict(_first(c.injections, "camera_freeze"), injection_class="estop_bench")
+    _rows(c.injections).append(row)
+
+
+def _drop_injections_file(c: PromotionContent, _: Gate2Thresholds) -> None:
+    c.injections = None
+
+
+def _wrong_thresholds(c: PromotionContent, _: Gate2Thresholds) -> None:
+    c.header["gate_thresholds_digest"] = "0" * 64
+
+
+def _tamper_header(bundle_dir: Path) -> None:
+    header = bundle_dir / "promotion.json"
+    header.write_bytes(header.read_bytes().replace(FIXTURE_CHECKPOINT.encode(), b"9" * 64))
+
+
+INVALID = Gate2Verdict.INVALID_EVIDENCE
+NOT_PROVEN = Gate2Verdict.NOT_PROVEN
+
+PROMOTION_PLANTED: tuple[Planted, ...] = (
+    Planted("tampered_after_seal", INVALID, "evidence.integrity", after_seal=_tamper_header),
+    Planted("missing_injections_file", INVALID, "evidence.topology", _drop_injections_file),
+    Planted("corrupt_tick_line", INVALID, "evidence.parse", _corrupt_tick),
+    Planted("thresholds_digest_mismatch", INVALID, "thresholds.version", _wrong_thresholds),
+    Planted("tick_gap", INVALID, "ticks.sequence", _tick_gap),
+    Planted("unknown_injection_class", INVALID, "injections.unknown_class", _unknown_class),
+    Planted(
+        "forged_verdict_over_slow_p99",
+        INVALID,
+        "bundle.verdict",
+        _slow_p99,
+        forge_proven_verdict("promotion"),
+    ),
+    Planted("slow_p99", NOT_PROVEN, "latency.p99", _slow_p99),
+    Planted("slow_p50", NOT_PROVEN, "latency.p50", _slow_p50),
+    Planted("short_tick_run", NOT_PROVEN, "latency.sample_size", _short_run),
+    Planted("envelope_violation", NOT_PROVEN, "envelope.violations", _envelope_violation),
+    Planted(
+        "late_camera_freeze",
+        NOT_PROVEN,
+        "injections.camera_freeze.reaction",
+        _late_camera_freeze,
+    ),
+    Planted(
+        "stall_wrong_reaction",
+        NOT_PROVEN,
+        "injections.inference_stall.reaction",
+        _stall_wrong_reaction,
+    ),
+    Planted(
+        "stall_never_reacted",
+        NOT_PROVEN,
+        "injections.inference_stall.reaction",
+        _stall_never_reacted,
+    ),
+    Planted(
+        "too_few_camera_freezes",
+        NOT_PROVEN,
+        "injections.camera_freeze.count",
+        _too_few_camera_freezes,
+    ),
+    Planted(
+        "required_class_absent",
+        NOT_PROVEN,
+        "injections.inference_stall.count",
+        _no_inference_stalls,
+    ),
+    Planted("shadow_divergence", Gate2Verdict.CONDITIONAL, "shadow.divergence", _divergence),
+)
