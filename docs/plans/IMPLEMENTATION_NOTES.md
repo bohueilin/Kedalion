@@ -1,4 +1,4 @@
-Next task: G7 Task 7.40 Step 17.
+Next task: G7 Task 7.40 Step 20.
 
 # Implementation notes
 
@@ -736,4 +736,8 @@ public text: 0 problem(s).
   arm and missing-motor regressions first failed to refuse; then 14 tests passed
   (9 planned plus 5 task regressions), with unchanged assertions and no config
   edits on refusal. Lint and format passed after formatting the added condition.
+
+
+- Task 7.40 Steps 17–19: hold-load adapter compile, lint and format passed.
+  The capture command was not executed.
 
