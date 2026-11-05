@@ -1,4 +1,4 @@
-Next task: G7 Task 7.32 Step 14.
+Next task: G7 Task 7.32 Step 17.
 
 # Implementation notes
 
@@ -512,4 +512,7 @@ public text: 0 problem(s).
 
 
 - Task 7.32 Steps 11–13: ACT factory compile, lint and format passed; boundary tests 22 passed. No checkpoint was loaded by these checks.
+
+
+- Task 7.32 Steps 14–16: SHADOW policy-process wiring compile, lint and format passed; planned shadow/boundary scope 25 passed; all 8 corrected driver regressions still passed. Preserved the thermal and PARK helpers while replacing only the predictor.
 

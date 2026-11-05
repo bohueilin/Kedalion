@@ -78,8 +78,9 @@ from kedalion.bringup.gate1_records import (
 )
 from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE, gate1_episode
 from kedalion.bringup.limits import caps_for_mode
+from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
-from kedalion.bringup.shadow import checkpoint_sha256, shadow_record
+from kedalion.bringup.shadow import shadow_record
 from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import TORQUE_OFF, Level, SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes
@@ -173,31 +174,29 @@ def _thermal_baseline(sidecar, period_s: float) -> None:
 
 
 def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, task: str):
-    """SHADOW chunk predictor (lerobot control_utils.py:43-91, act/modeling_act.py:126)."""
-    import torch
+    """SHADOW predictor: the ACT policy runs in the policy process (kedalion.bringup.policy_link,
+    kedalion.lerobot_adapters.act_policy), started before any servo is energized; the tap's
+    worker thread builds the observation frame with the training dataset's features (lerobot
+    build_dataset_frame) and waits for the chunk. Returns (predict, link)."""
     from lerobot.datasets import LeRobotDatasetMetadata
-    from lerobot.policies import prepare_observation_for_inference
-    from lerobot.policies.act import ACTPolicy
-    from lerobot.policies.factory import make_pre_post_processors
     from lerobot.utils.constants import OBS_STR
     from lerobot.utils.feature_utils import build_dataset_frame
 
-    device = torch.device("mps")
-    policy = ACTPolicy.from_pretrained(policy_path).to(device)
-    pre, post = make_pre_post_processors(policy.config, pretrained_path=policy_path)
     meta = LeRobotDatasetMetadata(train_repo_id, root=train_root)
-    names = meta.features["action"]["names"]
+    kwargs = {
+        "policy_path": policy_path,
+        "task": task,
+        "robot_type": meta.robot_type,
+        "action_names": list(meta.features["action"]["names"]),
+        "whole_chunk": True,  # Table 8c: divergence up to h = 30 ticks needs the whole chunk_size
+    }
+    link = PolicyLink("kedalion.lerobot_adapters.act_policy:act_chunks", kwargs)
+    link.wait_ready()
 
     def predict(obs: dict) -> list[dict[str, float]]:
-        frame = build_dataset_frame(meta.features, obs, prefix=OBS_STR)
-        with torch.inference_mode():
-            batch = pre(prepare_observation_for_inference(frame, device, task, meta.robot_type))
-            chunk = post(policy.predict_action_chunk(batch))
-        torch.mps.synchronize()
-        rows = chunk.squeeze(0).cpu().numpy()
-        return [dict(zip(names, map(float, row), strict=True)) for row in rows]
+        return link.call(build_dataset_frame(meta.features, obs, prefix=OBS_STR)) or []
 
-    return predict
+    return predict, link
 
 
 def _park_at_end(robot, supervisor, period_s: float) -> None:
@@ -308,12 +307,12 @@ def main(argv=None) -> int:
         liveness=LivenessMonitor(LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")),
         slot_ns=NS_PER_S // recording.fps,
     )
-    tap = None
-    if args.mode == "shadow":
-        tap = ShadowTap(
-            robot,
-            _policy_predictor(args.policy_path, args.train_repo_id, args.train_root, args.task),
+    tap = policy = None
+    if args.mode == "shadow":  # the policy process loads its checkpoint before connect
+        predict, policy = _policy_predictor(
+            args.policy_path, args.train_repo_id, args.train_root, args.task
         )
+        tap = ShadowTap(robot, predict)
     loop_robot = tap or robot
     t_proc, r_proc, o_proc = make_default_processors()
     dataset = None
@@ -489,6 +488,8 @@ def main(argv=None) -> int:
                     "both envelopes (S4). Then press Enter to disconnect: "
                 )
             robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
+        if policy is not None:  # a dead child ends the tap's waiting worker (ShadowTap.join)
+            policy.close()
         if loop_robot.is_connected:
             try:
                 loop_robot.disconnect()
@@ -504,7 +505,7 @@ def main(argv=None) -> int:
         print(session_counts(ledger))
     if tap is not None:
         horizons = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").shadow.horizons
-        record = shadow_record(tap, horizons, checkpoint_sha256(Path(args.policy_path)))
+        record = shadow_record(tap, horizons, policy.info["checkpoint_sha256"])  # as loaded
         (session / "shadow.json").write_bytes(canonical_json_bytes(record) + b"\n")
         divergence = record["divergence"].items()
         print({h: {k: v["p99"] for k, v in keys.items()} for h, keys in divergence})

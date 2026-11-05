@@ -1,5 +1,7 @@
-"""SHADOW tap: the human teleop actuates; a policy infers on the streamed observations in a worker
-thread; no policy output can reach send_action (appendix Table 8c SHADOW row).
+"""SHADOW tap: the human teleop actuates; a policy infers on the streamed observations off the
+control loop (a worker thread hands each observation to the record driver's predictor, which
+waits for the policy process's chunk); no policy output can reach send_action (appendix Table 8c
+SHADOW row).
 
 ShadowTap wraps the guarded robot used by the teleop driver. get_observation hands the latest
 observation to a single worker (dropped if the worker is still busy); send_action forwards the
