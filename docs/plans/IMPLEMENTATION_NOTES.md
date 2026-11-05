@@ -1,4 +1,4 @@
-Next task: G7 Task 7.35.
+Next task: G7 Task 7.35 Step 6.
 
 # Implementation notes
 
@@ -651,4 +651,8 @@ public text: 0 problem(s).
   ready for the owner, not executed; no commissioning exit records were created.
 - Checkpoint after Task 7.34: 874 passed, 2 deselected in 5.39s; ruff check
   passed; 261 files already formatted; public text: 0 problem(s).
+
+
+- Task 7.35 Steps 1–5: expected missing-promotion_bundle module error observed;
+  then 1 passed; lint and format passed.
 
