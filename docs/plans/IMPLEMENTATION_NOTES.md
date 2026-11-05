@@ -1,4 +1,4 @@
-Next task: G7 Task 7.30 Step 6.
+Next task: G7 Task 7.30 Step 11.
 
 # Implementation notes
 
@@ -465,4 +465,17 @@ public text: 0 problem(s).
 
 
 - Task 7.30 Steps 1–5: expected missing-evaluation error observed; then 2 tests passed; lint and format passed.
+
+
+- Task 7.30 Steps 6–10: expected missing-COMMISSIONING_RECORDS error observed;
+  planned code passed 3 tests, lint and format. Correction: the planned
+  HW_SESSION check only tested nonempty fields and accepted expired authority.
+  Design section 3.8 and appendix Table 8d guard 2 bind a human-issued session
+  to its time window, checkpoint, task, IC set and supervising human. Reused
+  G2's unchanged HwSession schema and added time/scope validation. The expired
+  regression first failed; seven additional time/scope regressions failed for
+  the missing validator. All 11 tests then passed; lint and format passed.
+  The plan fixture used a string IC-set label, contrary to G2's IC-id tuple:
+  changed it to a JSON IC-id list and injected a fixed time inside its window.
+  Every existing assertion is retained; no actual authorization was issued.
 
