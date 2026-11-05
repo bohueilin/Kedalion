@@ -7,11 +7,16 @@ appendix Table 7c, not FleetLab's scenario fields.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from kedalion.evidence.canonical import canonical_digest
+from kedalion.evidence.canonical import (
+    canonical_digest,
+    canonical_json_bytes,
+    sha256_hex,
+)
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 UtcTimestamp = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")]
@@ -114,3 +119,47 @@ class ExperimentSpec(_Strict):
 
     def digest(self) -> str:
         return canonical_digest(self.model_dump(mode="json"))
+
+
+class FrozenSpecMismatch(Exception):
+    """A frozen preregistration file is absent or differs from the spec being checked."""
+
+
+def spec_file_bytes(spec: ExperimentSpec) -> bytes:
+    """Canonical JSON plus LF (design 3.9 framing). The digest covers the bytes without the LF."""
+    return canonical_json_bytes(spec.model_dump(mode="json")) + b"\n"
+
+
+def freeze(spec: ExperimentSpec, path: Path) -> str:
+    """Write the spec once (append-only) and return its digest; identical re-freezes are no-ops."""
+    path = Path(path)
+    payload = spec_file_bytes(spec)
+    if path.exists():
+        if path.read_bytes() != payload:
+            raise FrozenSpecMismatch(
+                f"{path.name} already holds a different spec; preregistrations are append-only"
+            )
+        return spec.digest()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as handle:
+        handle.write(payload)
+    return spec.digest()
+
+
+def check_frozen(spec: ExperimentSpec, path: Path) -> str:
+    """Return the spec digest if `path` holds exactly its frozen bytes, else raise."""
+    path = Path(path)
+    if not path.is_file():
+        raise FrozenSpecMismatch(f"not frozen: {path.name} does not exist")
+    stored = path.read_bytes()
+    if stored != spec_file_bytes(spec):
+        raise FrozenSpecMismatch(
+            f"spec digest {spec.digest()} differs from frozen file {path.name} "
+            f"(stored bytes sha256 {sha256_hex(stored)})"
+        )
+    return spec.digest()
+
+
+def load_spec(path: Path) -> ExperimentSpec:
+    """Parse and validate a spec from JSON bytes (any key order or whitespace)."""
+    return ExperimentSpec.model_validate_json(Path(path).read_bytes())
