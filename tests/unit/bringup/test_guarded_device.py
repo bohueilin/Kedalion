@@ -125,3 +125,17 @@ def test_autonomous_requires_tracking_freeze(device_module, monkeypatch):
     monkeypatch.setattr(guarded_session, "ClampMonitor", lambda *args: None)
     with pytest.raises(NotMeasuredError, match="tracking_error"):
         device_module.preflight(REPO, "AUTONOMOUS")
+
+
+def test_autonomous_requires_measured_speed_caps(device_module, monkeypatch):
+    from kedalion.lerobot_adapters import guarded_session
+    from kedalion.safety.config import NotMeasuredError
+    from kedalion.safety.limiter import LimitsConfig
+
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml").model_copy(
+        update={"tracking_error": {}}
+    )
+    monkeypatch.setattr(guarded_session, "ClampMonitor", lambda *args: None)
+    monkeypatch.setattr(LimitsConfig, "from_yaml", lambda *args: limits)
+    with pytest.raises(NotMeasuredError, match="measured_caps"):
+        device_module.preflight(REPO, "AUTONOMOUS")

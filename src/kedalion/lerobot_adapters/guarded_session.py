@@ -81,6 +81,10 @@ def preflight(root: Path, mode: str) -> dict[str, float]:
         raise NotMeasuredError(
             "tracking_error is TBD-measure; freeze Task 7.40 holding and Task 7.39 pilot errors"
         )
+    if mode == "AUTONOMOUS" and limits.measured_caps == "TBD-measure":
+        from kedalion.safety.config import NotMeasuredError
+
+        raise NotMeasuredError("measured_caps is TBD-measure; run Task 7.50 first")
     liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
     modes = SessionModes.from_yaml(root / REGISTERS)
     for name in FOLLOWERS.values():

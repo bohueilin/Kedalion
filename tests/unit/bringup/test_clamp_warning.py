@@ -33,9 +33,9 @@ def episodes(n=100, ticks=101, dense=False):
                 update={
                     "frame_index": i,
                     "t_loop_start_s": i / 30,
-                    "q_follower_deg": {"shoulder_pan": 0.0},
-                    "a_raw": {"shoulder_pan": raw},
-                    "a_clamped": {"shoulder_pan": raw},
+                    "q_follower_deg": {"left_shoulder_pan": 0.0},
+                    "a_raw": {"left_shoulder_pan": raw},
+                    "a_clamped": {"left_shoulder_pan": raw},
                 }
             )
         )
@@ -47,6 +47,18 @@ def root(tmp_path):
     for rel in ("tools/verify_bundle.py", LIMITS, RULES):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
+    import yaml
+
+    path = tmp_path / LIMITS
+    data = yaml.safe_load(path.read_bytes())
+    cfg = LimitsConfig.model_validate(data)
+    keys = [
+        f"{arm.removeprefix('follower_')}_{m}"
+        for arm, motors in cfg.park.rest_pose.items()
+        for m in motors
+    ]
+    data["measured_caps"] = {mode: cfg.caps_for_mode(mode, keys) for mode in cfg.modes}
+    path.write_text(yaml.safe_dump(data))
     return tmp_path
 
 
@@ -156,3 +168,53 @@ def test_changed_caps_refuse_freeze_even_without_a_version_bump(root):
         freeze_warning(root, evidence, "R. Roe")
     assert path.read_bytes() == before
     assert not (root / FREEZE_LOG).exists()
+
+
+@pytest.mark.parametrize("command", ["measure", "freeze"])
+def test_warning_refuses_before_speed_freeze(root, capsys, command):
+    import yaml
+
+    path = root / LIMITS
+    data = yaml.safe_load(path.read_bytes())
+    data["measured_caps"] = "TBD-measure"
+    path.write_text(yaml.safe_dump(data))
+    args = [command, "--root", str(root), "--evidence-dir", str(root / "absent")]
+    args += (
+        ["--session-dir", str(root / "session"), "--run-id", "x"]
+        if command == "measure"
+        else ["--frozen-by", "Owner"]
+    )
+    assert main(args) == 2
+    assert "run Task 7.50 first" in capsys.readouterr().out
+    assert not (root / "absent").exists()
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_dry_run_uses_kept_pilot_without_writing_record_or_freeze(root, capsys, dense):
+    source = root / "pilot"
+    for ticks, meta in episodes(n=11, ticks=1001, dense=dense):
+        write_sidecar(source / "gate1" / f"episode_{meta.episode_index:06d}", ticks, meta)
+    review = source / "review.json"
+    review.write_text(json.dumps({str(i): "keep" if i < 10 else "reject" for i in range(11)}))
+    before = (root / LIMITS).read_bytes()
+    assert (
+        main(
+            [
+                "measure",
+                "--dry-run",
+                "--root",
+                str(root),
+                "--session-dir",
+                str(source),
+                "--review",
+                str(review),
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    assert '"capped": ' + str(dense).lower() in output
+    assert "DRY_RUN" in output
+    assert not (root / "exit").exists()
+    assert not (root / FREEZE_LOG).exists()
+    assert (root / LIMITS).read_bytes() == before

@@ -27,7 +27,13 @@ LIMITS = "configs/safety/limits.yaml"
 CRITERION = "block1-15-clamp-warning"
 
 
+def require_speed(limits):
+    if limits.measured_caps == "TBD-measure":
+        raise ValueError("measured_caps is TBD-measure; run Task 7.50 first")
+
+
 def warning_report(episodes, limits: LimitsConfig, rules: dict) -> dict:
+    require_speed(limits)
     if len(episodes) < rules["min_episodes"]:
         raise ValueError(f"{len(episodes)} PASS episodes < {rules['min_episodes']}")
     cfg = limits.clamp_monitor
@@ -63,18 +69,41 @@ def warning_report(episodes, limits: LimitsConfig, rules: dict) -> dict:
     }
 
 
-def measure(root: Path, session_dir: Path, evidence_dir: Path, run_id: str):
+def measure(
+    root: Path,
+    session_dir: Path,
+    evidence_dir: Path | None,
+    run_id: str | None,
+    *,
+    dry_run=False,
+    review_path=None,
+):
     root, session = Path(root), Path(session_dir)
+    limits = LimitsConfig.from_yaml(root / LIMITS)
+    require_speed(limits)
+    all_rules = load_yaml(root / RULES)
+    rules = dict(all_rules["clamp_warning"])
     ledger = session / "gate1_ledger.jsonl"
+    if dry_run:
+        if review_path is None:
+            raise ValueError("dry run needs the kept-pilot --review")
+        review = json.loads(Path(review_path).read_bytes())
+        all_folders = sorted((session / "gate1").glob("episode_*"))
+        all_episodes = [load_sidecar(f) for f in all_folders]
+        if any(review.get(str(m.episode_index)) not in ("keep", "reject") for _, m in all_episodes):
+            raise ValueError("review needs keep or reject for every pilot episode")
+        episodes = [(t, m) for t, m in all_episodes if review[str(m.episode_index)] == "keep"]
+        rules["min_episodes"] = all_rules["pilot"]["min_kept_episodes"]
+        return None, None, warning_report(episodes, limits, rules)
+    if evidence_dir is None or run_id is None:
+        raise ValueError("measurement needs --evidence-dir and --run-id")
     indices = admitted_episodes(ledger)
-    rules = load_yaml(root / RULES)["clamp_warning"]
     if len(indices) < rules["min_episodes"]:
         raise ValueError(f"{len(indices)} PASS episodes < {rules['min_episodes']}")
     folders = [session / "gate1" / f"episode_{k:06d}" for k in indices]
     episodes = [load_sidecar(folder) for folder in folders]
     if [meta.episode_index for _, meta in episodes] != indices:
         raise ValueError("admitted sidecar episode indices do not match the ledger")
-    limits = LimitsConfig.from_yaml(root / LIMITS)
     report = warning_report(episodes, limits, rules)
     files = {f"{f.name}.{name}": f / name for f in folders for name in ("meta.json", "ticks.jsonl")}
     files |= {
@@ -99,6 +128,7 @@ def measure(root: Path, session_dir: Path, evidence_dir: Path, run_id: str):
 
 def freeze_warning(root: Path, evidence_dir: Path, frozen_by: str):
     root, evidence = Path(root), Path(evidence_dir)
+    require_speed(LimitsConfig.from_yaml(root / LIMITS))
     record = bound_record(root, CRITERION, evidence)
     for rel, sealed in ((LIMITS, "limits.yaml"), (RULES, "freeze_rules.yaml")):
         if sha256_hex((root / rel).read_bytes()) != sha256_hex((evidence / sealed).read_bytes()):
@@ -131,20 +161,32 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     measure_parser = sub.add_parser("measure")
     measure_parser.add_argument("--session-dir", required=True, type=Path)
-    measure_parser.add_argument("--run-id", required=True)
+    measure_parser.add_argument("--run-id")
+    measure_parser.add_argument("--dry-run", action="store_true")
+    measure_parser.add_argument("--review", type=Path)
     freeze_parser = sub.add_parser("freeze")
     freeze_parser.add_argument("--frozen-by", required=True)
     for p in (measure_parser, freeze_parser):
         p.add_argument("--root", default=".", type=Path)
-        p.add_argument("--evidence-dir", required=True, type=Path)
+        p.add_argument("--evidence-dir", required=p is freeze_parser, type=Path)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "measure":
             record, path, report = measure(
-                args.root, args.session_dir, args.evidence_dir, args.run_id
+                args.root,
+                args.session_dir,
+                args.evidence_dir,
+                args.run_id,
+                dry_run=args.dry_run,
+                review_path=args.review,
             )
             print(json.dumps({k: report[k] for k in ("p999", "threshold", "cap", "capped")}))
-            print(f"{record.outcome} {path.as_posix()}")
+            if args.dry_run:
+                print("DRY_RUN: report only; no exit record or freeze")
+                if report["capped"]:
+                    print("STOP D-G: owner must choose the demonstration/AUTONOMOUS speed envelope")
+            else:
+                print(f"{record.outcome} {path.as_posix()}")
         else:
             entry = freeze_warning(args.root, args.evidence_dir, args.frozen_by)
             print(f"froze {entry['config']} {entry['version'][0]} -> {entry['version'][1]}")
