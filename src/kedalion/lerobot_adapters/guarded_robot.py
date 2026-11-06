@@ -37,7 +37,7 @@ from kedalion.bringup.liveness_ticks import liveness_tick
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF, Level, Supervisor
 from kedalion.safety.clamp_monitor import ClampMonitor
 from kedalion.safety.config import TBD
-from kedalion.safety.limiter import MODE_FOR_STATE, clamp_step
+from kedalion.safety.limiter import MODE_FOR_STATE, clamp_step, is_gripper
 from kedalion.safety.states import Event, Owner, State
 
 SLOW_SPEED_FACTOR = 0.5  # appendix Table 8a S9: "halve speed at 2x threshold"
@@ -211,11 +211,22 @@ class GuardedRobot:
                 self.flags.append("PINCH_RELEASE")
         if self._supervisor is not None and self._last_sent is not None and self.state in STREAMING:
             bounds = self._supervisor.limits.tracking_error
-            if isinstance(bounds, dict) and any(
-                abs(self._last_sent[k] - float(obs[k])) > bounds[k.removesuffix(".pos")]
+            errors = {
+                k: abs(self._last_sent[k] - float(obs[k]))
                 for k in self._last_sent
-            ):
-                self._latch("TRACKING_ERROR")  # Table 8a S6, class A; keep the previous goal
+                if not is_gripper(k)
+            }
+            if current is not None:
+                current["tracking_error"] = errors
+            exceeded = (
+                any(error > bounds[k.removesuffix(".pos")] for k, error in errors.items())
+                if isinstance(bounds, dict)
+                else any(errors.values())
+            )
+            if exceeded:
+                self.flags.append("TRACKING_ERROR")
+                if isinstance(bounds, dict):
+                    self._latch("TRACKING_ERROR")  # D-F: arm-only class A after the pilot freeze
         self._last_obs = obs
         return obs
 

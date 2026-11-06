@@ -102,8 +102,26 @@ def test_autonomous_preflight_refuses_an_unmeasured_clamp_warning(device_module)
         device_module.preflight(REPO, "AUTONOMOUS")
 
 
-def test_teleop_preflight_refuses_unmeasured_tracking_error(device_module):
+@pytest.mark.parametrize("mode", ["TELEOP", "SHADOW"])
+def test_pilot_preflight_does_not_require_tracking_freeze(device_module, monkeypatch, mode):
+    # Stop at the next independent preflight check; no hardware is reached.
+    from kedalion.lerobot_adapters import guarded_session
+
+    class NextCheck(Exception):
+        pass
+
+    def reached(*args):
+        raise NextCheck
+
+    monkeypatch.setattr(guarded_session.SessionModes, "from_yaml", reached)
+    with pytest.raises(NextCheck):
+        device_module.preflight(REPO, mode)
+
+
+def test_autonomous_requires_tracking_freeze(device_module, monkeypatch):
+    from kedalion.lerobot_adapters import guarded_session
     from kedalion.safety.config import NotMeasuredError
 
+    monkeypatch.setattr(guarded_session, "ClampMonitor", lambda *args: None)
     with pytest.raises(NotMeasuredError, match="tracking_error"):
-        device_module.preflight(REPO, "TELEOP")
+        device_module.preflight(REPO, "AUTONOMOUS")

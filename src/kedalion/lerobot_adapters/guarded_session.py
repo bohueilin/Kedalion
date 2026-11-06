@@ -75,11 +75,11 @@ def preflight(root: Path, mode: str) -> dict[str, float]:
         limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
         ClampMonitor(limits.clamp_monitor, limits.loop_hz)  # refuse an unmeasured warning threshold
     limits = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml")
-    if limits.tracking_error == "TBD-measure":
+    if mode == "AUTONOMOUS" and limits.tracking_error == "TBD-measure":
         from kedalion.safety.config import NotMeasuredError
 
         raise NotMeasuredError(
-            "tracking_error is TBD-measure; freeze the Task 7.40 holding capture"
+            "tracking_error is TBD-measure; freeze Task 7.40 holding and Task 7.39 pilot errors"
         )
     liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
     modes = SessionModes.from_yaml(root / REGISTERS)

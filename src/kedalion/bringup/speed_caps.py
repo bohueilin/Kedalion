@@ -12,13 +12,14 @@ from pathlib import Path
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import RULES, FreezeRefused, bound_record, freeze
+from kedalion.bringup.pilot_freeze import CRITERION as PILOT
 from kedalion.bringup.pilot_freeze import sealed_episodes
 from kedalion.bringup.torque_caps import HOLD
 from kedalion.evidence.canonical import sha256_hex
 from kedalion.gates.episode_qa import load_sidecar
 from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig, is_gripper
-from kedalion.safety.units import RawCodec
+from kedalion.safety.units import RESOLUTION, RawCodec
 from kedalion.stats import percentile_nearest_rank
 
 LIMITS = "configs/safety/limits.yaml"
@@ -128,36 +129,107 @@ def freeze_speed(root, evidence, frozen_by):
     )
 
 
-def freeze_tracking(root, evidence, frozen_by):
-    root, evidence = Path(root), Path(evidence)
-    record = bound_record(root, HOLD, evidence)
-    captures = json.loads((evidence / "hold_load.json").read_bytes())
-    limits = LimitsConfig.from_yaml(root / LIMITS)
+TRACKING = "block1-18-tracking-error"
+
+
+def tracking_report(captures, episodes, review, limits, rules):
+    """D-F: arm-only bound from static and kept in-motion errors, with encoder floor."""
     if set(captures) != set(limits.park.rest_pose):
-        raise FreezeRefused("holding error needs both followers")
-    factor = load_yaml(root / RULES)["speed_caps"]["tracking_factor"]
-    bounds = {}
+        raise ValueError("holding error needs both followers")
+    static = {}
     for arm, c in captures.items():
-        motors = set(limits.park.rest_pose[arm])
+        motors = {m for m in limits.park.rest_pose[arm] if not is_gripper(m)}
         if (
-            set(c["lifted"]) != motors
+            not motors <= set(c["lifted"])
             or not c["position"]
-            or any(set(q) != motors for q in c["position"])
+            or any(not motors <= set(q) for q in c["position"])
         ):
-            raise FreezeRefused("holding error needs position samples for every motor")
+            raise ValueError("holding error needs position samples for every arm motor")
         codec = RawCodec.from_lerobot_calibration(c["calibration"])
         goal = codec.decode(c["lifted"])
         observed = [codec.decode(q) for q in c["position"]]
         for motor in motors:
-            bounds[f"{arm.removeprefix('follower_')}_{motor}"] = factor * max(
+            if max(abs(q[motor] - c["lifted"][motor]) for q in c["position"]) < 1:
+                raise ValueError(f"{arm}/{motor}: static error below one encoder step; remeasure")
+            static[f"{arm.removeprefix('follower_')}_{motor}"] = max(
                 abs(q[motor] - goal[motor]) for q in observed
             )
+    if any(review.get(str(m.episode_index)) not in ("keep", "reject") for _, m in episodes):
+        raise ValueError("review needs keep or reject for every pilot episode")
+    kept = [(t, m) for t, m in episodes if review[str(m.episode_index)] == "keep"]
+    if len(kept) < rules["min_episodes"] or sum(len(t) for t, _ in kept) < rules["min_ticks"]:
+        raise ValueError("tracking error needs the Task 7.39 kept pilot episodes and ticks")
+    motion = {k: [] for k in static}
+    for ticks, _ in kept:
+        for previous, tick in zip(ticks, ticks[1:], strict=False):
+            for key in motion:
+                motion[key].append(abs(previous.a_clamped[key] - tick.q_follower_deg[key]))
+    p999 = {k: percentile_nearest_rank(v, rules["percentile"]) for k, v in motion.items()}
+    bounds = {
+        k: max(
+            rules["tracking_factor"] * static[k],
+            rules["tracking_factor"] * p999[k],
+            360 / RESOLUTION,
+        )
+        for k in static
+    }
+    return {
+        "static": static,
+        "motion_p999": p999,
+        "bounds": bounds,
+        "kept": [m.episode_index for _, m in kept],
+        "ticks": sum(len(t) for t, _ in kept),
+        "config_version": limits.config_version,
+    }
+
+
+def freeze_tracking(root, evidence, frozen_by, *, hold_evidence, pilot_evidence, run_id):
+    root, evidence = Path(root), Path(evidence)
+    hold_evidence, pilot_evidence = Path(hold_evidence), Path(pilot_evidence)
+    records = {
+        HOLD: bound_record(root, HOLD, hold_evidence),
+        PILOT: bound_record(root, PILOT, pilot_evidence),
+    }
+    report = tracking_report(
+        json.loads((hold_evidence / "hold_load.json").read_bytes()),
+        sealed_episodes(pilot_evidence),
+        json.loads((pilot_evidence / "review.json").read_bytes()),
+        LimitsConfig.from_yaml(root / LIMITS),
+        load_yaml(root / RULES)["speed_caps"],
+    )
+    files = {p.name: p for p in pilot_evidence.glob("episode_*.*")}
+    files |= {
+        "review.json": pilot_evidence / "review.json",
+        "hold_load.json": hold_evidence / "hold_load.json",
+        "limits.yaml": root / LIMITS,
+        "freeze_rules.yaml": root / RULES,
+    }
+    seal_measurement(
+        evidence,
+        {
+            "tracking.json": report,
+            "sources.json": {k: r.model_dump(mode="json") for k, r in records.items()},
+        },
+        files,
+    )
+    record, _ = record_measurement(
+        root,
+        evidence,
+        criterion=TRACKING,
+        threshold="TBD-measure",
+        comparator="record",
+        unit="deg",
+        label="TBD-measure Table 8a S6; Run 4 D-F arm tracking",
+        measured_value=max(report["bounds"].values()),
+        run_id=run_id,
+    )
+    records[TRACKING] = record
     return freeze(
         root,
         LIMITS,
         "config_version",
-        {("tracking_error",): bounds},
-        {HOLD: record},
+        {("tracking_error",): report["bounds"]},
+        records,
         check=LimitsConfig.from_yaml,
         frozen_by=frozen_by,
     )
@@ -175,6 +247,9 @@ def main(argv=None):
     for p in sub.choices.values():
         p.add_argument("--root", default=".", type=Path)
         p.add_argument("--evidence-dir", required=True, type=Path)
+    sub.choices["tracking"].add_argument("--hold-evidence", required=True, type=Path)
+    sub.choices["tracking"].add_argument("--pilot-evidence", required=True, type=Path)
+    sub.choices["tracking"].add_argument("--run-id", required=True)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "measure":
@@ -183,9 +258,18 @@ def main(argv=None):
             )
             print(record.outcome, json.dumps(report))
         else:
+            extra = (
+                {}
+                if args.cmd == "freeze"
+                else {
+                    "hold_evidence": args.hold_evidence,
+                    "pilot_evidence": args.pilot_evidence,
+                    "run_id": args.run_id,
+                }
+            )
             fn = freeze_speed if args.cmd == "freeze" else freeze_tracking
-            print(json.dumps(fn(args.root, args.evidence_dir, args.frozen_by)))
-    except (OSError, ValueError, KeyError) as error:
+            print(json.dumps(fn(args.root, args.evidence_dir, args.frozen_by, **extra)))
+    except (OSError, ValueError, KeyError, FreezeRefused) as error:
         print(f"speed_caps: {error}")
         return 2
     return 0

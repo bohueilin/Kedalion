@@ -1,4 +1,4 @@
-Next blocker: owner-run Week-0 receipt and bench evidence; all Run 3 local items complete, hardware procedures ready for the owner, not executed.
+Next: Run 4 P0-2; owner STOPs: joint-map jaw measurements, D-G if pilot dry run capped, cap above Goal_Velocity, PARK duration above timeout, static error below encoder step; EEM sign-off, Table 2 choices and all physical evidence remain owner-run.
 
 # Implementation notes
 
@@ -1192,6 +1192,24 @@ PARK; rest in PARKED with torque off before a new session. Other session-end HOL
 configured 60 s bound into PARKING; torque releases only after rest/stillness confirms PARKED.
 An unsuccessful PARK retains the supervised e-stop fallback.
 
+Owner STOPs: D-G remains deferred until the kept-pilot dry run reports whether the warning
+is capped. If capped, obtain the owner's envelope decision before collecting 100 episodes.
+Task 7.50 also STOPs on a derived arm cap above the measured Goal_Velocity ceiling or a
+worst-case PARK duration above park.timeout_s; never silently clip. Tracking freeze refuses
+static error below one encoder step. Missing Task 7.50 measured_caps means run that task
+first, not bypass the warning or AUTONOMOUS preflight. A commissioned peak source carrying
+COMMISSIONING_FK is refused; use kept non-commissioning pilot sessions. Joint-map PASS must
+exist for each unit; if FK residual remains above 15 mm after two days, STOP for Table 9's
+owner-reviewed fallback. EEM sign-off, four Table 2 choices and every physical acceptance
+remain owner STOPs; a velocity unit other than step/s also requires the owner's decision.
+
+Unverified — ready for the owner, not executed: tracking behaviour on real servos;
+S2 press-timestamp latency and power-loss garbage bytes; negotiated MJPEG format;
+OpenCV camera index stability across reboots (rig.yaml uses indices, UVC locks use serials);
+leader alignment of 12 joints within one cap step; how often a rising thermal baseline ends a session;
+real SHADOW and AUTONOMOUS loop times; row-8 margin. Unit tests and sealed software reports
+cannot resolve these observations.
+
 Every evidence directory below must be new. PASS records are immutable: a repeat after a
 calibration, firmware, configuration, supply or policy-class change needs a new evidence epoch
 and an owner decision about superseding the existing commissioning PASS, never deletion or
@@ -1208,7 +1226,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    report for row 01:
 
    ```sh
-   system_profiler SPUSBDataType > ssd_link.txt
+   system_profiler SPUSBHostDataType > ssd_link.txt
+   ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
+   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; exit 2; }
    HF_LEROBOT_HOME="$ARCHIVE/datasets" uv run python -m kedalion.bringup.week0_core storage --evidence-dir "$ARCHIVE/week0/storage" --run-id week0-storage-1 --backup-target "<named backup destination>"
    ```
 
@@ -1231,6 +1251,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    off, run the prerequisite capture using the observed camera index:
 
    ```sh
+   brew install ffmpeg
+   ffmpeg -version
    uv sync --extra robot
    uv run python -m kedalion.lerobot_adapters.prereqs --camera-index <index> --evidence-dir "$ARCHIVE/week0/prereqs" --run-id week0-prereqs-1
    ```
@@ -1239,7 +1261,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    requested and repeat a failed capture into a new evidence directory/run id.
 
 4. **D-05 camera receipt — rows 06–09, USB only.** Accept the first EEM camera before buying
-   the remaining two identical units (design 3.11). With only that candidate attached:
+   the second wrist unit (design 3.11). Require the two wrist D-05 units and the overhead recording camera;
+   receipt-test the handheld unit only if purchased now. With only the first candidate attached:
 
    ```sh
    uv run python -m kedalion.hardware.camera_receipt --index <index> --evidence-dir "$ARCHIVE/cameras/candidate-receipt" --run-id week0-camera-1
@@ -1272,12 +1295,13 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    ```
 
    Repeat the mass/DFOV seal commands into this unit's directories and add `--root "$UNIT_ROOT"`
-   to their `exit record` commands. All three D-05 units must arrive and pass before the next
-   step. Design 3.11 assigns them to two wrists and one handheld; identify the actual overhead
-   recording camera separately and receipt-test it as well if it is a different unit. Never
-   treat the handheld's receipt or serial as evidence about a different overhead device.
+   to their `exit record` commands. The two wrist D-05 units and the overhead recording camera
+   must pass receipt before the next step. Design 3.11 plans a third D-05 unit for the handheld;
+   that purchase is optional at this stage. Identify and receipt-test the actual overhead
+   device separately. Never use a handheld receipt or serial as evidence for another camera.
 
-5. **Camera identities and photometric settings — complete recording set attached.** With
+5. **Camera identities and photometric settings — complete recording set attached.** Require
+   the two wrist D-05 units and the overhead recording camera, each with its own receipt. With
    servo supplies off, map the three recording views and inspect actual UVC controls:
 
    ```sh
@@ -1328,12 +1352,14 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    own `photometric_lock.json` including the lamp/lux check. Preserve unique filenames for
    attached per-unit receipts because `exit seal` copies attachments by basename.
 
-6. **Three-camera codec and storage arithmetic — row 03.** Only now, with all three D-05
-   units received and the complete three-camera recording set attached, check the encoder
-   and capture each recording stream with the configured 25 s storage example:
+6. **Three-camera codec and storage arithmetic — row 03.** Require the
+   two wrist D-05 units and the overhead recording camera, received and attached. Check the encoder
+   and capture each recording stream with the configured 25 s storage example. Obtain ffmpeg
+   device indices from its own list; OpenCV indices are a separate namespace:
 
    ```sh
-   ffmpeg -encoders | rg svtav1
+   ffmpeg -encoders | grep svtav1
+   ffmpeg -f avfoundation -list_devices true -i ""
    mkdir -p "$ARCHIVE/codec-samples"
    ffmpeg -f avfoundation -framerate 30 -video_size 640x480 -i "<wrist-left index>" -t 25 -c:v libsvtav1 -crf 30 -g 2 -preset 12 -pix_fmt yuv420p "$ARCHIVE/codec-samples/wrist_left.mp4"
    ffmpeg -f avfoundation -framerate 30 -video_size 640x480 -i "<wrist-right index>" -t 25 -c:v libsvtav1 -crf 30 -g 2 -preset 12 -pix_fmt yuv420p "$ARCHIVE/codec-samples/wrist_right.mp4"
@@ -1482,8 +1508,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     report if topology changed. `BOM_CHECKLIST` and `WIRING_CHECKLIST` name completed artifacts:
 
     ```sh
-    system_profiler SPUSBDataType > ssd_link.txt
-    uv run kedalion exit seal --evidence-dir "$ARCHIVE/week0/inventory" --value missing_parts="$MISSING_PARTS" --attach "$BOM_CHECKLIST" --attach "$WIRING_CHECKLIST" --attach ssd_link.txt --attach backup.txt
+    system_profiler SPUSBHostDataType > ssd_link.txt
+   ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
+   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; exit 2; }
+    uv run kedalion exit seal --evidence-dir "$ARCHIVE/week0/inventory" --value missing_parts="$MISSING_PARTS" --attach "$BOM_CHECKLIST" --attach "$WIRING_CHECKLIST" --attach ssd_link.txt --attach ssd_ioreg.txt --attach backup.txt
     uv run kedalion exit record --criterion week0-01-procurement-inventory --threshold 0 --comparator '==' --unit 'missing parts' --label 'doc-stated design 3.15' --measured "$MISSING_PARTS" --run-id week0-inventory-1 --evidence-dir "$ARCHIVE/week0/inventory"
     uv run kedalion exit status
     ```
@@ -1586,7 +1614,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     Produces `block1-00-eem-freeze`. All following powered Block-1 commands require it.
 
-20. **Factory-value hold load, tip force and tracking freeze.** These early captures run on
+20. **Factory-value hold load and tip force.** These early captures run on
     factory protection values because their results are needed before register commissioning.
     Before each capture the adapter prints a read-only follower EEPROM diff against
     `registers.yaml` and seals it with the evidence; mismatches are disclosed without refusing
@@ -1596,11 +1624,11 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     uv run python -m kedalion.lerobot_adapters.torque_hw hold-load --lift-deg "$LIFT_DEG" --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --evidence-dir "$ARCHIVE/block1/hold-load" --run-id block1-hold-load-1
     uv run python -m kedalion.lerobot_adapters.torque_hw tip-force --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --evidence-dir "$ARCHIVE/block1/tip-force" --run-id block1-tip-force-1
     uv run python -m kedalion.bringup.torque_caps torque --hold-evidence "$ARCHIVE/block1/hold-load" --force-evidence "$ARCHIVE/block1/tip-force" --frozen-by "$OPERATOR"
-    uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/block1/hold-load" --frozen-by "$OPERATOR"
     ```
 
     Produces RECORDED `block1-10-hold-load` and `8e-row10-01-gripper-pinch`; the freezes derive
-    session torque limits and tracking-error threshold from both followers. Follow torque-off
+    session torque limits from both followers. Retain the static position errors for the
+    tracking freeze after the reviewer-kept pilot; tracking is log-only until then. Follow torque-off
     placement prompts: hold the heaviest accepted object at horizontal extension, or close
     only the gripper on the scale-supported dowel. Table 8a S7 tests settings 300/400/500 at
     30/55/80 mm; stop increasing after 20 N is exceeded. If even 300 exceeds 20 N, fit the
@@ -1678,8 +1706,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     measure reach/jaw opening and base-to-base transform, and fill the mass audit, payload
     and base transform in `configs/sim/cage.yaml`; passive joint maps were identified in
     step 16. Seal photographs and readings. Camera receipts, rig indices, complete
-    photometric settings, codec freeze, calibration, S2/S7 and all register/tracking freezes
-    are prerequisites. Read grey-card lux with the step lamp off/on while torque is off.
+    photometric settings, codec freeze, calibration, S2/S7 and register/rest freezes
+    are prerequisites; tracking remains log-only before the pilot. Read grey-card lux with the step lamp off/on while torque is off.
     Use a throwaway recording id for commissioning poses, never training data:
 
     ```sh
@@ -1708,7 +1736,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     `MAX_RESIDUAL_MM` is the larger actual residual. Produces `block1-06-cage-acceptance`;
     commit the measured sim configs and record. Two days without reaching 15 mm invokes
     Table 9's owner-reviewed joint-space-only fallback, not a fabricated FK PASS. Preserve
-    the complete commissioning teleop sidecars for step 30.
+    the complete commissioning teleop sidecars as commissioning evidence only; their
+    `COMMISSIONING_FK` flags exclude them from the commissioned velocity-peak freeze.
 
 26. **Complete S14 power evidence after the first teleop.** Measure connector temperature
     after ten minutes of teleop; preserve elapsed duration and actual temperature. Combine
@@ -1739,7 +1768,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
 28. **Row-6 bus-loss injection — 20 sessions.** Owner decision D-E is the inline disconnect
     in the motor 2–3 lead, operated from outside the 0.55 m zone, with links 3–6 supported.
-    The owner builds and verifies it; it is **unverified**. Follow ADR-0004 and commissioning.md.
+    With S14 injection at servo 4, motors 3–6 stay powered and uncommandable after the data
+    lead opens; the forearm settles only after the e-stop. The appendix statement
+    "links 3–6 lose power" is inconsistent with S14. The owner builds and verifies the
+    disconnect; it is **unverified**. Follow ADR-0004 and commissioning.md.
     In each new session, establish S2/S7 and arm, then start:
 
     ```sh
@@ -1795,21 +1827,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     `8e-row7-01-policy-process-death`, `8e-row8-01-control-process-death` and
     `8e-row9-01-thermal-guard`; late/early/missing reactions and counts below twenty fail.
 
-30. **Commissioned follower peak — Table 6.** Use consecutive complete samples from the
-    commissioning teleop in step 25, with both followers and no failed reads/missing writes:
-
-    ```sh
-    uv run python -m kedalion.bringup.commissioned_peak measure --sidecar "$COMMISSIONING_SIDECAR" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
-    uv run python -m kedalion.bringup.commissioned_peak freeze --evidence-dir "$ARCHIVE/commissioned-peak" --frozen-by "$OPERATOR"
-    ```
-
-    Repeat `--sidecar` for additional complete captures. Produces RECORDED
-    `block1-17-commissioned-peak`; freezes `follower_commissioned_peak_deg_s` to 1.25 times
-    actual peak abs(Δq)/Δt (gripper excluded) and bumps the Gate-1 version. The raw peak is
-    retained separately; the gate does not multiply the stored bound a second time.
-
-31. **Pilot collection and review.** Start a fresh S2/S7 session; camera/photometric/codec,
-    measured tracking, registers and rest pose are already frozen. Before connect read the
+30. **Pilot collection and review.** Start a fresh S2/S7 session; camera/photometric/codec,
+    registers and rest pose are already frozen. Tracking runs log-only and Gate 1 retains the
+    no-load prior until the kept pilot supplies the new bounds. Record without `--commissioning`. Before connect read the
     grey-card lamp-off/on lux with arms torque off. Collect enough episodes that the reviewer
     retains at least ten episodes and at least 10,000 ticks for Task 7.50:
 
@@ -1824,21 +1844,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     by Task 7.39. Set `PILOT_SESSION` to this actual session id and retain it. Do not equate
     ten episodes with 10,000 ticks: ten 25 s episodes at 30 Hz provide only 7,500 ticks.
 
-32. **Task 7.50 speed-cap freeze — before final injection or SHADOW evidence.** Use only the
-    reviewer-kept pilot, at least ten episodes and 10,000 ticks:
-
-    ```sh
-    uv run python -m kedalion.bringup.speed_caps measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/speed-caps" --run-id block1-speed-caps-1
-    uv run python -m kedalion.bringup.speed_caps freeze --evidence-dir "$ARCHIVE/speed-caps" --frozen-by "$OPERATOR"
-    ```
-
-    Produces RECORDED `block1-16-speed-caps`; freezes per-motor TELEOP 1.5×p99.9 delta caps,
-    derives other modes with their shipped ratios and bumps `limits.yaml` version. It
-    invalidates the warning threshold for subsequent Task 7.49 measurement. Zero/unmeasured
-    motor motion is a refusal, not permission to invent a floor. Review/commit config and
-    freeze log before collecting evidence under these caps.
-
-33. **Gate-1 pilot freeze — Task 7.39.** Measure false rejects against the same reviewed pilot:
+31. **Gate-1 pilot freeze — Task 7.39.** Measure false rejects against the same reviewed pilot:
 
     ```sh
     uv run python -m kedalion.bringup.pilot_freeze measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/block1/gate1-pilot" --run-id block1-gate1-pilot-1
@@ -1849,6 +1855,58 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     duration thresholds with a Gate-1 version bump. Read `false_reject_rate` and every listed
     finding; Table 6 supplies no target rate to guess. Pilot episodes retain their original
     ledger verdicts and are never silently promoted or used as the admitted training set.
+
+32. **Pilot-derived tracking and follower peak — after Task 7.39.** Use only reviewer-kept
+    pilot sidecars recorded without `--commissioning`, together with the sealed Task 7.40
+    static hold capture. A `COMMISSIONING_FK` tick refuses the peak measurement. Retain the
+    no-load prior until these pilot inputs exist. Tracking excludes grippers: class-C pinch
+    governs the jaw, including contact with an object. Static error below one encoder step
+    refuses the tracking freeze; investigate the measurement, never freeze zero.
+
+    ```sh
+    uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --frozen-by "$OPERATOR"
+    uv run python -m kedalion.bringup.commissioned_peak measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
+    uv run python -m kedalion.bringup.commissioned_peak freeze --evidence-dir "$ARCHIVE/commissioned-peak" --frozen-by "$OPERATOR"
+    ```
+
+    Tracking uses the maximum of 1.5 times static holding error, 1.5 times pilot p99.9
+    in-motion previous-goal error, and one encoder step (360/4095 degrees, Table 1.11; D-F).
+    Its versioned freeze enables class-A HOLD for arm joints. TELEOP/SHADOW allow log-only
+    tracking beforehand; AUTONOMOUS refuses until frozen. The peak measurement produces
+    RECORDED `block1-17-commissioned-peak`, freezes `follower_commissioned_peak_deg_s` to
+    1.25 times the observed peak abs(Δq)/Δt and bumps the Gate-1 version (Table 6; D-H).
+    Grippers are excluded, and Gate 1 does not apply that factor twice. Both freezes precede
+    the admitted dataset; review and commit the named changed configs and records.
+
+33. **Task 7.50 speed-cap freeze — before final injection or SHADOW evidence.** Use only the
+    reviewer-kept pilot, at least ten episodes and 10,000 ticks:
+
+    ```sh
+    uv run python -m kedalion.bringup.speed_caps measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/speed-caps" --run-id block1-speed-caps-1
+    uv run python -m kedalion.bringup.speed_caps freeze --evidence-dir "$ARCHIVE/speed-caps" --frozen-by "$OPERATOR"
+    ```
+
+    Produces RECORDED `block1-16-speed-caps`; freezes per-motor TELEOP 1.5×p99.9 delta caps,
+    derives AUTONOMOUS using its shipped ratio and bumps `limits.yaml` version. PARK and
+    RECOVERY retain arm 1.0 degrees/tick and gripper 5 units/tick (Table 8b/8c), not a ratio
+    of measured TELEOP. A derived cap above that mode's measured Table 2 `Goal_Velocity`
+    ceiling refuses freeze and STOPs for owner review; do not clip it. A worst-case pilot
+    distance to rest plus still time above `park.timeout_s` also refuses and STOPs. It
+    invalidates the warning threshold for subsequent Task 7.49 measurement. Zero/unmeasured
+    motor motion is a refusal, not permission to invent a floor. Review/commit config and
+    freeze log before collecting evidence under these caps.
+
+    Immediately run the report-only dry run on the same kept pilot; it writes no exit record
+    and cannot freeze the warning. Both normal measurement and freeze refuse before Task 7.50:
+
+    ```sh
+    uv run python -m kedalion.bringup.clamp_warning measure --dry-run --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json"
+    ```
+
+    **D-G STOP if `capped` is true, before the 100-episode dataset.** The owner must choose
+    between recording within the AUTONOMOUS envelope (both TELEOP caps and Goal_Velocity
+    equal AUTONOMOUS during collection), or raising AUTONOMOUS caps and Goal_Velocity toward
+    TELEOP. Neither option is implemented or presumed. Preserve the report for this decision.
 
 34. **Task 1 admitted dataset — at least 100 PASS episodes.** In a new S2/S7 session, record
     ten admitted episodes per cell across ten cells (design 3.14, Table 4a). Choose a saved
@@ -1877,7 +1935,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     Produces RECORDED `block1-15-clamp-warning` and `block1-14-gripper-gap` and versioned
     freezes. A capped warning report refuses freeze: AUTONOMOUS caps are below demonstrated
-    speed; review pilot motion/caps instead of disabling the warning. The gripper gap uses
+    speed; D-G STOP for the owner instead of disabling the warning or changing caps silently. The gripper gap uses
     the minimum demonstrated distance, not a percentile; review its identified episode/tick.
     Missing maps/base/payload, insufficient PASS episodes or no distance within query range
     refuses. Commit the measured configs before final row 2/3, SHADOW and evaluation evidence.
@@ -1954,7 +2012,26 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     fresh session, S2/S7 and arming. A human issues `hw_session.json` with issuer/operator/
     supervisor, current time window, task, IC list and selected checkpoint digest. Set `TASK_ID`
     to that actual canonical task identifier; it must exactly equal `HW_SESSION.task`, the
-    SHADOW `--task` value and the later ExperimentSpec task. Both rows
+    SHADOW `--task` value and the later ExperimentSpec task. Write the exact JSON shape below
+    to the session's `hw_session.json`, replacing every placeholder. Use UTC timestamps with
+    seconds and `Z`, the actual selected checkpoint's 64-character lowercase SHA-256, and
+    only the ICs authorized for this session; this file is issued by the named human:
+
+    ```json
+    {
+      "kind": "HW_SESSION",
+      "issued_by": "<issuing human>",
+      "operator": "<operator>",
+      "supervising_human": "<human holding the e-stop>",
+      "issued_at": "<YYYY-MM-DDTHH:MM:SSZ>",
+      "expires_at": "<YYYY-MM-DDTHH:MM:SSZ>",
+      "task": "<canonical task identifier>",
+      "ic_set": ["<authorized IC id>"],
+      "checkpoint_digest": "<selected checkpoint SHA-256>"
+    }
+    ```
+
+    Both rows
     are in-process self-tests, twenty injections per configured kind/class, same session:
 
     ```sh
@@ -2025,6 +2102,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir "$ARCHIVE/eval/aa" --grades "$ARCHIVE/eval/aa-grades.jsonl" --run-id <preregistered aa-floor id>
     ```
 
+    Any HOLD, including a pedal release or a cage hit, is followed after 60 s by an automatic,
+    cage-unscreened PARK; keep the zone clear or press the e-stop.
+
     Repeat the slot command for the frozen A/A schedule. Two graders score every video before
     unblinding and reconcile one line per slot (`order, alias, success, intervened, fault,
     timed_out, duration_s, grader`). Summarize only after all slots are graded; produces
@@ -2049,6 +2129,36 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     single training seed when applicable, supervised bench scope `HW_LAB_SUPERVISED` and
     deployment permission NONE. Only a PROVEN post-session verdict advances the evidence
     ladder. Commit explicitly named resulting records; no remote or upload follows.
+
+### Follow-up implementation tasks and deferred scope
+
+**Task 7.51 — one-time synchronisation commissioning (not implemented).** Appendix Table 6
+and Table 5 camera glass-to-host row require a rolling QR code on the host screen, containing
+its host timestamp, decoded with OpenCV for at least 120 frames per recording camera. The
+producer must retain decoded timestamps, receive timestamps and measured render delay, report
+mean and SD per camera of receive time minus QR time minus render delay, and seal the raw
+observations, camera/USB/driver identities, date, per-stream constants and SHA-256 with a
+RECORDED exit record. A missing render-delay observation remains TBD-measure; do not invent
+one or report the screen's delay as camera-only latency. Repeat after a USB, camera or driver
+change. Document a host-clock LED variant only (monitor delay excluded); do not claim it is
+implemented. The Table 6 proprioception/actuation sinusoid and cross-correlation commissioning
+also remains deferred owner work, with its own measured constants rather than guessed offsets.
+
+**Task 7.52 — dataset data card producer (not implemented).** Design 3.7 requires a data card
+from session metadata, the admission ledger and photometric records, bound to their digests.
+Include placement box and yaw range from the overhead view, lighting IDs with lux/instrument,
+locked exposure/WB, distractors, operator, session ID, calibration hash and camera calibration
+ID. Report saved/admitted/quarantined counts from the ledger and preserve missing fields as
+unverified; never fill them with examples. Add fixture-based red/green tests for complete and
+missing metadata, digest changes and counts before implementation. Until then the owner
+retains these source records and a manually prepared card; no automatic producer is claimed.
+
+Deferred with sources: Table 8c RECOVERY operator-jog (0.5 degrees/tick) is not implemented;
+faults currently end through the e-stop procedure. Table 8b optional braked release with
+Torque_Enable=2 remains unverified under load. Phase-2 intrinsics, camera-pose contract,
+registration, retargeting and feasibility pipeline remain deferred (design 3.11 and 3.15,
+Table 10). The Block-2 ladder remains deferred (design 3.15; Table 7e), including its later
+model/episode rungs and entry gates. These are not completed local or hardware capabilities.
 
 ## Run 3 (review findings)
 
@@ -2256,7 +2366,9 @@ pilot episodes, requiring 10 episodes and 10,000 ticks. Differences reset at eac
 It seals sidecars, review labels, limits and rules; the RECORDED `block1-16-speed-caps`
 record binds the report. Freeze re-derives the report, checks the captured config digests,
 bumps `config_version` and invalidates the old clamp-warning threshold. TELEOP/AUTONOMOUS/
-PARK/RECOVERY arm ratios stay 5:3:1:1; gripper ratios remain equal, as Table 8a S6 specifies.
+PARK/RECOVERY were initially derived by shipped ratios in Run 3. Run 4 P1-1 supersedes
+that choice: Table 8b/8c keep their arm caps at 1.0 degrees/tick and gripper caps at 5;
+Table 8a S6 supplies initial mode values, not a rule to scale PARK/RECOVERY with the pilot.
 A motor with zero demonstrated p99.9 motion refuses the freeze; no positive floor is guessed.
 Both cap resolvers, single-arm PARK and hold ramps consume the per-motor values, and mode
 entry refreshes cached caps only after successful register mode entry.
@@ -2266,7 +2378,9 @@ held goal. A separate `tracking` freeze derives each motor's bound as 1.5 times 
 observed holding error from both followers, in degrees or gripper units. Normal session
 preflight refuses TBD tracking bounds. GuardedRobot compares fresh positions with the
 previous sent target and enters class-A HOLD above the bound; equality passes and HOLD does
-not recenter. Zero measured error remains zero. Partial measured maps refuse validation.
+not recenter. Run 4 D-F supersedes the original zero-error handling: a sub-encoder-step static error
+refuses freeze; arm-only bounds also include pilot in-motion error and the encoder step.
+Partial measured maps refuse validation.
 
 The commissioning limiter shortens the joint-limited step until all FK link origins,
 geometry centres and sites meet 0.25 m/s divided by the configured loop rate. Recording
@@ -2573,8 +2687,7 @@ code, tests or owner procedures; no hardware acceptance has been inferred from t
 `uv run python -m kedalion.public_text` → public text: 0 problem(s).
 
 The only new owner decision requested during Run 3 was the explicitly authorized narrow
-pre-EEM acceptance tier for calibration and payload acceptance. No additional owner choice
-was substituted. Owner STOPs remain the physical evidence/procedures, EEM sign-off and the
+pre-EEM acceptance tier for calibration and payload acceptance. D-G remains open pending pilot evidence; no envelope choice was substituted. Owner STOPs remain the physical evidence/procedures, EEM sign-off and the
 four Table 2 protection values. The D-05 negotiated-format observer, D-06/payload acceptance,
 D-E inline disconnect and wiring/bench measurements remain unverified until performed by
 the owner with the supervising human. Phase-2 intrinsics/pose-contract work remains deferred.
@@ -2588,3 +2701,34 @@ The lock, project metadata, CI, boundary tests, public-text scanner and third-pa
 are unchanged from the reviewed Run 2 commit. No neighbour repository was modified; no
 hardware, remote action or upload was executed. All 21 requested Run 3 items are committed;
 the handoff's physical procedures and owner STOPs remain ready for the owner, not executed.
+
+
+## Run 4 (real-servo review)
+
+Local-only continuation from `10726fa` (247 commits). All hardware procedures remain
+ready for the owner, not executed. D-F through D-K are the owner's binding instructions;
+D-G remains deferred until the kept-pilot dry run. Protected paths change only as authorized.
+
+### P0-1 — tracking reference, pilot bootstrap and encoder floor
+
+The detector excludes jaws, whose object contact is governed by the class-C latch. Until
+frozen it records arm error values and TRACKING_ERROR sidecar flags without HOLD, so TELEOP
+and SHADOW can collect the pilot; AUTONOMOUS still requires the freeze. The arm-only schema
+rejects grippers and incomplete maps. Tracking uses the previous applied target, not the new
+proposal. A P-only lag fake approaches half the remaining error per tick, rounds observations
+to 360/4095 degree steps, and keeps its jaw blocked at the object. Normal motion/quantized
+targets/grasp continue; a stalled arm HOLDs after crossing its measured bound.
+
+`speed_caps tracking` now requires `--hold-evidence`, `--pilot-evidence`, `--evidence-dir`
+and `--run-id` as well as `--frozen-by`. It binds the Task 7.40 and 7.39 records, rejects a
+static arm error below one encoder step, takes the D-F maximum of 1.5 times static error,
+1.5 times kept-pilot in-motion p99.9, and one encoder step. It seals source sidecars/review,
+holding capture and tracking.json, writes RECORDED block1-18-tracking-error and bumps limits.
+The old TELEOP-refusal expectation and gripper-bound assertion were replaced because they
+encoded the reviewed defects; partial-map, source integrity and version assertions remain.
+
+Red: real-servo regression set -> 6 failed (missing log event and jaw-bound lookups).
+Freeze/preflight set -> 5 failed, 11 passed (new inputs, arm-only map and pilot bootstrap).
+Green: tracking, speed-caps, guarded-device and guarded-supervision set -> 46 passed in 1.37s.
+Scoped ruff check passed; scoped format check: 7 files already formatted. The handoff freeze
+moves after Task 7.39, before the 100-episode dataset. Physical tracking remains unverified.

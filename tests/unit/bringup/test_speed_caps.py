@@ -105,10 +105,50 @@ def test_tracking_freeze_from_both_holding_captures(tmp_path):
         measured_value=100.0,
         run_id="holding",
     )
-    freeze_tracking(tmp_path, evidence, "Owner")
+    from kedalion.bringup.pilot_freeze import measure as measure_pilot
+
+    qa = tmp_path / "configs/gates/episode_qa.yaml"
+    qa.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO / "configs/gates/episode_qa.yaml", qa)
+    session = tmp_path / "session"
+    for ticks, meta in pilot():
+        ticks = [
+            t.model_copy(
+                update={
+                    "a_clamped": dict.fromkeys(KEYS, 3.0),
+                    "q_follower_deg": dict.fromkeys(KEYS, 1.0),
+                }
+            )
+            for t in ticks
+        ]
+        write_sidecar(session / "gate1" / f"episode_{meta.episode_index:06d}", ticks, meta)
+    review = tmp_path / "review.json"
+    review.write_text(json.dumps({str(i): "keep" for i in range(10)}))
+    pilot_evidence = tmp_path / "pilot"
+    measure_pilot(tmp_path, session, review, pilot_evidence, "pilot-1")
+    result = tmp_path / "tracking"
+    freeze_tracking(
+        tmp_path,
+        result,
+        "Owner",
+        hold_evidence=evidence,
+        pilot_evidence=pilot_evidence,
+        run_id="tracking-1",
+    )
     cfg = LimitsConfig.from_yaml(tmp_path / "configs/safety/limits.yaml")
-    assert cfg.tracking_error["left_shoulder_pan"] == pytest.approx(1.5 * 10 * 360 / 4095)
-    assert cfg.tracking_error["right_gripper"] == pytest.approx(1.5 * 0.5)
+    assert cfg.tracking_error["left_shoulder_pan"] == pytest.approx(1.5 * 2.0)
+    assert "right_gripper" not in cfg.tracking_error
+    report = json.loads((result / "tracking.json").read_bytes())
+    assert report["static"]["left_shoulder_pan"] == pytest.approx(10 * 360 / 4095)
+    assert report["motion_p999"]["left_shoulder_pan"] == 2.0
+    from kedalion.exit_criteria import exit_record_path, load_exit_record
+
+    record = load_exit_record(exit_record_path(tmp_path, "block1-18-tracking-error"))
+    assert record.outcome == "RECORDED"
+    assert (
+        cfg.config_version
+        != LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml").config_version
+    )
 
 
 def test_limits_refuse_partial_measured_maps():
@@ -116,7 +156,38 @@ def test_limits_refuse_partial_measured_maps():
     from pydantic import ValidationError
 
     data = yaml.safe_load((REPO / "configs/safety/limits.yaml").read_text())
-    with pytest.raises(ValidationError, match="every motor"):
+    with pytest.raises(ValidationError, match="every arm motor"):
         LimitsConfig.model_validate(data | {"tracking_error": {"left_elbow_flex": 1.0}})
     with pytest.raises(ValidationError, match="every mode"):
         LimitsConfig.model_validate(data | {"measured_caps": {"TELEOP": dict.fromkeys(KEYS, 1.0)}})
+
+
+def test_tracking_refuses_sub_encoder_static_error():
+    from kedalion.bringup.speed_caps import tracking_report
+    from kedalion.safety.config import load_yaml
+
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    captures = {
+        arm: {
+            "lifted": dict.fromkeys(JOINTS, 2000),
+            "position": [dict.fromkeys(JOINTS, 2000)],
+            "calibration": {m: {"range_min": 1000, "range_max": 3000} for m in JOINTS},
+        }
+        for arm in limits.park.rest_pose
+    }
+    with pytest.raises(ValueError, match="encoder step"):
+        tracking_report(
+            captures,
+            pilot(),
+            {str(i): "keep" for i in range(10)},
+            limits,
+            load_yaml(REPO / RULES)["speed_caps"],
+        )
+
+
+def test_tracking_map_contains_arm_joints_only():
+    data = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml").model_dump()
+    arms = {k: 1.0 for k in KEYS if not k.endswith("gripper")}
+    assert LimitsConfig.model_validate(data | {"tracking_error": arms}).tracking_error == arms
+    with pytest.raises(ValueError, match="arm motor"):
+        LimitsConfig.model_validate(data | {"tracking_error": dict.fromkeys(KEYS, 1.0)})

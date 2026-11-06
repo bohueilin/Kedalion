@@ -13,7 +13,6 @@ from typing import Literal
 
 from pydantic import (
     Field,
-    NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
     field_validator,
@@ -85,7 +84,7 @@ class LimitsConfig(FrozenModel):
     loop_hz: PositiveInt
     modes: dict[str, ModeCaps]
     measured_caps: dict[str, dict[str, PositiveFloat]] | Literal["TBD-measure"] = "TBD-measure"
-    tracking_error: dict[str, NonNegativeFloat] | Literal["TBD-measure"] = "TBD-measure"
+    tracking_error: dict[str, PositiveFloat] | Literal["TBD-measure"] = "TBD-measure"
     commissioning_keypoint_m_s: PositiveFloat
     clamp_monitor: ClampMonitorConfig
     hold: HoldConfig
@@ -106,8 +105,10 @@ class LimitsConfig(FrozenModel):
             for arm, values in self.park.rest_pose.items()
             for m in values
         }
-        if isinstance(self.tracking_error, dict) and set(self.tracking_error) != motors:
-            raise ValueError("tracking_error needs every motor of both followers")
+        if isinstance(self.tracking_error, dict) and set(self.tracking_error) != {
+            m for m in motors if not is_gripper(m)
+        }:
+            raise ValueError("tracking_error needs every arm motor of both followers, no grippers")
         if isinstance(self.measured_caps, dict):
             if set(self.measured_caps) != set(MODES):
                 raise ValueError("measured_caps needs every mode")
