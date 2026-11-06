@@ -168,8 +168,12 @@ def _sourced_content(thresholds: Gate2Thresholds) -> PromotionContent:
     return content
 
 
-def _evaluate_content(tmp_path, content, thresholds):
+def _evaluate_content(tmp_path, content, thresholds, *, chunks=True):
     bundle = write_promotion(tmp_path, content)
+    if chunks and any(row.get("source") for row in content.ticks):
+        (bundle / "chunks.jsonl").write_text(
+            json.dumps(dict(chunk=0, t_start=0, t_end=400_000_000)) + "\n"
+        )
     write_manifest(bundle)
     write_sha256sums(bundle)
     return evaluate_promotion(bundle, thresholds)
@@ -257,3 +261,43 @@ def test_legacy_tick_gap_keeps_archived_finding_text(tmp_path, thresholds):
     content.ticks[0]["tick"] = 1
     result = _evaluate_content(tmp_path, content, thresholds)
     assert result.findings[0].message == "ticks.jsonl tick indices are not 0..n-1 in order"
+
+
+def _sourced_with_chunks(tmp_path, thresholds, durations):
+    content = _sourced_content(thresholds)
+    # Keep these tests about hard turnaround, not the diagnostic divergence finding.
+    for row in content.ticks:
+        row["shadow_divergence"] = False
+    bundle = write_promotion(tmp_path, content)
+    (bundle / "chunks.jsonl").write_text(
+        "".join(
+            json.dumps(dict(chunk=i, t_start=0, t_end=round(s * 1e9))) + "\n"
+            for i, s in enumerate(durations)
+        )
+    )
+    write_manifest(bundle)
+    write_sha256sums(bundle)
+    return evaluate_promotion(bundle, thresholds)
+
+
+@pytest.mark.parametrize(
+    "durations, verdict, over", [([0.40, 0.41], "PROVEN", 0), ([0.40, 0.43], "NOT_PROVEN", 1)]
+)
+def test_shadow_chunk_turnaround_has_own_denominator_and_hard_budget(
+    tmp_path, thresholds, durations, verdict, over
+):
+    result = _sourced_with_chunks(tmp_path, thresholds, durations)
+    assert result.verdict.value == verdict
+    assert result.measurements["chunk_turnaround_n"] == 2
+    assert result.measurements["chunk_turnaround_over_budget_n"] == over
+    assert result.measurements["chunk_turnaround_budget_s"] == pytest.approx(0.5 * 25 / 30)
+    assert result.measurements["latency_source"] == "AUTONOMOUS_LOOP_BENCH hold-still stub"
+    assert "learned-policy inference" in result.measurements["latency_omitted"]
+    if over:
+        assert result.driving_finding == "chunk_turnaround.budget"
+
+
+def test_explicit_promotion_refuses_missing_chunk_turnaround(tmp_path, thresholds):
+    result = _evaluate_content(tmp_path, _sourced_content(thresholds), thresholds, chunks=False)
+    assert result.verdict is Gate2Verdict.NOT_PROVEN
+    assert "chunk_turnaround.sample_size" in {f.id for f in result.findings}

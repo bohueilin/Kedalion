@@ -60,7 +60,9 @@ class BusRead(_Record):
     #: Status register (address 65) per motor when polled in this tick, else None.
     status: dict[str, NonNegativeInt] | None = None
     #: Error byte of existing motor reply packets; absent only in older sidecars.
-    packet_error: dict[str, NonNegativeInt] | None = None
+    packet_error: dict[str, NonNegativeInt] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CameraTick(_Record):

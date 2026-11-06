@@ -20,7 +20,7 @@ its `calibration_hash` is `kedalion.bringup.eval_bundle.rig_calibration_hash` of
 **Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
 (Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
 on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session and a separate AUTONOMOUS stub
-loop-bench, bound to the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
+loop-bench; the packet identity is bound to the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
 `S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
 `selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
 start of this session) and `8e-row5-01-camera-freeze` (20 `selftest camera-freeze`
@@ -113,7 +113,17 @@ PolicyFeed using AUTONOMOUS registers/caps, the nominal limiter, cage, pedal, ca
 1 Hz Status/telemetry, with no leader reads. It is a bounded commissioning stub in
 TELEOP_RECORD, not permission to run a learned policy before promotion. Handoff step 41
 lists its current-session preconditions and commands. The required sealed `--loop-bench`
-input supplies AUTONOMOUS_LOOP_BENCH ticks to Gate 2 latency; SHADOW ticks supply only
-divergence, and SHADOW chunks supply envelope replay. Each source keeps its own tick count.
+input supplies AUTONOMOUS_LOOP_BENCH ticks to Gate 2 latency; SHADOW ticks supply
+divergence, and SHADOW chunks supply envelope replay and measured chunk turnaround. Each
+source keeps its own tick count. Measurements name
+`latency_source: AUTONOMOUS_LOOP_BENCH hold-still stub`: refill ticks carry real observation bytes
+through the rollout's payload builder, but omit learned-policy inference, motion-dependent
+servo/bus load and rollout dataset/video work after Goal_Position writes. Binding checkpoint
+identity does not make this a measurement of learned-checkpoint loop latency. D-N adds a
+hard SHADOW chunk-turnaround gate (`t_end - t_start`) at Table 5's
+`0.5 × n_action_steps / fps` budget (approximately 0.42 s for 25 actions at 30 Hz).
+The chunk denominator and over-budget count are separate; every measured chunk must fit.
+The promotion claim covers replayed SHADOW envelope/divergence, stub L_loop and observed
+SHADOW chunk turnaround.
 The promotion bundle binds both execution packets and refuses mismatched configs, USB map,
 calibration, task or checkpoint. The bench is ready for the owner, not executed.

@@ -49,27 +49,11 @@ ACT = "kedalion.lerobot_adapters.act_policy:act_chunks"
 def _dataset(args: argparse.Namespace, inner: Any, recording: Any):
     """The slot's rollout dataset, features as lerobot's record() builds them."""
     from lerobot.configs.video import RGBEncoderConfig
-    from lerobot.datasets import (
-        LeRobotDataset,
-        aggregate_pipeline_dataset_features,
-        create_initial_features,
-    )
-    from lerobot.processor import make_default_processors
-    from lerobot.utils.feature_utils import combine_feature_dicts
+    from lerobot.datasets import LeRobotDataset
 
-    t_proc, _, o_proc = make_default_processors()
-    features = combine_feature_dicts(
-        aggregate_pipeline_dataset_features(
-            pipeline=t_proc,
-            initial_features=create_initial_features(action=inner.action_features),
-            use_videos=True,
-        ),
-        aggregate_pipeline_dataset_features(
-            pipeline=o_proc,
-            initial_features=create_initial_features(observation=inner.observation_features),
-            use_videos=True,
-        ),
-    )
+    from kedalion.lerobot_adapters.policy_payload import dataset_features
+
+    features = dataset_features(inner)
     return LeRobotDataset.create(
         args.repo_id,
         args.fps,
@@ -200,9 +184,9 @@ def main(argv=None) -> int:
     root = Path(args.root)
     block1 = Block1Config.from_yaml(root / "configs/bringup/block1.yaml")
     import yaml
-    from lerobot.utils.constants import OBS_STR
-    from lerobot.utils.feature_utils import build_dataset_frame
     from lerobot.utils.utils import init_logging
+
+    from kedalion.lerobot_adapters.policy_payload import observation_payload
 
     init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
     config = KedalionGuardedConfig(
@@ -253,7 +237,7 @@ def main(argv=None) -> int:
             refill_at=int(block1.chunk_inference.budget_factor * n),  # Table 5
             grace_ticks=round(robot.supervisor.cfg.policy_grace_s * loop_hz),
             blend=block1.policy_feed.blend,  # design 3.5 temporal blend (Table 5)
-            payload=lambda obs: build_dataset_frame(dataset.features, obs, prefix=OBS_STR),
+            payload=observation_payload(inner),
         )
         rt = block1.policy_feed
         _, granted = clocked(

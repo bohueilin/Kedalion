@@ -538,11 +538,13 @@ def _still(robot: Any) -> dict[str, float]:
     return {k: float(v) for k, v in robot.get_observation().items() if k in robot.action_features}
 
 
-def _stub_feed(root: Path, supervisor: Supervisor, target: dict, block1) -> PolicyFeed:
+def _stub_feed(root: Path, supervisor: Supervisor, target: dict, block1, robot) -> PolicyFeed:
     """The hold-still stub in a policy process behind the rollout driver's PolicyFeed."""
     from kedalion.bringup.policy_link import PolicyLink
     from kedalion.lerobot_adapters.kedalion_guarded import follower_ranges
+    from kedalion.lerobot_adapters.policy_payload import observation_payload
 
+    payload = observation_payload(robot)
     n = block1.policy_feed.n_action_steps
     stub = {"target": target, "n_action_steps": n}
     link = PolicyLink("kedalion.bringup.policy_link:hold_still", stub)
@@ -554,7 +556,7 @@ def _stub_feed(root: Path, supervisor: Supervisor, target: dict, block1) -> Poli
         refill_at=int(block1.chunk_inference.budget_factor * n),  # Table 5: 0.5 x n_action_steps
         grace_ticks=round(supervisor.cfg.policy_grace_s * supervisor.liveness.loop_hz),
         blend=block1.policy_feed.blend,  # the rollout driver's temporal blend (design 3.5)
-        payload=lambda obs: {},  # the stub needs no observation
+        payload=payload,  # include the rollout refill observation bytes in timing
     )
 
 
@@ -640,7 +642,7 @@ def loop_bench(args: argparse.Namespace) -> int:
             packet = write_session_provenance(
                 root, session, args.session_id, authorization, args.supervising_human, checkpoint
             )
-            feed = _stub_feed(root, supervisor, _still(robot), block1)
+            feed = _stub_feed(root, supervisor, _still(robot), block1, robot)
         robot.idle()
         loop_hz = supervisor.liveness.loop_hz
         pacer = Pacer(NS_PER_S // loop_hz)
@@ -722,7 +724,7 @@ def stall(args: argparse.Namespace) -> int:
     random.Random(args.seed).shuffle(schedule)
     feed = None
     try:  # a policy process that never starts still ends in the e-stop prompt and HB,STOP
-        feed = _stub_feed(Path(args.root), supervisor, _still(robot), block1)
+        feed = _stub_feed(Path(args.root), supervisor, _still(robot), block1, robot)
         trials = _on_clock(
             lambda wait: run_stalls(
                 robot,
@@ -849,7 +851,7 @@ def policy_death(args: argparse.Namespace) -> int:
             lambda wait: run_deaths(
                 robot,
                 supervisor,
-                lambda: _stub_feed(Path(args.root), supervisor, target, block1),
+                lambda: _stub_feed(Path(args.root), supervisor, target, block1, robot),
                 guards,
                 kill_after,
                 wait=wait,
@@ -995,7 +997,7 @@ def cage_chunk(args: argparse.Namespace) -> int:
     try:  # a refusal still ends in the e-stop prompt and HB,STOP
         if robot.cage(target) == "HOLD":
             raise SystemExit(f"the resting pose gets a cage HOLD (S9); no probe from it: {target}")
-        feed = _stub_feed(Path(args.root), supervisor, target, block1)
+        feed = _stub_feed(Path(args.root), supervisor, target, block1, robot)
         trials = _on_clock(
             lambda wait: run_cage_chunks(
                 robot,

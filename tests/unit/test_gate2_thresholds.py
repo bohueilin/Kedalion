@@ -12,7 +12,9 @@ CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "promotion.
 
 def test_values_carry_their_appendix_numbers() -> None:
     t = Gate2Thresholds.from_yaml(CONFIG)
-    assert t.gate_thresholds_version == 2  # row-6 optional class added; digest version bumped
+    assert (
+        t.gate_thresholds_version == 3
+    )  # D-N chunk turnaround budget added; digest version bumped
     assert (t.promotion.latency.p50_max_ms, t.promotion.latency.p99_max_ms) == (
         8.0,
         20.0,

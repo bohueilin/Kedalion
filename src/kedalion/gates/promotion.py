@@ -1,9 +1,12 @@
-"""Gate 2 promotion verdict: "within envelope and latency budget", never task competence.
+"""Gate 2: replayed SHADOW envelope, stub loop latency and SHADOW chunk turnaround.
 
-A pure function of stored bytes (Table 8d guard 1). It reads four files:
+These measurements do not establish checkpoint-dependent autonomous-loop timing or task competence.
+
+A pure function of stored bytes (Table 8d guard 1). Its legacy format reads four files:
 promotion.json (PromotionHeader), ticks.jsonl (TickRecord per supervisor tick),
 envelope.jsonl (EnvelopeFrame per replayed frame) and injections.jsonl (InjectionRecord per
-injected fault). INVALID_EVIDENCE on a digest, sidecar or threshold-version mismatch; NOT_PROVEN on
+injected fault). Explicit-source bundles also carry chunks.jsonl with SHADOW turnaround
+intervals. INVALID_EVIDENCE on a digest, sidecar or threshold-version mismatch; NOT_PROVEN on
 any envelope, latency or watchdog failure; SHADOW divergence caps the verdict at CONDITIONAL.
 """
 
@@ -24,6 +27,7 @@ from kedalion.gates.gate2_common import (
     run_gate,
 )
 from kedalion.gates.gate2_thresholds import (
+    ChunkTurnaroundThresholds,
     EnvelopeThresholds,
     Gate2Thresholds,
     InjectionThresholds,
@@ -62,6 +66,14 @@ class TickRecord(_Record):
     tick: Annotated[int, Field(ge=0)]
     l_loop_ms: Annotated[float, Field(ge=0.0)]
     shadow_divergence: bool
+
+
+class ChunkRecord(_Record):
+    """One SHADOW prediction's off-loop interval, using the captured monotonic nanoseconds."""
+
+    chunk: Annotated[int, Field(ge=0)]
+    t_start: Annotated[int, Field(ge=0)]
+    t_end: Annotated[int, Field(ge=0)]
 
 
 class EnvelopeFrame(_Record):
@@ -109,6 +121,35 @@ def _latency(
     if p99 > limits.p99_max_ms:
         findings.append(_hard("latency.p99", f"L_loop p99 {p99} ms > {limits.p99_max_ms} ms"))
     return findings
+
+
+def _chunk_turnaround(
+    rows: list[ChunkRecord], limits: ChunkTurnaroundThresholds, out: dict[str, Any]
+) -> list[Finding]:
+    if [row.chunk for row in rows] != list(range(len(rows))) or any(
+        row.t_end < row.t_start for row in rows
+    ):
+        raise InvalidEvidence(
+            "chunk_turnaround.sequence", "chunk indices or timestamps are invalid"
+        )
+    values = [(row.t_end - row.t_start) / 1_000_000_000 for row in rows]  # ns -> seconds
+    over = sum(value > limits.budget_s for value in values)
+    out.update(
+        chunk_turnaround_n=len(rows),
+        chunk_turnaround_budget_s=limits.budget_s,
+        chunk_turnaround_over_budget_n=over,
+        chunk_turnaround_max_s=max(values, default=None),
+    )
+    if not rows:
+        return [_hard("chunk_turnaround.sample_size", "no measured SHADOW chunks")]
+    if over:
+        return [
+            _hard(
+                "chunk_turnaround.budget",
+                f"{over}/{len(rows)} SHADOW chunks exceed {limits.budget_s} s",
+            )
+        ]
+    return []
 
 
 def _envelope(
@@ -264,6 +305,22 @@ def _evaluate(
         *_injections(injections, limits.injections, measurements),
         *_shadow(shadow_ticks, limits.shadow, measurements),
     ]
+    if explicit:
+        measurements.update(
+            latency_source="AUTONOMOUS_LOOP_BENCH hold-still stub",
+            latency_omitted=[
+                "learned-policy inference",
+                "motion-dependent servo/bus load",
+                "rollout dataset/video work after Goal_Position write",
+            ],
+            promotion_scope="replayed SHADOW envelope; stub L_loop; SHADOW chunk turnaround",
+        )
+        chunks = (
+            read_jsonl(bundle_dir, "chunks.jsonl", ChunkRecord)
+            if (bundle_dir / "chunks.jsonl").is_file()
+            else []
+        )
+        findings += _chunk_turnaround(chunks, limits.chunk_turnaround, measurements)
     if explicit and not shadow_ticks:
         findings.append(_hard("shadow.sample_size", "ticks.jsonl holds no SHADOW ticks"))
     return findings, measurements

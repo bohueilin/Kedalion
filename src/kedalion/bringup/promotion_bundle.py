@@ -1,12 +1,13 @@
 """Promotion bundle producer: G3's promotion gate input, built from stored session evidence.
 
-Appendix Table 8d guard 1 (claim under test: "within envelope and latency budget", never task
-competence). Inputs, all stored bytes:
+Appendix Table 8d guard 1 and D-N: replayed SHADOW envelope, hold-still stub loop latency
+and measured SHADOW chunk turnaround; never task competence. Inputs, all stored bytes:
 
 - shadow.json of a supervised SHADOW session (kedalion.bringup.shadow.shadow_record): one entry
   per supervisor tick with t_loop_start and t_send_end (perf_counter_ns; Table 7d L_loop = tick
   start to the return of the Goal_Position sync-write), the predicted chunks, the human actions
-  and the checkpoint's SHA-256;
+  and the checkpoint's SHA-256; chunk t_end minus t_start is checked against the configured
+  Table 5 off-loop budget independently of the loop-bench latency;
 - a sealed AUTONOMOUS loop-bench session with the hold-still stub and no leader reads: its
   L_loop supplies the latency denominator; SHADOW supplies the divergence denominator;
 - an envelope check of every predicted action frame: G6's replay gate (joint ranges, contacts,
@@ -14,7 +15,8 @@ competence). Inputs, all stored bytes:
 - Table 8e injection logs: the injections.jsonl attachment (one G3 InjectionRecord per line) of
   sealed evidence directories, each bound to a committed 8e-row exit record by its SHA256SUMS.
 
-Output, in a new directory: promotion.json, ticks.jsonl, envelope.jsonl, injections.jsonl (G3's
+Output, in a new directory: promotion.json, ticks.jsonl, chunks.jsonl, envelope.jsonl,
+injections.jsonl (G3's
 PromotionHeader, TickRecord, EnvelopeFrame, InjectionRecord) and steps.jsonl (G2 hash chain
 naming the SHADOW record, the envelope check's inputs (SHA-256 of the sim config, the joint
 mapping and each calibration file; the base offset, yaw and payload) and every injection log
@@ -215,7 +217,17 @@ def write_promotion_bundle(
 ) -> dict[str, Any]:
     """Write and seal the bundle; returns the stored verdict (G3's evaluate_promotion)."""
     from kedalion.bringup.loop_bench import load_bench
+    from kedalion.safety.liveness import LivenessConfig
 
+    block1 = Block1Config.from_yaml(Path(root) / "configs/bringup/block1.yaml")
+    live = LivenessConfig.from_yaml(Path(root) / "configs/safety/liveness.yaml")
+    budget = thresholds.promotion.chunk_turnaround
+    if (block1.chunk_inference.budget_factor, block1.policy_feed.n_action_steps, live.loop_hz) != (
+        budget.budget_factor,
+        budget.n_action_steps,
+        budget.fps,
+    ):
+        raise ValueError("runtime chunk budget differs from Gate 2 thresholds")
     shadow_bytes = Path(shadow_path).read_bytes()
     record = ShadowRecord.model_validate_json(shadow_bytes)
     packet = _shadow_packet(record, session_dir)
@@ -223,6 +235,10 @@ def write_promotion_bundle(
     for field in ("configs", "usb_map", "calibration_manifest"):
         if bench_packet["hardware_snapshot"].get(field) != packet["hardware_snapshot"].get(field):
             raise ValueError(f"loop-bench and SHADOW {field} snapshots differ")
+    for rel in ("configs/bringup/block1.yaml", "configs/safety/liveness.yaml"):
+        captured = packet["hardware_snapshot"]["configs"].get(rel, {})
+        if captured.get("sha256") != sha256_hex((Path(root) / rel).read_bytes()):
+            raise ValueError(f"captured chunk budget config differs or is missing: {rel}")
     for field in ("task", "checkpoint_digest"):
         if bench_packet["authorization"][field] != packet["authorization"][field]:
             raise ValueError(f"loop-bench and SHADOW authorized {field} differ")
@@ -238,6 +254,10 @@ def write_promotion_bundle(
     (bundle_dir / "promotion.json").write_bytes(canonical_json_bytes(header) + b"\n")
     _write_jsonl(
         bundle_dir / "ticks.jsonl", [*tick_rows(record, divergence_limit), *bench["ticks"]]
+    )
+    _write_jsonl(
+        bundle_dir / "chunks.jsonl",
+        [dict(chunk=i, t_start=c.t_start, t_end=c.t_end) for i, c in enumerate(record.chunks)],
     )
     _write_jsonl(bundle_dir / "envelope.jsonl", frames)
     _write_jsonl(bundle_dir / "injections.jsonl", injections)

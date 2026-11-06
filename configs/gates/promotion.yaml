@@ -1,13 +1,17 @@
 # Gate 2 thresholds: promotion verdict and post-session verdict over EVAL_ROLLOUT.
 # Every value line cites its appendix row or says TBD-measure. Any edit bumps
 # gate_thresholds_version; bundles and ExperimentSpecs bind the digest of the parsed content.
-gate_thresholds_version: 2  # Table 8d guard 1: verdict bound to the gate_thresholds version
+gate_thresholds_version: 3  # Table 8d guard 1: verdict bound to the gate_thresholds version
 promotion:
   latency:
     field: l_loop_ms  # Table 7d L_loop: tick_start -> return of the Goal_Position sync-write
     p50_max_ms: 8.0  # Table 5 row "Autonomous tick total, chunked path", p50 target (computed)
     p99_max_ms: 20.0  # Table 5 same row, p99 target (computed)
     min_ticks: 10000  # Table 9 Deliverable 2 and Table 5 liveness note: >= 10,000 ticks
+  chunk_turnaround:
+    budget_factor: 0.5  # Table 5: off-loop turnaround <= 0.5 x n_action_steps / fps; D-N
+    n_action_steps: 25  # Table 4a ACT lab v1.0; Table 5 chunked loop budget
+    fps: 30  # Table 5 control loop rate; D-N turnaround denominator
   envelope:
     max_violating_frames: 0  # Table 8d guard 1 claim "within envelope"; Table 9 Deliverable 1 replay gate
   injections:

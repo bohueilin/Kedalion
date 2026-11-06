@@ -24,6 +24,16 @@ class LatencyThresholds(_Config):
     min_ticks: Annotated[int, Field(ge=1)]
 
 
+class ChunkTurnaroundThresholds(_Config):
+    budget_factor: Annotated[float, Field(gt=0.0)]
+    n_action_steps: Annotated[int, Field(ge=1)]
+    fps: Annotated[int, Field(ge=1)]
+
+    @property
+    def budget_s(self) -> float:
+        return self.budget_factor * self.n_action_steps / self.fps
+
+
 class EnvelopeThresholds(_Config):
     max_violating_frames: Annotated[int, Field(ge=0)]
 
@@ -52,6 +62,7 @@ class ShadowThresholds(_Config):
 
 class PromotionThresholds(_Config):
     latency: LatencyThresholds
+    chunk_turnaround: ChunkTurnaroundThresholds
     envelope: EnvelopeThresholds
     injections: InjectionThresholds
     shadow: ShadowThresholds

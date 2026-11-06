@@ -115,9 +115,18 @@ def test_tick_rows_keep_the_tap_ticks_and_flag_divergence():
 
 @pytest.fixture
 def root(tmp_path, hw_packet):
-    for rel in ("tools/verify_bundle.py", str(DEFAULT_THRESHOLDS_PATH)):
+    for rel in (
+        "tools/verify_bundle.py",
+        str(DEFAULT_THRESHOLDS_PATH),
+        "configs/bringup/block1.yaml",
+        "configs/safety/liveness.yaml",
+    ):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, tmp_path / rel)
+    for rel in ("configs/bringup/block1.yaml", "configs/safety/liveness.yaml"):
+        hw_packet["hardware_snapshot"]["configs"][rel] = {
+            "sha256": hashlib.sha256((tmp_path / rel).read_bytes()).hexdigest()
+        }
     hw_packet["captured_at_utc"] = CAPTURED
     (tmp_path / "provenance_fixture.json").write_text(json.dumps(hw_packet))
     loop_bench_file(tmp_path)
@@ -200,7 +209,10 @@ INPUTS = {"sim_config_sha256": "e" * 64, "payload_kg": 0.0}  # synthetic envelop
 
 
 def shadow_file(tmp_path, fake_bimanual, step_clock, predicted=ACTION):
-    """A real ShadowTap over the fakes for min_ticks ticks; one chunk (the worker is held)."""
+    """A real ShadowTap for 100 ticks; its held worker completes inside the chunk budget.
+
+    Loop-bench supplies the independent 10000-tick latency sample.
+    """
     release = threading.Event()
 
     def predict(obs):
@@ -208,7 +220,7 @@ def shadow_file(tmp_path, fake_bimanual, step_clock, predicted=ACTION):
         return [dict(predicted)] * 3
 
     tap = ShadowTap(fake_bimanual, predict, clock=step_clock)
-    for _ in range(THRESHOLDS.promotion.latency.min_ticks):
+    for _ in range(100):
         tap.get_observation()
         tap.send_action(dict(ACTION))
     release.set()
@@ -567,3 +579,70 @@ def test_envelope_check_flags_a_frame_and_names_its_inputs(tmp_path, monkeypatch
     pan = math.degrees(0.6)  # G6's test pose: the fixed jaws interpenetrate
     swung = frame | {"left_shoulder_pan.pos": pan, "right_shoulder_pan.pos": -pan}
     assert "cage:gripper_gripper" in check(swung)
+
+
+def test_hardware_bundle_keeps_shadow_chunk_times_and_reports_latency_scope(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    bundle, verdict = build(root, tmp_path, fake_bimanual, step_clock)
+    shadow = json.loads((tmp_path / "session/shadow.json").read_bytes())
+    chunks = [json.loads(line) for line in (bundle / "chunks.jsonl").read_bytes().splitlines()]
+    assert chunks == [
+        dict(chunk=i, t_start=c["t_start"], t_end=c["t_end"])
+        for i, c in enumerate(shadow["chunks"])
+    ]
+    assert verdict["measurements"]["chunk_turnaround_n"] == len(shadow["chunks"])
+    assert verdict["measurements"]["latency_source"] == "AUTONOMOUS_LOOP_BENCH hold-still stub"
+    assert "learned-policy inference" in verdict["measurements"]["latency_omitted"]
+
+
+@pytest.mark.parametrize(
+    "config,key",
+    [
+        ("configs/bringup/block1.yaml", "n_action_steps"),
+        ("configs/bringup/block1.yaml", "budget_factor"),
+        ("configs/safety/liveness.yaml", "loop_hz"),
+    ],
+)
+def test_bundle_refuses_runtime_budget_different_from_gate_thresholds(
+    root, tmp_path, fake_bimanual, step_clock, config, key
+):
+    import yaml
+
+    path = root / config
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = yaml.safe_load((REPO / config).read_bytes())
+    section = (
+        data["policy_feed"]
+        if key == "n_action_steps"
+        else data["chunk_inference"]
+        if key == "budget_factor"
+        else data
+    )
+    section[key] *= 2
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError, match="chunk budget"):
+        build(root, tmp_path, fake_bimanual, step_clock)
+    assert not (root / "bundle").exists()
+
+
+@pytest.mark.parametrize("config", ["configs/bringup/block1.yaml", "configs/safety/liveness.yaml"])
+def test_bundle_refuses_same_old_runtime_config_in_both_captures(
+    root, tmp_path, fake_bimanual, step_clock, config
+):
+    path = root / "provenance_fixture.json"
+    packet = json.loads(path.read_bytes())
+    packet["hardware_snapshot"]["configs"][config] = {"sha256": "0" * 64}
+    path.write_bytes(canonical_json_bytes(packet) + b"\n")
+    bench = root / "loop-bench"
+    packet["session_id"] = "bench-1"
+    raw = canonical_json_bytes(packet) + b"\n"
+    (bench / "provenance.json").write_bytes(raw)
+    capture = json.loads((bench / "loop_bench.json").read_bytes())
+    capture["execution"]["provenance_sha256"] = hashlib.sha256(raw).hexdigest()
+    (bench / "loop_bench.json").write_bytes(canonical_json_bytes(capture) + b"\n")
+    write_manifest(bench)
+    write_sha256sums(bench)
+    with pytest.raises(ValueError, match="captured chunk budget config"):
+        build(root, tmp_path, fake_bimanual, step_clock)
+    assert not (root / "bundle").exists()
