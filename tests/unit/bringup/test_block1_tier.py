@@ -259,8 +259,11 @@ def test_block1_cli_eem_tier_with_zone_and_session_estop(args, module):
         target.main(argv)
 
 
-@pytest.mark.parametrize("module,fn", [("block1_hw", "calibrate"), ("torque_hw", "payload_gate")])
-def test_only_powered_acceptance_commands_pass_pre_eem_gate(args, monkeypatch, module, fn):
+@pytest.mark.parametrize(
+    "module,fn",
+    [("block1_hw", "calibrate"), ("torque_hw", "payload_gate"), ("block1_hw", "joint_map")],
+)
+def test_acceptance_commands_pass_pre_eem_gate(args, monkeypatch, module, fn):
     from kedalion.bringup.gate import require_energize
 
     write_exit_record(
@@ -275,6 +278,11 @@ def test_only_powered_acceptance_commands_pass_pre_eem_gate(args, monkeypatch, m
         require_energize(*a, **kw)
         raise GatePassed
 
+    if fn == "joint_map":
+        args.bus, args.measurements = "follower_left", "owner-measurements.json"
+        monkeypatch.setattr(
+            "kedalion.bringup.joint_map.owner_measurements", lambda *args: ({"poses": []}, {})
+        )
     monkeypatch.setattr(target, "require_energize", gate)
     with pytest.raises(GatePassed):
         getattr(target, fn)(args)

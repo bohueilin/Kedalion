@@ -1198,6 +1198,9 @@ An unsuccessful PARK retains the supervised e-stop fallback.
 
 Owner STOPs: D-G remains deferred until the kept-pilot dry run reports whether the warning
 is capped. If capped, obtain the owner's envelope decision before collecting 100 episodes.
+The tracking bound comes from TELEOP pilot registers (Acceleration 254), while AUTONOMOUS
+Acceleration 100 adds lag. Unless D-G option (a) is chosen, STOP before AUTONOMOUS runs:
+the owner decides how AUTONOMOUS-profile in-motion error is sampled; no rule is assumed.
 Task 7.50 also STOPs on a derived arm cap above the measured Goal_Velocity ceiling or a
 worst-case PARK duration above park.timeout_s; never silently clip. Tracking accepts zero static
 error with the D-F encoder-step floor (D-L). Missing Task 7.50 measured_caps means run that task
@@ -3318,3 +3321,22 @@ Independent read-only joint-map review found no concrete defect; 29 scoped tests
 in 18.53s, and 20000 analytic offset classifications matched MuJoCo FK. P1-2 source/payload
 review also found no concrete defect. The retained Run-4/5 and new producer procedure tests
 passed together: 17 passed in 0.04s. Protected paths remain unchanged from Run 4; no remote.
+
+
+### P0-1 handoff visibility follow-up
+
+The tracking-profile STOP was present in step 32 and commissioning.md; repeat it in the
+handoff's global Owner STOPs block so it is visible before any procedure. Narrow contract
+red: 1 failed in 0.03s. No detector/freeze behavior changed.
+
+
+### P1 group checkpoint
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1299 passed,
+  2 deselected in 42.04s.
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 340 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+
+The global tracking-STOP documentation follow-up passed all six Run-5 handoff contracts
+in 0.01s after this suite. No runtime/config threshold changed after the checkpoint.
