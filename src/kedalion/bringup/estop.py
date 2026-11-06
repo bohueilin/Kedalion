@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from kedalion.stats import percentile_nearest_rank
+
 CHECKS = (
     "monitor_closed_before_press",
     "monitor_opened",
@@ -37,6 +39,8 @@ class EstopResult:
     latency_ms: float | None
     per_bus_latency_ms: dict[str, float]
     detection_completion_ms: dict[str, float]
+    allowance_ms: dict[str, float]
+    healthy_read_p999_ms: dict[str, float]
 
     @property
     def failed(self) -> list[str]:
@@ -74,6 +78,9 @@ def analyze_estop_trace(events: Sequence[dict], buses: Sequence[str], max_ms: fl
     checks["monitor_opened"] = press is not None
     per_bus: dict[str, float] = {}
     completion: dict[str, float] = {}
+    healthy = {b: [(r["t1"] - r["t0"]) / 1e6 for r in reads[b] if r["ok"] is True] for b in buses}
+    allowances = {b: max(values) for b, values in healthy.items() if values}
+    p999 = {b: percentile_nearest_rank(values, 0.999) for b, values in healthy.items() if values}
     if press is not None:
         checks["buses_live_before_press"] = all(
             any(r["ok"] is True and r["t1"] <= press for r in reads[b]) for b in buses
@@ -87,10 +94,8 @@ def analyze_estop_trace(events: Sequence[dict], buses: Sequence[str], max_ms: fl
             revived |= any(r["ok"] is not False and r["t0"] > first_fail["t0"] for r in reads[b])
             # S2 bounds the silent request plus the longest observed healthy reply;
             # packet-timeout completion is informational, not a power-loss latency.
-            allowance = max(
-                (r["t1"] - r["t0"] for r in reads[b] if r["ok"] is True), default=float("inf")
-            )
-            per_bus[b] = (first_fail["t0"] - press + allowance) / 1e6
+            allowance = allowances.get(b, float("inf"))
+            per_bus[b] = (first_fail["t0"] - press) / 1e6 + allowance
             completion[b] = (first_fail["t1"] - press) / 1e6
         checks["no_revival"] = not revived and all(v != float("inf") for v in per_bus.values())
         checks["buses_dark_within_limit"] = all(v <= max_ms for v in per_bus.values())
@@ -113,4 +118,6 @@ def analyze_estop_trace(events: Sequence[dict], buses: Sequence[str], max_ms: fl
         latency_ms=latency,
         per_bus_latency_ms=finite,
         detection_completion_ms=completion,
+        allowance_ms=allowances,
+        healthy_read_p999_ms=p999,
     )

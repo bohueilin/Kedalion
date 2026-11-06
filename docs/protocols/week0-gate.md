@@ -117,7 +117,7 @@ LEDs; `uv run python -m kedalion.hardware.mcu bench --instrument <scope|logic-an
 | 10 USB map | every configured bus serial present in `ioreg -p IOUSB` | `kedalion ports map --record` |
 | 11 serial binding | every bus resolves to exactly one `/dev/cu.*` | `kedalion ports bind` |
 | 12 e-stop checks | seven S1/S2 checks on a press trace (the D-08 relay re-armed after the release, then the buses dark) | `python -m kedalion.lerobot_adapters.week0_hw estop` |
-| 13 e-stop latency | silent request start minus press plus longest successful reply duration on that bus vs 100 ms; independent bus polling (partial/inconclusive reads refuse); detection completion is informational | written by the row-12 command |
+| 13 e-stop latency | silent request start minus press plus longest successful reply duration on that bus vs 100 ms; independent bus polling with the Table 5 timeout (partial/inconclusive reads do not prove darkness); detection completion is informational | written by the row-12 command |
 | 14 firmware census | distinct firmware versions over all 24 servos | `python -m kedalion.lerobot_adapters.week0_hw firmware` |
 | 15 bus timing | p99 of two sequential follower sync_reads vs 4 ms; one RECORDED p99.9 record per follower bus | `python -m kedalion.lerobot_adapters.week0_hw bench` |
 | 16 soak | 10 minutes at 30 Hz: loop period, overruns, camera age | `python -m kedalion.lerobot_adapters.week0_hw soak` |
@@ -130,6 +130,17 @@ to 17 also take `--supervising-human "<name>"` (rows 14 to 17 refuse until rows 
 19 pass);
 the full
 invocations, preconditions and expected output are in the plan tasks that create each command.
+Rows 12/13 and each session's S2 capture apply the Table 5 serial timeout to each follower:
+the configured 10 ms floor before row 15 exists, then max(10 ms, 3 x that bus's healthy p99.9)
+from its row-15 record. An existing invalid record refuses; it does not select the floor.
+`estop_result.json` retains per-bus `serial_timeout_ms`, `allowance_ms` (the longest successful
+read in this trace), `healthy_read_p999_ms`, and informational `detection_completion_ms`.
+With staggered brown-out, some motors may still reply or emit partial bytes while others
+are already dark. Such a read waits out the packet timeout and is inconclusive; the bound
+advances to the next wholly silent request plus its healthy-reply allowance. This adds
+polling/timeout margin and can fail the 100 ms limit even when the last motor went dark
+before 100 ms. The press timestamp's host receipt latency and power-loss garbage bytes
+remain unverified: ready for the owner, not executed.
 Manual rows (01, 04, 08, 09) first seal their evidence, for example
 `uv run kedalion exit seal --evidence-dir $ARCHIVE/week0/week0-mass-1 --value mass_g=41.2
 --value scale="kitchen scale KS-1" --attach scale.jpg`, then pass the same directory to

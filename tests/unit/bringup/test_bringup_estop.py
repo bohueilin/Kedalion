@@ -126,3 +126,17 @@ def test_parallel_dark_at_15ms_with_packet_timeouts_uses_longest_healthy_reply()
     assert result.latency_ms == 19.0
     assert result.per_bus_latency_ms == dict.fromkeys(BUSES, 19.0)
     assert result.detection_completion_ms == dict.fromkeys(BUSES, 65.5)
+
+
+def test_reply_allowance_is_maximum_while_p999_is_reported_separately():
+    events = trace()
+    for bus in BUSES:
+        # One long successful read among >1000: the maximum, not p99.9, bounds replies.
+        events.extend(
+            {"src": "bus", "bus": bus, "t0": 0, "t1": MS, "ok": True} for _ in range(1000)
+        )
+        events.append({"src": "bus", "bus": bus, "t0": 0, "t1": 5 * MS, "ok": True})
+    result = analyze_estop_trace(events, BUSES, 100)
+    assert result.allowance_ms == dict.fromkeys(BUSES, 5.0)
+    assert result.healthy_read_p999_ms == dict.fromkeys(BUSES, 1.0)
+    assert result.per_bus_latency_ms == {"follower_left": 45.0, "follower_right": 65.0}

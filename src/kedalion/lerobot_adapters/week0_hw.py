@@ -17,6 +17,7 @@ import json
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from serial import Serial
@@ -26,6 +27,7 @@ from kedalion.bringup.checks import (
     bus_bench_report,
     firmware_census,
     p999_criterion,
+    serial_timeouts_s,
     soak_checks,
     velocity_unit_report,
 )
@@ -35,7 +37,12 @@ from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.timing import loop_report
-from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS, open_feetech_bus
+from kedalion.exit_criteria import exit_record_path
+from kedalion.lerobot_adapters.feetech_bus import (
+    SO101_MOTORS,
+    apply_serial_timeout,
+    open_feetech_bus,
+)
 from kedalion.safety.liveness import LivenessConfig
 
 FOLLOWERS = ("follower_left", "follower_right")
@@ -93,7 +100,12 @@ def _estop_bus_read(bus) -> dict:
     return {"ok": ok, "requested_ids": ids, "comm": comm, "received_bytes": received_bytes}
 
 
-def _capture_estop_buses(buses: dict, events: list[dict]) -> None:
+def _capture_estop_buses(
+    buses: dict,
+    events: list[dict],
+    released: threading.Event,
+    release_time: Callable[[], int | None],
+) -> None:
     """Poll independently; a timeout on one follower never delays the other's request."""
     stop = threading.Event()
     errors: list[Exception] = []
@@ -102,7 +114,6 @@ def _capture_estop_buses(buses: dict, events: list[dict]) -> None:
         after_release = 0
         try:
             while after_release < 2 and not stop.is_set():
-                released = [e["t"] for e in events if e["src"] == "operator"]
                 t0 = time.perf_counter_ns()
                 observation = _estop_bus_read(bus)
                 events.append(
@@ -114,7 +125,7 @@ def _capture_estop_buses(buses: dict, events: list[dict]) -> None:
                         **observation,
                     }
                 )
-                if released and t0 > released[0]:
+                if released.is_set() and t0 > release_time():
                     after_release += 1
         except Exception as exc:
             errors.append(exc)
@@ -139,6 +150,8 @@ def estop(args) -> int:
 
     Independent follower polls retain packet-timeout completion separately as
     detection_completion_ms. Partial responses never establish an unreadable bus.
+    Table 5's 10 ms floor applies before row 15; its per-bus derived timeout applies
+    afterward. Partial replies consume that timeout before the next silent request.
     """
     root, cfg = (
         Path(args.root),
@@ -155,9 +168,22 @@ def estop(args) -> int:
     ports = _ports(root, FOLLOWERS)
     mcu_id = load_port_identities(root / "configs/robots/ports.yaml", section="monitor")
     mcu_port = bind_ports(mcu_id, list_ports.comports())["estop_mcu"]
+    liveness = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+    timeouts = {}
+    for name in ports:
+        if exit_record_path(root, p999_criterion(name)).exists():
+            # An invalid existing record refuses; only an absent pre-row-15 record
+            # uses the Week-0 floor (D-J, appendix Table 5).
+            timeouts[name] = serial_timeouts_s(root, liveness, [name])[name]
+        else:
+            timeouts[name] = liveness.serial_timeout_floor_s
     buses = {name: open_feetech_bus(port) for name, port in ports.items()}
+    for name, bus in buses.items():
+        apply_serial_timeout(bus, timeouts[name])
     mcu = Serial(mcu_port)  # monitor() reads it; operator() writes the D-08 re-ARM to it
     events: list[dict] = []
+    released = threading.Event()
+    released_at: int | None = None
 
     def monitor() -> None:  # MCU lines M,<m>,EN,<e> and R,... (docs/protocols/week0-gate.md)
         while True:  # blocking reads; the daemon thread ends with the process
@@ -172,6 +198,7 @@ def estop(args) -> int:
                 )
 
     def operator() -> None:
+        nonlocal released_at
         input(
             "Press the e-stop now. After pressing, RELEASE the mushroom WITHOUT pressing ARM, "
             "then press Enter here: "
@@ -180,11 +207,13 @@ def estop(args) -> int:
         # that only the self-holding relay keeps the servo power off; only the ARM button restarts.
         mcu.write(b"ARM\n")
         input("D-08 relay closed again; the servo power must stay off. Press Enter: ")
-        events.append({"src": "operator", "t": time.perf_counter_ns(), "event": "released"})
+        released_at = time.perf_counter_ns()
+        events.append({"src": "operator", "t": released_at, "event": "released"})
+        released.set()
 
     threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=operator, daemon=True).start()
-    _capture_estop_buses(buses, events)
+    _capture_estop_buses(buses, events, released, lambda: released_at)
     result = analyze_estop_trace(events, list(buses), cfg.estop.max_unreadable_ms)
     evidence = Path(args.evidence_dir)
     seal_measurement(
@@ -196,6 +225,9 @@ def estop(args) -> int:
                 "latency_ms": result.latency_ms,
                 "per_bus_latency_ms": result.per_bus_latency_ms,
                 "detection_completion_ms": result.detection_completion_ms,
+                "allowance_ms": result.allowance_ms,
+                "healthy_read_p999_ms": result.healthy_read_p999_ms,
+                "serial_timeout_ms": {name: value * 1000 for name, value in timeouts.items()},
             },
         },
     )
