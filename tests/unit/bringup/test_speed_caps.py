@@ -304,3 +304,37 @@ def test_slow_motor_keeps_shipped_park_and_recovery_caps():
         assert report["caps"][mode]["left_elbow_flex"] == 1.0
         assert report["caps"][mode]["right_gripper"] == 5.0
     assert report["park_worst_s"]["left_elbow_flex"] == limits.park.still_s
+
+
+def test_speed_cli_returns_refusal_for_unmeasured_velocity(tmp_path, capsys):
+    from kedalion.bringup.speed_caps import main
+
+    for rel in (RULES, "configs/safety/limits.yaml", "configs/safety/registers.yaml"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, target)
+    session = tmp_path / "session"
+    for ticks, meta in pilot():
+        write_sidecar(session / "gate1" / f"episode_{meta.episode_index:06d}", ticks, meta)
+    review = session / "review.json"
+    review.write_text(json.dumps({str(i): "keep" for i in range(10)}))
+    assert (
+        main(
+            [
+                "measure",
+                "--root",
+                str(tmp_path),
+                "--session-dir",
+                str(session),
+                "--review",
+                str(review),
+                "--evidence-dir",
+                str(tmp_path / "evidence"),
+                "--run-id",
+                "missing-velocity",
+            ]
+        )
+        == 2
+    )
+    assert "Goal_Velocity" in capsys.readouterr().out
+    assert not (tmp_path / "evidence").exists()

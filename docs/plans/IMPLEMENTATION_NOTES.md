@@ -2943,3 +2943,11 @@ now carry those required fields; all earlier count and failure assertions remain
 3 failed, 10 passed. Green slew/injection set: 27 passed in 0.44s. Ruff check passed and
 327 files already formatted. This closes the same P2-1 requirement at both capture and
 recording boundaries.
+
+
+### P1-1 follow-up — unmeasured prerequisite CLI refusal
+
+A missing Goal_Velocity freeze already stopped derivation, but NotMeasuredError escaped the
+CLI's refusal handler. Added a regression (1 failed in 1.05s), then handled that typed refusal
+as exit 2 without creating evidence. Green speed set: 9 passed in 1.85s; lint passed and
+327 files already formatted. No threshold or expectation was relaxed.

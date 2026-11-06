@@ -18,7 +18,7 @@ from kedalion.bringup.pilot_freeze import sealed_episodes
 from kedalion.bringup.torque_caps import HOLD
 from kedalion.evidence.canonical import sha256_hex
 from kedalion.gates.episode_qa import load_sidecar
-from kedalion.safety.config import load_yaml, measured
+from kedalion.safety.config import NotMeasuredError, load_yaml, measured
 from kedalion.safety.limiter import LimitsConfig, is_gripper
 from kedalion.safety.units import RESOLUTION, RawCodec
 from kedalion.stats import percentile_nearest_rank
@@ -310,7 +310,7 @@ def main(argv=None):
             )
             fn = freeze_speed if args.cmd == "freeze" else freeze_tracking
             print(json.dumps(fn(args.root, args.evidence_dir, args.frozen_by, **extra)))
-    except (OSError, ValueError, KeyError, FreezeRefused) as error:
+    except (OSError, ValueError, KeyError, FreezeRefused, NotMeasuredError) as error:
         print(f"speed_caps: {error}")
         return 2
     return 0
