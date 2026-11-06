@@ -202,3 +202,15 @@ def test_camera_capture_retains_images_and_closes_devices(tmp_path, fail):
         assert [d.index for d in devices] == [0, 1, 2]
     assert all(d.closed for d in devices)
     assert display[-1] == "closed"
+
+
+def test_latency_report_labels_display_dwell_as_upper_bound(tmp_path):
+    from kedalion.bringup.camera_latency import report
+
+    work, capture = make_work(tmp_path)
+    result = report(work, capture, 120)
+    for camera in result["cameras"].values():
+        assert camera["mean_ms_label"] == (
+            "upper bound including up to one capture iteration of display dwell"
+        )
+        assert camera["mean_ms"] == 101.0

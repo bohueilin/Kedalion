@@ -2,8 +2,13 @@
 
 Appendix Table 5's glass-to-host row and Table 6's one-time synchronisation procedure require
 at least 120 decoded frames per camera, with mean and SD. Run this after handoff step 6 and
-before the step-30 pilot. Repeat after a USB, camera or driver change. Physical observations
+before the step-30 pilot when a render-delay method is available. Repeat after a USB, camera or driver change. Physical observations
 are **ready for the owner, not executed**; the current software tests use fake devices.
+
+RECORDED `block1-20-camera-latency` gates nothing. The physical measurement is
+deferred until a render-delay method exists and its measured evidence is retained;
+this deferral does not block the pilot or any later gate. The commands below describe
+that future procedure, not a completed timing observation.
 
 This is a USB-camera procedure. Keep servo supplies disconnected; it uses no servo bus,
 serial adapter or MCU. Use Terminal.app with camera permission. The two wrist cameras and
@@ -14,7 +19,10 @@ in turn, so this capture does not measure concurrent three-camera USB/CPU conten
 
 The screen presents host `time.time()` as a rolling QR, decoded with OpenCV. The receive
 stamp is taken immediately after the camera read, before decoding and disk writes. Retained
-frames and timestamps let the offline report compute:
+frames and timestamps let the offline report compute an upper bound. The QR is refreshed
+once per capture loop, so `mean_ms` includes up to one capture iteration of display dwell,
+even after subtracting measured render delay. It is not a camera-only transport latency:
+
 
 ```text
 latency_ms = (t_receive_ns - t_qr_ns) / 1000000 - render_delay_ms
@@ -24,7 +32,7 @@ The measured render delay must cover this implementation's entire **encode/displ
 path. An independently observed render-delay value and its evidence digest are prerequisites;
 a guessed monitor specification or the camera delay itself is not a substitute. Keep the
 original render-delay observation in the archive. If that measurement is absent, leave it
-`TBD-measure`: the camera producer refuses to emit a camera-only constant. No such observation
+`TBD-measure`: the camera producer refuses to emit the render-corrected upper bound. No such observation
 has been made by this implementation run.
 
 From the repository root, with the handoff's ARCHIVE export set, prepare

@@ -1,4 +1,4 @@
-Next: Run 6 P1/P2 group verification and local commits; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
+Next: Run 6 P2 final verification and local commit; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -3533,3 +3533,18 @@ With the concurrent P1/P2 changes present and stable:
 Independent read-only review confirmed the counterexample, relative-sign boundary case,
 all-alternative OR rule, keypoint transforms and evidence binding. Protected paths are
 unchanged from Run 5 and git remote -v is empty. No hardware was accessed.
+
+
+### P1 group checkpoint
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1378 passed,
+  2 deselected in 98.51s (0:01:38).
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 341 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+
+P1's six documentation items are complete: pilot mismatch/new-directory instructions,
+kept-pilot peak source, diagnostic/deferred QR scope and mean label, reply-bit/chunk-tail
+unverified observations, FK attribution for row 2, and the rank-check degeneracy limitation.
+The corresponding targeted handoff/camera set passed 32 tests in 0.49s. All physical
+procedures remain ready for the owner, not executed; block1-20 gates nothing.

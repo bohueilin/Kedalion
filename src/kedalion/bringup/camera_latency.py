@@ -81,6 +81,7 @@ def report(work: Path, capture: dict, minimum: int) -> dict:
             identity=ident,
             frames=len(delays),
             mean_ms=statistics.mean(delays),
+            mean_ms_label="upper bound including up to one capture iteration of display dwell",
             sd_ms=statistics.pstdev(delays),
             render_corrected_ms=delays,
         )
