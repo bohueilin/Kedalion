@@ -1,4 +1,4 @@
-Next: owner evidence and conditional STOPs — D-G if capped; cap above Goal_Velocity; PARK above timeout; sub-encoder static error; unidentifiable/missing joint-map measurements; EEM sign-off; Table 2 choices; physical acceptance procedures (ready for the owner, not executed).
+Next: Run 5 P0-2 offset-identifiability decision pending; remaining Run 5 items in progress; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -1195,8 +1195,8 @@ An unsuccessful PARK retains the supervised e-stop fallback.
 Owner STOPs: D-G remains deferred until the kept-pilot dry run reports whether the warning
 is capped. If capped, obtain the owner's envelope decision before collecting 100 episodes.
 Task 7.50 also STOPs on a derived arm cap above the measured Goal_Velocity ceiling or a
-worst-case PARK duration above park.timeout_s; never silently clip. Tracking freeze refuses
-static error below one encoder step. Missing Task 7.50 measured_caps means run that task
+worst-case PARK duration above park.timeout_s; never silently clip. Tracking accepts zero static
+error with the D-F encoder-step floor (D-L). Missing Task 7.50 measured_caps means run that task
 first, not bypass the warning or AUTONOMOUS preflight. A commissioned peak source carrying
 COMMISSIONING_FK is refused; use kept non-commissioning pilot sessions. Joint-map PASS must
 exist for each unit; if FK residual remains above 15 mm after two days, STOP for Table 9's
@@ -1874,8 +1874,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     pilot sidecars recorded without `--commissioning`, together with the sealed Task 7.40
     static hold capture. A `COMMISSIONING_FK` tick refuses the peak measurement. Retain the
     no-load prior until these pilot inputs exist. Tracking excludes grippers: class-C pinch
-    governs the jaw, including contact with an object. Static error below one encoder step
-    refuses the tracking freeze; investigate the measurement, never freeze zero.
+    governs the jaw, including contact with an object. Zero static error is allowed (D-L);
+    tracking.json lists static_below_step motors and retains the encoder-step bound floor.
+    Task 7.39 seals the session register read-backs; tracking freeze refuses missing profiles.
 
     ```sh
     uv run python -m kedalion.bringup.speed_caps tracking --hold-evidence "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --evidence-dir "$ARCHIVE/tracking-error" --run-id block1-tracking-error-1 --frozen-by "$OPERATOR"
@@ -1885,6 +1886,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     Tracking uses the maximum of 1.5 times static holding error, 1.5 times pilot p99.9
     in-motion previous-goal error, and one encoder step (360/4095 degrees, Table 1.11; D-F).
+    **D-G / tracking-profile STOP before AUTONOMOUS runs:** this bound comes from
+    TELEOP-register pilot data (Acceleration 254), but AUTONOMOUS uses Acceleration 100,
+    which adds lag (Table 2). Unless D-G option (a) is chosen, the owner must decide how
+    AUTONOMOUS-profile in-motion error is sampled. No sampling rule is assumed.
     RECORDED `block1-18-tracking-error` binds its source evidence; its versioned freeze
     enables class-A HOLD for arm joints. TELEOP/SHADOW allow log-only
     tracking beforehand; AUTONOMOUS refuses until frozen. The peak measurement produces
@@ -2419,8 +2424,8 @@ held goal. A separate `tracking` freeze derives each motor's bound as 1.5 times 
 observed holding error from both followers, in degrees or gripper units. Normal session
 preflight refuses TBD tracking bounds. GuardedRobot compares fresh positions with the
 previous sent target and enters class-A HOLD above the bound; equality passes and HOLD does
-not recenter. Run 4 D-F supersedes the original zero-error handling: a sub-encoder-step static error
-refuses freeze; arm-only bounds also include pilot in-motion error and the encoder step.
+not recenter. Run 4 D-F added arm-only pilot in-motion error and the encoder step;
+Run 5 D-L supersedes its sub-step refusal and allows zero measured static error.
 Partial measured maps refuse validation.
 
 The commissioning limiter shortens the joint-limited step until all FK link origins,
@@ -2761,8 +2766,8 @@ to 360/4095 degree steps, and keeps its jaw blocked at the object. Normal motion
 targets/grasp continue; a stalled arm HOLDs after crossing its measured bound.
 
 `speed_caps tracking` now requires `--hold-evidence`, `--pilot-evidence`, `--evidence-dir`
-and `--run-id` as well as `--frozen-by`. It binds the Task 7.40 and 7.39 records, rejects a
-static arm error below one encoder step, takes the D-F maximum of 1.5 times static error,
+and `--run-id` as well as `--frozen-by`. It binds the Task 7.40 and 7.39 records and takes
+the D-F maximum (the original Run 4 sub-step refusal is superseded by Run 5 D-L) of 1.5 times static error,
 1.5 times kept-pilot in-motion p99.9, and one encoder step. It seals source sidecars/review,
 holding capture and tracking.json, writes RECORDED block1-18-tracking-error and bumps limits.
 The old TELEOP-refusal expectation and gripper-bound assertion were replaced because they
@@ -3046,3 +3051,33 @@ implemented. Conditional speed/PARK/static-error/mapping refusals and the EEM, T
 physical acceptance STOPs remain in the first line and handoff. No hardware operation,
 outward action, upload or other-repository modification occurred. Protected paths are
 unchanged from Run 3. The repository has no remote.
+
+
+## Run 5 (pre-step-16 review)
+
+Preflight: P0-1 consumes Task 7.39 pilot evidence, which did not retain register read-backs;
+its producer now seals those source files. P0-2 shares joint-map evidence with cage and
+gripper-gap consumers. The requested universal 2-degree offset refusal conflicts with a
+passing noisy fixture: the pinned wrist-flex geometry moves the point only about 5.57 mm
+under 2 degrees, below the 15 mm residual bound even without measurement noise. Owner
+clarification is pending; no replacement angle or threshold has been chosen. Independent
+work continues. P1-1 shares the sidecar integrity fields with Gate 1 and the supervisor.
+P1-2 retains separate loop and chunk denominators. P2 produces measurement/card records
+consumed by the owner handoff; physical execution remains unverified.
+
+### P0-1 — static floor and pilot register provenance
+
+D-L removes the incorrect static sub-step refusal. The D-F maximum retains one encoder
+step (Table 1.11) and static_below_step reports the affected arm motors. Empty/missing
+captures still refuse. The integration capture now follows lift_capture's shape: only
+shoulder_lift has static load error, pan and roll sit exactly on their goal step; pan's
+frozen bound comes from the pilot term. The old sub-step refusal assertion was replaced
+because D-L explicitly reverses it; floor, source binding and version assertions remain.
+Task 7.39 seals actual session register records, and tracking.json retains both followers'
+Acceleration/Goal_Velocity read-backs per observed mode; absent, incomplete, mismatched or
+changing profiles refuse tracking freeze. The handoff adds the D-G-linked owner decision
+on AUTONOMOUS-profile motion sampling (TELEOP Acceleration 254 versus AUTONOMOUS 100).
+
+Red: 3 failed, 7 passed for the floor/record tests; after the floor fix, 2 failed, 8 passed
+for missing register evidence/reporting. Green: speed/pilot/tracking set 20 passed in 3.45s;
+scoped ruff check passed, 3 files formatted. Handoff contract red: 1 failed in 0.03s; green Run 4/5 handoff set: 10 passed in 0.03s.

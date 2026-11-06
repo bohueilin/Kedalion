@@ -114,7 +114,8 @@ def test_speed_measure_freeze_resolves_all_consumers_and_binds_evidence(tmp_path
         freeze_speed(tmp_path, evidence, "Owner")
 
 
-def test_tracking_freeze_from_both_holding_captures(tmp_path):
+@pytest.mark.parametrize("registers_present", [True, False])
+def test_tracking_freeze_from_both_holding_captures(tmp_path, registers_present):
     from kedalion.bringup.evidence import record_measurement, seal_measurement
     from kedalion.bringup.speed_caps import freeze_tracking
     from kedalion.bringup.torque_caps import HOLD
@@ -126,7 +127,7 @@ def test_tracking_freeze_from_both_holding_captures(tmp_path):
     captures = {
         arm: {
             "lifted": dict.fromkeys(JOINTS, 2000),
-            "position": [dict.fromkeys(JOINTS, 1990)],
+            "position": [dict.fromkeys(JOINTS, 2000) | {"shoulder_lift": 1990}],
             "calibration": {m: {"range_min": 1000, "range_max": 3000} for m in JOINTS},
         }
         for arm in ("follower_left", "follower_right")
@@ -164,8 +165,40 @@ def test_tracking_freeze_from_both_holding_captures(tmp_path):
     review = tmp_path / "review.json"
     review.write_text(json.dumps({str(i): "keep" for i in range(10)}))
     pilot_evidence = tmp_path / "pilot"
+    if registers_present:
+        registers = session / "registers"
+        registers.mkdir()
+        registers.joinpath("initial.json").write_text(
+            json.dumps(
+                {
+                    "mode": "TELEOP",
+                    "buses": {
+                        arm: {
+                            "mismatches": [],
+                            "readback": {
+                                "Acceleration": dict.fromkeys(JOINTS, 254),
+                                "Goal_Velocity": dict.fromkeys(JOINTS, 1707),
+                            },
+                        }
+                        for arm in captures
+                    },
+                }
+            )
+        )
     measure_pilot(tmp_path, session, review, pilot_evidence, "pilot-1")
     result = tmp_path / "tracking"
+    if not registers_present:
+        with pytest.raises(ValueError, match="pilot register"):
+            freeze_tracking(
+                tmp_path,
+                result,
+                "Owner",
+                hold_evidence=evidence,
+                pilot_evidence=pilot_evidence,
+                run_id="tracking-1",
+            )
+        assert not result.exists()
+        return
     freeze_tracking(
         tmp_path,
         result,
@@ -178,7 +211,17 @@ def test_tracking_freeze_from_both_holding_captures(tmp_path):
     assert cfg.tracking_error["left_shoulder_pan"] == pytest.approx(1.5 * 2.0)
     assert "right_gripper" not in cfg.tracking_error
     report = json.loads((result / "tracking.json").read_bytes())
-    assert report["static"]["left_shoulder_pan"] == pytest.approx(10 * 360 / 4095)
+    assert report["static"]["left_shoulder_pan"] == 0.0
+    assert report["static"]["left_shoulder_lift"] == pytest.approx(10 * 360 / 4095)
+    assert "left_shoulder_pan" in report["static_below_step"]
+    assert (
+        report["pilot_register_profiles"]["TELEOP"]["follower_left"]["Acceleration"]["shoulder_pan"]
+        == 254
+    )
+    assert (
+        report["pilot_register_profiles"]["TELEOP"]["follower_right"]["Goal_Velocity"]["wrist_roll"]
+        == 1707
+    )
     assert report["motion_p999"]["left_shoulder_pan"] == 2.0
     from kedalion.exit_criteria import exit_record_path, load_exit_record
 
@@ -201,7 +244,7 @@ def test_limits_refuse_partial_measured_maps():
         LimitsConfig.model_validate(data | {"measured_caps": {"TELEOP": dict.fromkeys(KEYS, 1.0)}})
 
 
-def test_tracking_refuses_sub_encoder_static_error():
+def test_tracking_zero_static_error_uses_encoder_floor_and_reports_it():
     from kedalion.bringup.speed_caps import tracking_report
     from kedalion.safety.config import load_yaml
 
@@ -214,10 +257,37 @@ def test_tracking_refuses_sub_encoder_static_error():
         }
         for arm in limits.park.rest_pose
     }
-    with pytest.raises(ValueError, match="encoder step"):
+    episodes = [
+        (
+            [
+                t.model_copy(
+                    update={
+                        "a_clamped": dict.fromkeys(KEYS, 0.0),
+                        "q_follower_deg": dict.fromkeys(KEYS, 0.0),
+                    }
+                )
+                for t in ticks
+            ],
+            meta,
+        )
+        for ticks, meta in pilot()
+    ]
+    report = tracking_report(
+        captures,
+        episodes,
+        {str(i): "keep" for i in range(10)},
+        limits,
+        load_yaml(REPO / RULES)["speed_caps"],
+    )
+    arms = sorted(k for k in KEYS if not k.endswith("gripper"))
+    assert report["static_below_step"] == arms
+    assert report["static"] == dict.fromkeys(arms, 0.0)
+    assert report["bounds"] == dict.fromkeys(arms, 360 / 4095)
+    captures["follower_left"]["position"] = []
+    with pytest.raises(ValueError, match="position samples"):
         tracking_report(
             captures,
-            pilot(),
+            episodes,
             {str(i): "keep" for i in range(10)},
             limits,
             load_yaml(REPO / RULES)["speed_caps"],

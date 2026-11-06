@@ -190,8 +190,6 @@ def tracking_report(captures, episodes, review, limits, rules):
         goal = codec.decode(c["lifted"])
         observed = [codec.decode(q) for q in c["position"]]
         for motor in motors:
-            if max(abs(q[motor] - c["lifted"][motor]) for q in c["position"]) < 1:
-                raise ValueError(f"{arm}/{motor}: static error below one encoder step; remeasure")
             static[f"{arm.removeprefix('follower_')}_{motor}"] = max(
                 abs(q[motor] - goal[motor]) for q in observed
             )
@@ -216,12 +214,45 @@ def tracking_report(captures, episodes, review, limits, rules):
     }
     return {
         "static": static,
+        "static_below_step": sorted(k for k, v in static.items() if v < 360 / RESOLUTION),
         "motion_p999": p999,
         "bounds": bounds,
         "kept": [m.episode_index for _, m in kept],
         "ticks": sum(len(t) for t, _ in kept),
         "config_version": limits.config_version,
     }
+
+
+def pilot_register_profiles(evidence, limits):
+    """Actual per-mode read-backs sealed by Task 7.39, not assumed manifest values."""
+    profiles = {}
+    for path in sorted(Path(evidence).glob("registers.*.json")):
+        record = json.loads(path.read_bytes())
+        if record.get("mode") not in limits.modes:
+            raise ValueError("pilot register record has no recognized mode")
+        mode, buses = record["mode"], record.get("buses", {})
+        if set(buses) != set(limits.park.rest_pose):
+            raise ValueError("pilot register read-back needs both follower buses")
+        profile = {}
+        for arm, motors in limits.park.rest_pose.items():
+            if buses[arm].get("mismatches") != []:
+                raise ValueError("pilot register read-back contains mismatches")
+            readback = buses[arm].get("readback", {})
+            selected = {reg: readback.get(reg, {}) for reg in ("Acceleration", "Goal_Velocity")}
+            if any(
+                set(values) != set(motors) or any(type(v) is not int for v in values.values())
+                for values in selected.values()
+            ):
+                raise ValueError(
+                    "pilot register read-back lacks measured Acceleration/Goal_Velocity"
+                )
+            profile[arm] = selected
+        if mode in profiles and profile != profiles[mode]:
+            raise ValueError("pilot register profile changed within a mode; retain separate pilots")
+        profiles[mode] = profile
+    if "TELEOP" not in profiles:
+        raise ValueError("pilot register read-back for TELEOP is missing; recapture pilot evidence")
+    return profiles
 
 
 def freeze_tracking(root, evidence, frozen_by, *, hold_evidence, pilot_evidence, run_id):
@@ -231,6 +262,8 @@ def freeze_tracking(root, evidence, frozen_by, *, hold_evidence, pilot_evidence,
         HOLD: bound_record(root, HOLD, hold_evidence),
         PILOT: bound_record(root, PILOT, pilot_evidence),
     }
+    limits = LimitsConfig.from_yaml(root / LIMITS)
+    profiles = pilot_register_profiles(pilot_evidence, limits)
     report = tracking_report(
         json.loads((hold_evidence / "hold_load.json").read_bytes()),
         sealed_episodes(pilot_evidence),
@@ -238,7 +271,9 @@ def freeze_tracking(root, evidence, frozen_by, *, hold_evidence, pilot_evidence,
         LimitsConfig.from_yaml(root / LIMITS),
         load_yaml(root / RULES)["speed_caps"],
     )
+    report["pilot_register_profiles"] = profiles
     files = {p.name: p for p in pilot_evidence.glob("episode_*.*")}
+    files |= {p.name: p for p in pilot_evidence.glob("registers.*.json")}
     files |= {
         "review.json": pilot_evidence / "review.json",
         "hold_load.json": hold_evidence / "hold_load.json",

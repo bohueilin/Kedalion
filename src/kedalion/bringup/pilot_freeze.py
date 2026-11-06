@@ -96,6 +96,9 @@ def measure(root: Path, session_dir: Path, review_path: Path, evidence_dir: Path
     cfg = EpisodeQAConfig.from_yaml(root / QA_CONFIG)
     report = pilot_report([load_sidecar(f) for f in folders], review, cfg, _min_kept(root))
     files = {f"{f.name}.{name}": f / name for f in folders for name in ("meta.json", "ticks.jsonl")}
+    files |= {
+        f"registers.{p.name}": p for p in sorted((Path(session_dir) / "registers").glob("*.json"))
+    }
     seal_measurement(evidence_dir, {"pilot.json": report, "review.json": review}, files)
     record, path = record_measurement(
         root,

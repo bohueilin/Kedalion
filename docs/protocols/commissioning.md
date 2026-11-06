@@ -14,13 +14,19 @@ without HOLD, and grippers are excluded because the class-C pinch latch governs 
 After the reviewer-kept pilot and Task 7.39, freeze tracking from both the sealed Task 7.40 hold
 capture and the kept pilot. The bound per arm motor is the maximum of 1.5 times static holding
 error, 1.5 times pilot p99.9 previous-goal error and one encoder step (360/4095 degrees,
-Table 1.11; owner decision D-F). Static error below one encoder step refuses freeze. TELEOP
+Table 1.11; decisions D-F/D-L). Zero static error is allowed; static_below_step lists affected
+motors and the encoder floor prevents a zero bound. Missing pilot register read-backs refuse. TELEOP
 and SHADOW allow the log-only period; AUTONOMOUS requires the measured bound. Ready for the
 owner, not executed:
 
 ```sh
 uv run python -m kedalion.bringup.speed_caps tracking --hold-evidence "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --evidence-dir "$ARCHIVE/tracking-error" --run-id block1-tracking-error-1 --frozen-by "$OPERATOR"
 ```
+
+**D-G / tracking-profile STOP:** the bound uses TELEOP pilot registers (Acceleration 254),
+but is enforced with AUTONOMOUS registers (Acceleration 100), which Table 2 says adds lag.
+Unless D-G option (a) is chosen, the owner decides how AUTONOMOUS-profile in-motion error
+is sampled before AUTONOMOUS runs; no sampling rule is assumed.
 
 This produces RECORDED `block1-18-tracking-error` and a limits version bump. Task 7.50 then
 freezes speed caps; PARK/RECOVERY retain the shipped arm 1.0 degrees/tick and gripper 5 units/tick
