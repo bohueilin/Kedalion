@@ -38,6 +38,9 @@ class ExitRecord(BaseModel):
     unit: str = Field(min_length=1, max_length=32)
     label: str = Field(pattern=LABEL_PATTERN)
     measured_value: float
+    measurements: dict[str, list[float]] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     run_id: str = Field(pattern=RUN_ID_PATTERN)
     sha256sums_digest: str = Field(pattern=SHA256_PATTERN)
     verifier_exit_code: int

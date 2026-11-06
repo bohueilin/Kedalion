@@ -43,7 +43,7 @@ from kedalion.bringup.pilot_freeze import sealed_episodes
 from kedalion.gates.episode_qa import EpisodeMeta, SidecarTick, load_sidecar
 from kedalion.safety.config import load_yaml
 from kedalion.sim.cage import CageConfig
-from kedalion.sim.model import lerobot_to_model
+from kedalion.sim.model import lerobot_to_model, load_unit_maps
 from kedalion.sim.replay_setup import ReplaySetup, build_replay
 
 CAGE = "configs/sim/cage.yaml"
@@ -55,7 +55,11 @@ Episode = tuple[list[SidecarTick], EpisodeMeta]
 
 def replay_setup(root: Path, calibrations: Mapping[str, Path]) -> ReplaySetup:
     """G6's replay setup on the committed sim configs (both arms, the measured placement)."""
+    from kedalion.bringup.joint_map import require_identified_unit
+
     root = Path(root)
+    for side, unit in load_unit_maps(root / MAPPING).items():
+        require_identified_unit(root, side, unit)
     return build_replay(
         "bimanual", dict(calibrations), sim_config=root / CAGE, mapping=root / MAPPING
     )
@@ -65,9 +69,6 @@ def gap_report(episodes: Sequence[Episode], setup: ReplaySetup, min_episodes: in
     """The smallest gripper_gripper distance over every frame, and its derived threshold."""
     if len(episodes) < min_episodes:
         raise ValueError(f"{len(episodes)} Gate 1 PASS episodes < {min_episodes} (Table 4a)")
-    status = setup.limits.joint_mapping.status()
-    if set(status.values()) != {"identified"}:
-        raise ValueError(f"joint mapping not identified (Table 8a S9 precondition): {status}")
     checker = setup.checker
     cap = max(checker.config.slow_m(cls) for cls in checker.classes)
     best: tuple[float, int, int] = (math.inf, -1, -1)

@@ -14,7 +14,7 @@ from kedalion.bringup.freeze import FreezeRefused, bound_record, freeze
 from kedalion.bringup.rig import RigConfig, load_port_identities
 from kedalion.safety.config import load_yaml
 from kedalion.sim.hygiene import ModelSettings
-from kedalion.sim.identification import fit_body_map
+from kedalion.sim.identification import fit_body_map, roll_map
 from kedalion.sim.model import MOTORS, UnitMap, file_sha256, load_arm, load_unit_maps
 
 MAPPING = "configs/sim/joint_mapping.yaml"
@@ -48,7 +48,7 @@ def owner_measurements(root, bus, source):
     """Validate the observation file before device access; jaw endpoints are never inferred."""
     side = bus.removeprefix("follower_")
     criterion(side)
-    data = json.loads(Path(source).read_bytes())
+    data = source if isinstance(source, dict) else json.loads(Path(source).read_bytes())
     rules = load_yaml(root / RULES)
     if data["unit"] != bus or data["frame"] != "arm_base":
         raise ValueError("joint-map observations must identify this follower in its arm_base frame")
@@ -56,9 +56,15 @@ def owner_measurements(root, bus, source):
         raise ValueError("joint-map method must identify owner tape or fiducial measurements")
     poses = data["poses"]
     names = [p["name"] for p in poses]
-    if len(poses) < rules["min_poses"] or len(set(names)) != len(names):
+    if any(type(p.get("validation", False)) is not bool for p in poses):
+        raise ValueError("validation must be an explicit boolean")
+    fitting = [p for p in poses if not p.get("validation", False)]
+    validation = [p for p in poses if p.get("validation", False)]
+    if len(validation) < len(fitting):
+        raise ValueError("joint-map needs at least as many held-out validation poses as fit poses")
+    if len(fitting) < rules["min_poses"] or len(set(names)) != len(names):
         raise ValueError("joint-map needs distinct reference poses, at least three")
-    if not set(rules["required_references"]) <= set(names):
+    if not set(rules["required_references"]) <= {p["name"] for p in fitting}:
         raise ValueError("joint-map needs horizontal and both wrist +/-90 reference poses")
     for pose in poses:
         xyz = pose["gripper_position_m"]
@@ -74,6 +80,7 @@ def owner_measurements(root, bus, source):
         )
     if endpoints["model_rad_at_0"] == endpoints["model_rad_at_100"]:
         raise ValueError("joint-map gripper endpoints must be distinct measured angles")
+    roll_map(data.get("wrist_roll_marks_deg", {}))
     return data, rules
 
 
@@ -84,6 +91,13 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
     if len(positions) != len(data["poses"]):
         raise ValueError("joint-map needs a calibrated sample for every measured pose")
     samples = [pose | {"q": q} for pose, q in zip(data["poses"], positions, strict=True)]
+    references = {
+        p["name"]: p["q"]["wrist_flex.pos"]
+        for p in samples
+        if p["name"] in ("wrist_positive_90", "wrist_negative_90")
+    }
+    if references["wrist_positive_90"] * references["wrist_negative_90"] >= 0:
+        raise ValueError("wrist_flex reference readings must be on opposite sides of zero")
     binding = unit_binding(root, side)
     settings = ModelSettings.from_yaml(root / MODEL)
     initial = load_unit_maps(root / MAPPING)[side]
@@ -91,14 +105,21 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
     initial = initial.model_copy(
         update={"gripper": type(initial.gripper)(**data["gripper_endpoints_rad"])}
     )
-    report = fit_body_map(load_arm(root / settings.xml), samples, initial)
+    report = fit_body_map(
+        load_arm(root / settings.xml),
+        samples,
+        initial,
+        wrist_roll_marks_deg=data["wrist_roll_marks_deg"],
+        max_residual_mm=rules["max_residual_mm"],
+        proximal_offset_deg=rules["proximal_offset_deg"],
+    )
+    report["wrist_flex_references_deg"] = references
     values = report["body_map"] | {"gripper": data["gripper_endpoints_rad"]}
     report |= {"binding": binding, "samples": samples, "map": values}
     seal_measurement(
         evidence,
-        {"joint_map.json": report},
+        {"joint_map.json": report, "owner_measurements.json": data},
         {
-            "owner_measurements.json": Path(source),
             "joint_map_rules.yaml": root / RULES,
             "calibration.json": root / "calibration" / (binding["arm_id"] + ".json"),
         },
@@ -112,6 +133,7 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
         comparator="<=",
         run_id=run_id,
         measured_value=max(report["residuals_mm"]),
+        measurements={key: report[key] for key in ("fit_residuals_mm", "validation_residuals_mm")},
         supervising_human=human,
         label="doc-stated appendix Table 9 kill criterion 1; Table 8d guard 6",
     )

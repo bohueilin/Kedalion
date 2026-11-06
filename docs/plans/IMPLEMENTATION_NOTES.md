@@ -1,4 +1,4 @@
-Next: Run 5 P0-2 model-derived offset bounds authorized; remaining Run 5 items in progress; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
+Next: Run 5 final group verification and local commits; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -879,7 +879,7 @@ Plan: chunk screening recreated its saturation counters for each delivery, and G
 
 The warning counter remains TBD-measure. The monitor's default still refuses that value; pre-pilot TELEOP can run saturation monitoring with warnings explicitly disabled. Real AUTONOMOUS preflight now refuses an unmeasured warning threshold before hardware setup. Task 7.39 freezes only the Gate 1 thresholds and the plan supplies no measurement/freeze rule for this separate Table 8c warning value. This is an additional owner/design prerequisite before autonomous hardware: establish and approve an evidence-backed warning-threshold freeze rule. No value or statistical rule was invented, and no new measurement procedure was executed.
 
-## Final local implementation report
+## Final local implementation report (historical — original plan build)
 
 All 126 authorized local tasks are implemented and committed: 104 tasks are done
 without a deferred procedure and 22 are done except for owner procedures.
@@ -1140,6 +1140,10 @@ executed** = GitHub task expressly excluded from this run.
 | 7.46 | Table 8a S9 gripper-vs-gripper threshold: measured on the accepted demos, then frozen (open item 34) | done except owner procedure | 12 |
 | 7.47 | Table 8e row 3: the out-of-cage chunk probe in the policy process (open item 29) | done except owner procedure | 24 |
 | 7.48 | The D-08 heartbeat for the measuring commands that enable torque (open item 30) | done | none |
+| 7.49 | Clamp-warning measurement and freeze | done (Run 3/4) | owner capture/freeze not executed |
+| 7.50 | Kept-pilot speed caps | done (Run 3/4) | owner pilot/freeze and conditional decisions not executed |
+| 7.51 | Rolling-QR camera latency | Run 5 software/test implementation | owner measurement not executed |
+| 7.52 | Evidence-derived data card | Run 5 software/test implementation | owner session inputs/report not executed |
 
 ### Owner procedures in dependency order
 
@@ -1207,7 +1211,12 @@ Unverified — ready for the owner, not executed: tracking behaviour on real ser
 S2 press-timestamp latency and power-loss garbage bytes; negotiated MJPEG format;
 OpenCV camera index stability across reboots (rig.yaml uses indices, UVC locks use serials);
 leader alignment of 12 joints within one cap step; how often a rising thermal baseline ends a session;
-real SHADOW and AUTONOMOUS loop times; row-8 margin. Unit tests and sealed software reports
+real SHADOW and AUTONOMOUS loop times; row-8 margin; per-read macOS/CH343 cost including the
+1 Hz telemetry tick (it may set loop-bench p99; decide after row 15 whether to stagger polls);
+tracking-HOLD detection latency, which scales with bound divided by commanded speed
+(about 1 s at 0.2 degrees/tick for a 7.4-degree bound), with contact force meanwhile bounded
+only by Torque_Limit; row-13 servo-side hold-up and garbage bytes; row-15 sequential-read timing
+(a parallel-read fallback belongs to a later run). Unit tests and sealed software reports
 cannot resolve these observations.
 
 Every evidence directory below must be new. PASS records are immutable: a repeat after a
@@ -1228,7 +1237,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    ```sh
    system_profiler SPUSBHostDataType > ssd_link.txt
    ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
-   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; exit 2; }
+   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; false; }
    HF_LEROBOT_HOME="$ARCHIVE/datasets" uv run python -m kedalion.bringup.week0_core storage --evidence-dir "$ARCHIVE/week0/storage" --run-id week0-storage-1 --backup-target "<named backup destination>"
    ```
 
@@ -1379,6 +1388,11 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    PY
    ```
 
+   If `-framerate 30` is rejected, use the exact rate ffmpeg lists for 640x480 for
+   that device, repeat the capture with that rate, and preserve the device/rate listing and
+   actual chosen rate with the codec evidence. This rate compatibility remains unverified;
+   do not substitute a guessed rate or alter the control-loop frequency.
+
    Missing libsvtav1 support is unverified and stops codec freeze; if ffmpeg is absent, the
    plan's installation is `brew install ffmpeg`. Put the measured summed bytes and `25.0`
    seconds into `configs/data/recording.yaml`, set `frozen: true`, and account for immutable
@@ -1394,6 +1408,24 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
    Produces `week0-03-codec-frozen`. Repeat the arithmetic with bytes from the first actual
    saved episode; the 25 s sample is not a claim about longer episodes.
+
+   **Task 7.51 after step 6, before the step-30 pilot — camera measurement only.**
+   Keep servo supplies off. Follow [camera latency](../protocols/camera-latency.md) to measure
+   the host screen's encode/display-to-photons delay independently, retain its evidence digest,
+   and prepare `camera-latency-setup.json` with each configured camera's actual USB serial,
+   model, firmware, driver and measured render delay. Missing render-delay evidence refuses;
+   do not label screen delay as camera latency. With all three recording cameras, run:
+
+   ```sh
+   uv run python -m kedalion.lerobot_adapters.camera_latency --setup "$ARCHIVE/camera-latency-setup.json" --work-dir "$ARCHIVE/camera-latency-work"
+   uv run python -m kedalion.bringup.camera_latency --work-dir "$ARCHIVE/camera-latency-work" --evidence-dir "$ARCHIVE/camera-latency" --run-id camera-latency-1
+   ```
+
+   Produces RECORDED `block1-20-camera-latency`: at least 120 decoded frames per camera,
+   mean and population SD, raw QR/receive stamps and frame digests, corrected by measured
+   render delay. Repeat after camera/USB/driver changes. The host-clock LED alternative is
+   documented only; proprioception/actuation sinusoid commissioning remains deferred.
+   This procedure is ready for the owner, not executed.
 
 7. **MCU firmware — USB-only bench.** No S1 coil connection or servo supply yet. Install the
    RP2040 MicroPython UF2 with BOOTSEL, retain its filename/version, identify the board, upload
@@ -1510,7 +1542,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     ```sh
     system_profiler SPUSBHostDataType > ssd_link.txt
    ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
-   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; exit 2; }
+   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; false; }
     uv run kedalion exit seal --evidence-dir "$ARCHIVE/week0/inventory" --value missing_parts="$MISSING_PARTS" --attach "$BOM_CHECKLIST" --attach "$WIRING_CHECKLIST" --attach ssd_link.txt --attach ssd_ioreg.txt --attach backup.txt
     uv run kedalion exit record --criterion week0-01-procurement-inventory --threshold 0 --comparator '==' --unit 'missing parts' --label 'doc-stated design 3.15' --measured "$MISSING_PARTS" --run-id week0-inventory-1 --evidence-dir "$ARCHIVE/week0/inventory"
     uv run kedalion exit status
@@ -1566,21 +1598,36 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     Follow the centering and torque-off hand-sweep prompts in `calibration-sop.md`. The wrapper
     keeps the armed D-08 heartbeat running during the interactive calibration pause. Snapshot
     produces `block1-01-calibration` and the four calibration JSONs plus manifest. Any later
-    recalibration opens a new dataset epoch. Identify each unit's joint map passively, with
-    torque off and the owner measurement file described in `commissioning.md`. Include at
-    least three distinct references: full horizontal extension, wrist_flex near +90 degrees
-    and near -90 degrees; add poses if the fit reports insufficient excitation. Measure XYZ
-    in the arm-base frame and separately measure the model-space jaw angles at calibrated
-    0 and 100. XYZ at gripperframe cannot identify the moving jaw; the owner authorized these
-    additional endpoint observations in Run 4. Rearm before each read-only command:
+    recalibration opens a new dataset epoch. Identify each unit passively with torque off.
+    Measure the owner-file XYZ first, then reproduce each supported pose when prompted;
+    every support must be reproducible. Include at least three fitting references with
+    actual full horizontal extension and wrist_flex near both +90 and -90 degrees. Move
+    shoulder_pan, shoulder_lift and elbow_flex across poses. Add at least as many independent
+    poses flagged `validation: true`, excluded from fitting; captured wrist-flex references
+    must read on opposite sides of zero. Read `wrist_roll_marks_deg.neutral` and `.positive_90`
+    at the physical neutral and marked +90-degree roll (D-M); XYZ never identifies roll.
+    Separately measure model-space jaw angles at calibrated 0 and 100 with a protractor:
+    model jaw-hinge zero is the CAD moving-body q=0 orientation, not the closed position.
+    Use commissioning.md's hinge-plane zero-ray method; never copy nominal endpoint values.
+
+    Establish the CAD base axes, locate the shoulder-pan rotation center, and subtract
+    (0.0388353,0,0.0624) m to locate the MJCF base origin. Measure the fixed gripperframe
+    point at (0.012,-0.000218,-0.098127) m in the gripper body, not an arbitrary tip/marker;
+    commissioning.md gives its offset from the fixed-jaw tip and cites so101.xml's body/site.
+    These vectors identify datums, not the measurements to put in the owner file. Preserve
+    photos, physical marks, jaw endpoint angles and repeatable supports. Rearm before each
+    torque-off, read-only command:
 
     ```sh
     uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_left --measurements "$ARCHIVE/joint-map-left-measurements.json" --evidence-dir "$ARCHIVE/joint-map-left" --run-id map-left-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
     uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_right --measurements "$ARCHIVE/joint-map-right-measurements.json" --evidence-dir "$ARCHIVE/joint-map-right" --run-id map-right-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
     ```
 
-    Produces `block1-17-joint-map-left/right`: PASS only at <=15 mm on every reference,
-    then freezes each map with its evidence reference/version. A missing measurement or
+    Produces `block1-17-joint-map-left/right`: PASS requires unique signs, bounded offset
+    ambiguity under the owner-approved model-derived per-joint rule (D-O), and <=15 mm
+    on every fitting and held-out pose. The report and exit record retain the two residual
+    sets separately, plus wrist references and second-best sign residuals. PASS freezes the
+    map with its evidence reference/version. A missing measurement or
     unidentifiable map is a STOP. The S6 limiter and cage require the matching PASS for each
     physical unit, calibration and model. Powered cage acceptance is later; it is not a
     prerequisite for these read-only observations.
@@ -1912,7 +1959,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     of measured TELEOP. A derived cap above that mode's measured Table 2 `Goal_Velocity`
     ceiling refuses freeze and STOPs for owner review; do not clip it. A worst-case pilot
     distance to rest plus still time above `park.timeout_s` also refuses and STOPs. It
-    invalidates the warning threshold for subsequent Task 7.49 measurement. Zero/unmeasured
+    invalidates the warning threshold for subsequent Task 7.49 measurement.
+    At the Goal_Velocity ceiling STOP, resolve with D-G: the owner can re-record the pilot
+    within the envelope, use owner-approved explicit caps at the ceiling, or change Table 2's
+    Goal_Velocity. No option is selected or applied automatically. Zero/unmeasured
     motor motion is a refusal, not permission to invent a floor. Review/commit config and
     freeze log before collecting evidence under these caps.
 
@@ -2098,8 +2148,19 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     nominal-clamp/cage path. Any HOLD/refusal ends through the existing PARK/e-stop cleanup;
     no failed ticks are discarded or resumed into a passing capture.
 
-    Assemble offline, with SHADOW for envelope/divergence and the explicit
-    AUTONOMOUS_LOOP_BENCH source for latency; independent lengths keep their own denominators:
+    Gate-2 measurements name `latency_source: AUTONOMOUS_LOOP_BENCH hold-still stub`.
+    Refill ticks carry the rollout payload builder's real observation bytes. The loop
+    measurement omits learned-policy inference, motion-dependent servo/bus load and rollout
+    dataset/video work after Goal_Position writes. The checkpoint digest binds identity and
+    permission; it does not turn this stub measurement into learned-checkpoint loop latency.
+    SHADOW chunk turnaround (`t_end - t_start`) is a separate hard gate against Table 5's
+    `0.5 × n_action_steps / fps` budget (25/30 × 0.5 seconds, approximately 0.42 s).
+    Every measured chunk must fit; the chunk denominator is reported independently of the
+    loop-bench and SHADOW tick counts. Promotion covers the replayed SHADOW envelope and
+    divergence, stub L_loop and observed SHADOW chunk turnaround only.
+
+    Assemble offline from these independent sources: differences in run length retain
+    their own denominators:
 
     ```sh
     uv run python -m kedalion.bringup.promotion_bundle --shadow "$ARCHIVE/sessions/$SHADOW_SESSION/shadow.json" --loop-bench "$ARCHIVE/sessions/$BENCH_SESSION/loop-bench" --session-dir "$ARCHIVE/sessions/$SHADOW_SESSION" --injections "$ARCHIVE/row2" --injections "$ARCHIVE/row3" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row4" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row5" --bundle-dir "$ARCHIVE/promotion/$SHADOW_SESSION" --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json
@@ -2158,6 +2219,25 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     clamp rate/warnings and HW_SESSION provenance. After any HOLD/fault/e-stop use a new session
     with fresh S2/S7/rows4/5. Normal PARKED slots can continue with rearming and current authority.
 
+    **Task 7.52 before the step-44 report — offline data cards.** Retain each contributing
+    session's `session_metadata.json`, `gate1_ledger.jsonl` and `photometric_lock.json`.
+    Follow [data cards](../protocols/data-card.md) for the metadata schema: measured placement
+    box/yaw, lighting lux/instrument, distractors, operator/session/dataset IDs and actual
+    calibration digests. Camera calibration IDs still pending Phase 2 stay `TBD-measure`.
+    For each contributing pilot/training recording session, set `CARD_SESSION`
+    to that actual session ID; evaluation-only sessions have no Gate-1 ledger, so do not
+    substitute the current evaluation SESSION. Then:
+
+    ```sh
+    uv run python -m kedalion.bringup.data_card --session-dir "$ARCHIVE/sessions/$CARD_SESSION" --evidence-dir "$ARCHIVE/data-cards/$CARD_SESSION" --run-id "$CARD_SESSION"
+    ```
+
+    Produces RECORDED `block1-21-data-card`, sealed JSON/Markdown and all three source
+    digests. Latest ledger verdicts determine saved/admitted/quarantined counts. Missing
+    metadata or photometric facts remain an explicit INCOMPLETE/unverified list; the card
+    does not authorize admission or advancement. Include the applicable cards with the
+    final report. Owner session inputs/report are ready for the owner, not executed.
+
 44. **Stage A and final EVAL_ROLLOUT evidence.** With the measured A/A floor retained, run the
     preregistered Stage-A schedule, n=30 ID, with the same per-session procedure and blind
     two-grader reconciliation. No condition pooling or checkpoint substitution:
@@ -2178,26 +2258,21 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
 ### Follow-up implementation tasks and deferred scope
 
-**Task 7.51 — one-time synchronisation commissioning (not implemented).** Appendix Table 6
-and Table 5 camera glass-to-host row require a rolling QR code on the host screen, containing
-its host timestamp, decoded with OpenCV for at least 120 frames per recording camera. The
-producer must retain decoded timestamps, receive timestamps and measured render delay, report
-mean and SD per camera of receive time minus QR time minus render delay, and seal the raw
-observations, camera/USB/driver identities, date, per-stream constants and SHA-256 with a
-RECORDED exit record. A missing render-delay observation remains TBD-measure; do not invent
-one or report the screen's delay as camera-only latency. Repeat after a USB, camera or driver
-change. Document a host-clock LED variant only (monitor delay excluded); do not claim it is
-implemented. The Table 6 proprioception/actuation sinusoid and cross-correlation commissioning
-also remains deferred owner work, with its own measured constants rather than guessed offsets.
+**Task 7.51 — one-time synchronisation commissioning (software complete, Run 5).**
+Appendix Tables 5 and 6: the adapter decodes rolling QR frames containing host timestamps with OpenCV;
+the core seals at least 120 frames per camera with receive stamps, measured render delay,
+per-camera mean and SD (population), identity and digests as RECORDED `block1-20-camera-latency`.
+Run after step 6 and before the pilot; see [camera latency](../protocols/camera-latency.md).
+Physical measurement is ready for the owner, not executed. The host-clock LED variant is
+documented only. Table 6 proprioception/actuation sinusoid and cross-correlation remain
+deferred, with their own measured constants rather than guessed offsets.
 
-**Task 7.52 — dataset data card producer (not implemented).** Design 3.7 requires a data card
-from session metadata, the admission ledger and photometric records, bound to their digests.
-Include placement box and yaw range from the overhead view, lighting IDs with lux/instrument,
-locked exposure/WB, distractors, operator, session ID, calibration hash and camera calibration
-ID. Report saved/admitted/quarantined counts from the ledger and preserve missing fields as
-unverified; never fill them with examples. Add fixture-based red/green tests for complete and
-missing metadata, digest changes and counts before implementation. Until then the owner
-retains these source records and a manually prepared card; no automatic producer is claimed.
+**Task 7.52 — dataset data card producer (software complete, Run 5).** Design 3.7:
+session metadata, admission ledger and photometric records produce sealed JSON/Markdown cards
+and source digests as RECORDED `block1-21-data-card`. Counts use the latest ledger verdict;
+missing facts remain unverified/INCOMPLETE. Run for contributing recording sessions before
+the step-44 report; see [data cards](../protocols/data-card.md). Owner inputs and physical
+measurements remain unexecuted. A card cannot substitute for Gate 1 or calibration evidence.
 
 Deferred with sources: Table 8c RECOVERY operator-jog (0.5 degrees/tick) is not implemented;
 faults currently end through the e-stop procedure. Table 8b optional braked release with
@@ -3060,9 +3135,9 @@ Preflight: P0-1 consumes Task 7.39 pilot evidence, which did not retain register
 its producer now seals those source files. P0-2 shares joint-map evidence with cage and
 gripper-gap consumers. The requested universal 2-degree offset refusal conflicts with a
 passing noisy fixture: the pinned wrist-flex geometry moves the point only about 5.57 mm
-under 2 degrees, below the 15 mm residual bound even without measurement noise. Owner
-clarification is pending; no replacement angle or threshold has been chosen. Independent
-work continues. P1-1 shares the sidecar integrity fields with Gate 1 and the supervisor.
+under 2 degrees, below the 15 mm residual bound even without measurement noise. The owner
+authorized model-derived per-joint offset bounds (D-O); the geometric rule and its tests
+are recorded below. Independent work continued during that decision. P1-1 shares the sidecar integrity fields with Gate 1 and the supervisor.
 P1-2 retains separate loop and chunk denominators. P2 produces measurement/card records
 consumed by the owner handoff; physical execution remains unverified.
 
@@ -3110,3 +3185,136 @@ skip the HOLD-to-PARK sequence. Natural over-cap ticks containing COMMISSIONING_
 trials but receive no slew reaction credit. Red: 2 failed, 25 passed; green rollout,
 injection-log and slew set: 40 passed in 0.60s. Scoped lint/format passed. Telemetry's
 first-failure short-circuit and its regression are recorded with P1-1 above.
+
+
+### P1-4 — owner command and scope corrections
+
+USB-report refusals now return false without exiting the owner's shell. Codec instructions
+retain ffmpeg's actual listed 640x480 rate if 30 is rejected. Step 33 lists the three owner
+options at the Goal_Velocity ceiling and links them to D-G. The unverified list adds CH343
+per-read/poll timing, bound/speed tracking-HOLD latency and its force limitation, row-13
+hold-up/garbage bytes and row-15 sequential timing. The original final report is labelled
+historical; the task table now includes 7.49–7.52. The acceptance-tier comment and parameterized
+test include torque-off joint-map. Documentation red: 1 failed; the added tier case initially
+lacked the owner-file precondition, corrected with a parsed input stand-in before testing the
+real gate. No device API is called.
+
+
+### P0-2 — identifiable maps, held-out validation and physical references
+
+D-M supplies calibrated wrist-roll neutral/+90 readings; XYZ fits only the other four body
+joints. Every alternate sign candidate within the 15 mm fit residual bound refuses, with
+second-best residuals reported. At least as many held-out observations as fitting poses
+are required and excluded from fitting; both residual sets enter joint_map.json and the
+exit record. The additive optional ExitRecord measurements field preserves old serialized
+records when absent. Named wrist-flex references must have captured q on opposite sides
+of zero. The owner file is read once; the exact parsed snapshot is captured and sealed.
+Gripper-gap now requires both units' existing bound PASS records.
+
+The universal 2-degree rule was unachievable for the pinned wrist-flex geometry: its
+maximum 2-degree tip displacement is bounded by 5.675 mm, below 15 mm even for perfect
+observations (so101.xml wrist-to-gripper body offset plus gripperframe site offset). The
+owner authorized model-derived per-joint bounds, D-O. For each fitted joint, R_j is the sum
+of descendant MJCF body-offset lengths and the site-offset length, a geometric upper bound.
+The reference chord is d = 2 R_pan sin(2 degrees / 2), using Table 9's proximal reference.
+Each joint bound is theta_j = 2 asin(d / (2 R_j)). The pinned-model bounds are approximately
+2, 2.313279, 3.215215 and 5.886777 degrees for pan, lift, elbow and wrist flex. These are
+model-derived, not measured values. Exact per-pose feasible angular arcs are intersected
+on the principal rotation interval; a feasible single offset at or beyond its bound refuses.
+The model levers, chord, bounds and feasible intervals are recorded. The 15 mm fit/held-out
+limit is unchanged.
+
+Red: fitter API 9 failed; capture set 6 failed/6 errors/6 passed; offset API 11 failed;
+read-once mutation 1 failed; gripper-gap 1 failed; exit-record extension 1 failed. Green:
+combined joint-map/consumer/exit suite 42 passed in 19.33s; scoped ruff clean and 9 files
+formatted. The old random-only fixture falsely called a short-lever pose horizontal and
+correctly failed the offset check. Retained all twelve random fit/validation observations
+and their sign/offset assertions, adding actual horizontal fit/held-out observations.
+The varied fixture with about 3 mm noise passes; fixed-pan and fixed-lift/elbow sets refuse.
+Handoff/procedure contract red: 1 failed, 3 passed; green: 4 passed in 0.02s.
+
+Step 16 now documents varied/reproducible supports, held-out poses, roll marks, model base
+and gripperframe datums and measured jaw angles using the CAD/protractor method. Cage
+acceptance uses fresh poses with the frozen map and no refit, matching step 25. All physical
+procedures are ready for the owner, not executed.
+
+
+### Integration correction — additive packet field and pinned bytes
+
+The first full P0 checkpoint found 1 failed, 1294 passed, 2 deselected in 41.51s:
+the existing pinned clean-control hash changed because packet_error=None was emitted in
+legacy sidecars. Omit only this absent additive field, as for optional ExitRecord measurements;
+new packet values remain serialized. No pinned hash or assertion changed. Focused green:
+15 passed in 0.10s. A first targeted command named a nonexistent test file and ran no tests;
+it was corrected to the existing Gate-1 schema/builder/adapter files.
+
+
+### P1-2 — scoped latency and SHADOW turnaround
+
+D-N adds a hard per-chunk turnaround gate at Table 5's exact 0.5 × n_action_steps / fps
+budget, with a separate chunk count and over-budget count. Explicit-source bundles require
+chunk evidence; legacy source-less fixtures retain their former format. Promotion validates
+runtime/config-capture budget identity and binds both execution packets. Measurements name
+AUTONOMOUS_LOOP_BENCH hold-still stub and omitted learned inference, motion-dependent load
+and post-write dataset/video work. Checkpoint identity is not a learned-policy loop-latency
+claim. Shared rollout feature/payload construction now carries real observation bytes on
+stub refill ticks. Evaluation and step 41 state this scope.
+
+Red: five gate/payload failures, four assembler failures and two captured-config failures.
+The old clean fixture delayed each chunk by about 20 s under StepClock; its SHADOW count
+was corrected to 100 ticks (about 200 ms), retaining the 10000-tick bench and all assertions.
+It was not valid clean evidence for the newly required chunk budget. Green: 133 passed in
+4.53s; scoped lint/format clean. Documentation red: 1 failed in 0.02s; combined handoff/tier
+green: 30 passed in 1.30s. P1-4's earlier Run 4/5 handoff+tier green was 37 passed in 0.43s.
+
+A repeated full checkpoint overlapped the intentionally red P2 protocol tests: 2 failed,
+1296 passed, 2 deselected in 41.17s for not-yet-created procedure files; its format check
+also observed the new test before formatting. All edits are completed before the final
+group checks below; these intermediate results are retained rather than presented as green.
+
+
+### P2 — Tasks 7.51 and 7.52 software producers
+
+Task 7.51 adds an OpenCV rolling-QR capture adapter with fake-camera tests and an offline
+producer: at least 120 decoded frames for each configured stream, measured render-delay
+correction, mean/population SD, frame/source digests and a sealed RECORDED
+block1-20-camera-latency. Missing/partial streams, short captures, missing measured delay
+and changed frame bytes refuse. Capture is per camera, not a concurrent USB-contention test.
+No camera was opened; render-delay observation and physical capture remain owner work.
+
+Task 7.52 seals source metadata, the latest Gate-1 ledger verdicts and actual photometric
+read-backs into JSON/Markdown data cards, with counts, digests and explicit unverified fields.
+Missing metadata remains INCOMPLETE, consistent with the existing Task 7.52 specification;
+malformed files and known conflicting session identities refuse. No sample metadata is
+invented. Missing/TBD session identity remains unverified rather than becoming a conflicting
+known identity. Records are RECORDED block1-21-data-card and add no gate authority.
+
+Red: initial ten missing-producer failures; follow-ups covered partial camera coverage,
+incomplete metadata, malformed controls and missing session identity (last: 2 failed,
+10 passed). Green: final producer set 22 passed in 0.53s; scoped ruff/format clean.
+Procedure contracts red: 2 missing-document failures; green: 2 passed in 0.02s. Handoff
+ordering red: 1 failed; green: 6 passed in 0.01s. Source-session follow-up red: 1 failed;
+the handoff now selects each actual demonstration session, since evaluation-only sessions
+have no Gate-1 ledger. The final report includes these cards, retaining any incomplete facts.
+
+The next full integration attempt found only the retained Run-4 documentation assertion:
+1 failed, 1298 passed, 2 deselected in 41.02s. Restored its required factual phrases
+(rolling QR, mean and SD, session metadata) in the updated task descriptions; no assertion
+was removed or weakened. The producer status is now software complete, while physical
+execution, LED implementation and proprioception/actuation sinusoid remain unexecuted/deferred.
+
+
+### P0 group checkpoint
+
+With concurrent P1/P2 changes present, all final item files stable:
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1299 passed,
+  2 deselected in 41.63s.
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 340 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+
+Independent read-only joint-map review found no concrete defect; 29 scoped tests passed
+in 18.53s, and 20000 analytic offset classifications matched MuJoCo FK. P1-2 source/payload
+review also found no concrete defect. The retained Run-4/5 and new producer procedure tests
+passed together: 17 passed in 0.04s. Protected paths remain unchanged from Run 4; no remote.

@@ -191,7 +191,7 @@ def joint_map(args) -> int:
     record, path, report = record_map(
         root,
         args.bus,
-        args.measurements,
+        owner,
         positions,
         Path(args.evidence_dir),
         args.run_id,

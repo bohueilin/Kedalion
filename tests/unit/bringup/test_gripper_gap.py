@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from kedalion.bringup.freeze import FREEZE_LOG, RULES, FreezeRefused, set_value
 from kedalion.bringup.gripper_gap import (
@@ -32,7 +33,14 @@ PLACEMENT = {  # test placement only (as in G6's replay setup test)
 def root(tmp_path, monkeypatch):
     monkeypatch.chdir(REPO)  # the model path in configs/sim/cage.yaml is repo-relative
     root = tmp_path / "repo"
-    for rel in ("tools/verify_bundle.py", CAGE, MAPPING, RULES):
+    for rel in (
+        "tools/verify_bundle.py",
+        CAGE,
+        MAPPING,
+        RULES,
+        "configs/robots/rig.yaml",
+        "configs/robots/ports.yaml",
+    ):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, root / rel)
     text = (root / CAGE).read_text(encoding="utf-8")
@@ -41,6 +49,44 @@ def root(tmp_path, monkeypatch):
     (root / CAGE).write_text(text, encoding="utf-8")
     mapping = (root / MAPPING).read_text(encoding="utf-8")
     (root / MAPPING).write_text(mapping.replace("identity-assumption", "identified"))
+    from kedalion.bringup.evidence import record_measurement, seal_measurement
+    from kedalion.bringup.joint_map import criterion, unit_binding
+    from kedalion.sim.model import load_unit_maps
+
+    (root / "third_party").symlink_to(REPO / "third_party", target_is_directory=True)
+    ports = root / "configs/robots/ports.yaml"
+    ports.write_text(ports.read_text().replace("serial: TBD-measure", "serial: fixture-serial"))
+    full = {
+        m: {"id": i + 1, "drive_mode": 0, "homing_offset": 0, "range_min": 0, "range_max": 4095}
+        for i, m in enumerate(MOTORS)
+    }
+    raw = yaml.safe_load((root / MAPPING).read_bytes())
+    for side, unit in load_unit_maps(root / MAPPING).items():
+        path = root / "calibration" / f"kd_follower_{side}.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(full))
+        evidence = root / f"accepted-{side}"
+        report = {
+            "binding": unit_binding(root, side),
+            "map": {m: getattr(unit, m).model_dump() for m in MOTORS},
+        }
+        seal_measurement(evidence, {"joint_map.json": report})
+        record_measurement(
+            root,
+            evidence,
+            criterion=criterion(side),
+            threshold=15.0,
+            unit="mm",
+            comparator="<=",
+            run_id=f"map-{side}",
+            measured_value=0.0,
+            supervising_human="Fixture",
+            label="doc-stated Table 9 fixture",
+        )
+        raw["units"][side].update(
+            evidence=f"exit/{criterion(side)}.json", evidence_dir=evidence.name
+        )
+    (root / MAPPING).write_text(yaml.safe_dump(raw))
     return root
 
 
@@ -83,7 +129,7 @@ def test_gap_report_takes_the_closest_jaws_and_derives_the_s9_threshold(root, ca
     with pytest.raises(ValueError, match="no accepted demo brings the jaws within"):
         gap_report([(frames[:1], meta)], setup, 1)  # zero pans: beyond the query cap
     (root / MAPPING).write_text((REPO / MAPPING).read_text(encoding="utf-8"), encoding="utf-8")
-    with pytest.raises(ValueError, match="joint mapping not identified"):
+    with pytest.raises(ValueError, match="joint-map.*PASS"):
         gap_report([(frames, meta)], replay_setup(root, calibrations), 1)
 
 
@@ -131,3 +177,10 @@ def test_measure_and_freeze_refuse_short_or_failed_evidence(root, calibrations, 
     assert main(args) == 2
     assert not (root / FREEZE_LOG).exists()
     assert CageConfig.from_yaml(root / CAGE).gripper_gripper_min_observed_m is None
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_gap_setup_requires_both_units_pass_evidence_not_status_only(root, calibrations, side):
+    (root / "exit" / f"block1-17-joint-map-{side}.json").unlink()
+    with pytest.raises(ValueError, match="joint-map.*PASS|joint-map.*exit record"):
+        replay_setup(root, calibrations)

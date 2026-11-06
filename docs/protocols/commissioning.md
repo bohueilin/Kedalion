@@ -110,35 +110,66 @@ follows the session's S2 e-stop test, whose power cut resets the SRAM caps of th
 ## Passive joint-map identification and cage acceptance
 
 Appendix Table 9 kill criterion 1 and Table 8d guard 6 require per-unit measured mappings.
-After calibration, use `block1_hw joint-map` on each follower with torque off and an owner
-measurement file. The operator places each supported reference pose by hand only while torque
-is confirmed off; the command reads calibrated `.pos` and sends no goal. At least three poses
-include full horizontal extension and wrist_flex near both +90 and -90 degrees. Measure the
-gripper-frame XYZ in the physical base-mark frame by tape/fiducial, with matching model axes.
-No particular jig is prescribed. A nominal affine jaw map is not identified by a fixed-jaw
-XYZ residual: retain the owner's independent jaw endpoint observations with the measurement.
-The command fits joint signs/offsets from the identity starting assumption, reports every
-pose's FK residual, seals the inputs and creates a per-unit PASS only when every residual is
-at most 15 mm. The mapping's evidence must name that existing PASS for the same physical unit;
-editing `status: identified` alone cannot unlock the limiter or cage. The exact command and
-measurement-file shape are in the handoff's calibration/passive-mapping step. Ready for the
+After calibration, use `block1_hw joint-map` on each follower with torque off. Measure XYZ
+before running the command, then reproduce each pose when prompted for calibrated `.pos`.
+Each pose's support must be reproducible; do not measure a free-hand pose and approximate it
+later. Keep photographs/marks and the measurement method. No particular jig is prescribed.
+Use at least three fitting poses including actual full horizontal extension and wrist_flex
+near +90 and -90 degrees. Vary shoulder_pan, shoulder_lift and elbow_flex across the poses;
+a joint held still can leave its sign unidentifiable. Supply at least as many additional
+poses flagged `validation: true`; they are excluded from fitting. Captured wrist-flex values
+at the named +/- references must be on opposite sides of zero. Signs must be unique within
+the unchanged 15 mm tolerance, and fit and held-out residuals must each pass that bound.
+Offset ambiguity uses the owner-approved per-joint model-derived bound (D-O), reported with
+its geometric inputs; it does not assume a universal 2-degree distal precision.
+
+Physical datums come from the pinned `third_party/menagerie/robotstudio_so101/so101.xml`:
+`base` and `baseframe` are at (0,0,0), and the shoulder-pan joint/body center is at
+(0.0388353,0,0.0624) m in that frame. Establish the physical base axes from the CAD/mounting
+orientation; locate that rotation center and subtract this vector to mark the base origin.
+The fixed `gripperframe` point is (0.012,-0.000218,-0.098127) m in the gripper body.
+It is not the jaw tip: relative to `fixed_jaw_sph_tip1` at (-0.0081,0,-0.101) m it is
+(+20.1,-0.218,+2.873) mm along that body's axes. Transfer those axes/datums to the physical
+part and measure this point, not an arbitrary fingertip or marker center. These CAD values
+locate the model's datum; never copy nominal coordinates as owner-measured pose XYZ.
+
+D-M supplies `wrist_roll_marks_deg` with `neutral` and `positive_90`: read calibrated `.pos`
+at the calibration SOP's physical neutral mark and at a marked positive 90-degree roll,
+with torque off. Roll sign/offset come only from these observations, never the XYZ fit.
+Independently supply `gripper_endpoints_rad.model_rad_at_0` and `.model_rad_at_100` from
+measured jaw angles. Model hinge zero is the XML moving_jaw body's q=0 orientation
+(pos 0.0202,0.0188,-0.0234 m; quat 1,1,0,0), not calibrated closed jaw. With a protractor
+centered on the hinge axis, establish the zero ray in the hinge plane from the CAD fixed-jaw
+longitudinal direction, mark the moving-body reference axis, then measure its signed rotation
+at calibrated 0 and 100. The body's local negative-Y direction maps to gripper negative-Z
+at model zero. Do not substitute XML joint limits or nominal endpoint values.
+
+The owner JSON contains unit (`follower_left` or `follower_right`), frame (`arm_base`), method
+(`tape` or `fiducial`), gripper_endpoints_rad, wrist_roll_marks_deg and poses. Each pose has
+name, gripper_position_m (three measured numbers) and optional validation (boolean). Required
+fitting names are horizontal, wrist_positive_90 and wrist_negative_90; validation names must
+be distinct. The measurement file is read once and the parsed snapshot is sealed alongside
+captured q, reference values, separate fit/validation residuals and the second-best sign
+candidate. A per-unit PASS binds this unit, calibration, model and exact frozen mapping;
+status-only edits cannot unlock the limiter, cage or gripper-gap producer. Ready for the
 owner, not executed.
 
-Before cage acceptance, weigh each built follower and the Task-1 replica on the kitchen scale
-and write `model.mass_audit.scale_measured_kg` and `replay.payload_kg` in `configs/sim/cage.yaml`.
-A mass deviation above `max_relative_deviation` from model mass 0.644 kg reopens every gravity
-number (Table 9); the replica obeys S5. Measure reach and base-to-base transform into
-`model.right_base_offset_m` / `model.right_base_yaw_rad`; caliper jaw opening. Seal these photos
-and readings with both passive joint-map PASS records and their measured residual reports.
-Take the larger per-unit maximum residual as `MAX_RESIDUAL_MM`:
+Cage acceptance uses **fresh poses with the frozen map and no refit**, as in handoff step 25.
+Never reuse joint-map fitting or validation residuals as block1-06 acceptance. Weigh each
+built follower and the Task-1 replica; fill model.mass_audit.scale_measured_kg, replay.payload_kg
+and measured base transform in configs/sim/cage.yaml. The configured mass-deviation bound
+reopens gravity estimates; the replica obeys S5. Measure at least three fresh FK acceptance
+poses per arm, export calibrated .pos and measured x_m/y_m/z_m into poses_left.csv and
+poses_right.csv, and run step 25's gripper_points/max_residual_mm commands with the frozen map.
+Use the larger fresh residual as MAX_RESIDUAL_MM, with no refit:
 
 ```sh
-uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach "$LEFT_MAP_RECORD" --attach "$RIGHT_MAP_RECORD" --attach "$LEFT_MAP_REPORT" --attach "$RIGHT_MAP_REPORT" --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT"
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach poses_left.csv --attach poses_right.csv --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT"
 uv run kedalion exit record --criterion block1-06-cage-acceptance --threshold 15 --comparator '<=' --unit mm --label 'doc-stated appendix Table 9 kill criterion 1' --measured "$MAX_RESIDUAL_MM" --run-id block1-cage-1 --evidence-dir "$ARCHIVE/block1/cage"
 ```
 
-The producer is torque-off read-only; it does not depend on a teleop sidecar or the FK limiter
-that it enables. Two days without reaching 15 mm invokes Table 9's owner-reviewed
+The joint-map producer is torque-off read-only and needs neither a teleop sidecar nor the
+limiter it enables. Two days without reaching 15 mm invokes Table 9's owner-reviewed
 joint-space-only fallback; do not manufacture an FK PASS or bypass a runtime refusal.
 
 ## Safety-function verification (appendix Table 8e) and the Table 8a evidence rows

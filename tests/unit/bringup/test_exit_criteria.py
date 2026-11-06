@@ -94,3 +94,15 @@ def test_sha256sums_digest(tmp_path):
     assert sha256sums_digest(tmp_path) == (
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     )
+
+
+def test_optional_measurements_preserve_legacy_bytes_and_round_trip_residual_groups(tmp_path):
+    old = make()
+    assert "measurements" not in old.model_dump(mode="json")
+    residuals = {"fit_residuals_mm": [1.0, 2.0, 3.0], "validation_residuals_mm": [4.0, 5.0, 6.0]}
+    record = make(measurements=residuals)
+    path = write_exit_record(tmp_path, record)
+    assert json.loads(path.read_bytes())["measurements"] == residuals
+    assert load_exit_record(path).measurements == residuals
+    with pytest.raises(ValidationError):
+        make(measurements={"fit_residuals_mm": [float("nan")]})

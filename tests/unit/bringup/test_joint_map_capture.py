@@ -12,6 +12,7 @@ import yaml
 
 from kedalion.sim.model import load_unit_maps
 from tests.sim.test_joint_map_identification import planted as planted
+from tests.sim.test_joint_map_identification import roll_marks
 from tests.unit.bringup.test_torque_caps import CALIBRATION
 
 REPO = Path(__file__).resolve().parents[3]
@@ -55,6 +56,7 @@ def measured(root, planted):
                 "method": "tape",
                 "poses": [{k: v for k, v in p.items() if k != "q"} for p in poses],
                 "gripper_endpoints_rad": unit.gripper.model_dump(),
+                "wrist_roll_marks_deg": roll_marks(unit),
             }
         )
     )
@@ -76,6 +78,9 @@ def test_measurement_produces_pass_and_the_matching_unit_map(root, measured):
     _, record, report = measured
     assert record.outcome == "PASS"
     assert record.measured_value == max(report["residuals_mm"])
+    assert record.measurements == {
+        key: report[key] for key in ("fit_residuals_mm", "validation_residuals_mm")
+    }
     units = load_unit_maps(root / "configs/sim/joint_mapping.yaml")
     require_identified_unit(root, "left", units["left"])
     assert units["left"].status == "identified"
@@ -128,7 +133,10 @@ def test_both_limiter_and_cage_refuse_a_hand_edited_identified_status(root, monk
         build_cage_check(root)
 
 
-@pytest.mark.parametrize("bad", ["too-few", "missing-reference", "missing-jaw", "wrong-unit"])
+@pytest.mark.parametrize(
+    "bad",
+    ["too-few", "missing-reference", "missing-jaw", "missing-roll", "wrong-unit", "no-validation"],
+)
 def test_measurement_refusals_leave_mapping_unchanged(root, planted, bad):
     from kedalion.bringup.joint_map import record_map
 
@@ -141,13 +149,19 @@ def test_measurement_refusals_leave_mapping_unchanged(root, planted, bad):
         "method": "fiducial",
         "poses": [{k: v for k, v in p.items() if k != "q"} for p in poses],
         "gripper_endpoints_rad": unit.gripper.model_dump(),
+        "wrist_roll_marks_deg": roll_marks(unit),
     }
     if bad == "too-few":
         owner["poses"] = owner["poses"][:2]
     elif bad == "missing-reference":
-        owner["poses"][0]["name"] = "arbitrary"
+        next(p for p in owner["poses"] if p["name"] == "horizontal")["name"] = "arbitrary"
     elif bad == "missing-jaw":
         owner.pop("gripper_endpoints_rad")
+    elif bad == "missing-roll":
+        owner.pop("wrist_roll_marks_deg")
+    elif bad == "no-validation":
+        for p in owner["poses"]:
+            p.pop("validation", None)
     else:
         owner["unit"] = "follower_right"
     source.write_text(json.dumps(owner))
@@ -183,6 +197,7 @@ def test_capture_reads_calibrated_positions_with_torque_off_and_never_writes(
                 "method": "tape",
                 "poses": [{k: v for k, v in p.items() if k != "q"} for p in poses],
                 "gripper_endpoints_rad": unit.gripper.model_dump(),
+                "wrist_roll_marks_deg": roll_marks(unit),
             }
         )
     )
@@ -197,6 +212,15 @@ def test_capture_reads_calibrated_positions_with_torque_off_and_never_writes(
         supervising_human="Supervisor",
     )
     events = []
+    measurement_reads = []
+    original_read = Path.read_bytes
+
+    def read(path):
+        if path == source:
+            measurement_reads.append(path)
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
     monkeypatch.setattr(target, "require_energize", lambda *a, **kw: events.append(kw["tier"]))
     codec = RawCodec.from_lerobot_calibration(CALIBRATION)
 
@@ -244,6 +268,7 @@ def test_capture_reads_calibrated_positions_with_torque_off_and_never_writes(
         assert events[-1] == "disconnect"
         return
     assert target.joint_map(args) == 0
+    assert measurement_reads == [source]  # the capture and seal use the one parsed input
     assert events[0] == "acceptance"
     assert events.count("Present_Position") == len(poses)
     assert events.count("Torque_Enable") >= 2 * len(poses)
@@ -265,6 +290,7 @@ def test_residual_above_fifteen_mm_records_fail_without_identifying(root, plante
                 "method": "tape",
                 "poses": observations,
                 "gripper_endpoints_rad": unit.gripper.model_dump(),
+                "wrist_roll_marks_deg": roll_marks(unit),
             }
         )
     )
@@ -281,3 +307,47 @@ def test_residual_above_fifteen_mm_records_fail_without_identifying(root, plante
     assert record.outcome == "FAIL"
     assert max(report["residuals_mm"]) > 15
     assert (root / "configs/sim/joint_mapping.yaml").read_bytes() == before
+
+
+def test_opposite_wrist_references_are_checked_from_captured_positions(root, planted):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    owner = dict(
+        unit="follower_left",
+        frame="arm_base",
+        method="tape",
+        poses=[{k: v for k, v in p.items() if k != "q"} for p in poses],
+        gripper_endpoints_rad=unit.gripper.model_dump(),
+        wrist_roll_marks_deg=roll_marks(unit),
+    )
+    positions = [dict(p["q"]) for p in poses]
+    positions[2]["wrist_flex.pos"] = positions[1]["wrist_flex.pos"]
+    with pytest.raises(ValueError, match="opposite sides"):
+        record_map(root, "follower_left", owner, positions, root / "bad", "bad", "Supervisor")
+    assert not (root / "bad").exists()
+
+
+def test_record_map_accepts_parsed_measurements_and_seals_exact_used_values(root, planted):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    owner = dict(
+        unit="follower_left",
+        frame="arm_base",
+        method="tape",
+        poses=[{k: v for k, v in p.items() if k != "q"} for p in poses],
+        gripper_endpoints_rad=unit.gripper.model_dump(),
+        wrist_roll_marks_deg=roll_marks(unit),
+    )
+    record, _, report = record_map(
+        root, "follower_left", owner, [p["q"] for p in poses], root / "good", "good", "Supervisor"
+    )
+    assert record.outcome == "PASS"
+    assert json.loads((root / "good/owner_measurements.json").read_bytes()) == owner
+    assert report["wrist_flex_references_deg"] == {
+        p["name"]: p["q"]["wrist_flex.pos"]
+        for p in poses
+        if p["name"] in ("wrist_positive_90", "wrist_negative_90")
+    }
+    assert len(report["fit_residuals_mm"]) == len(report["validation_residuals_mm"])
