@@ -64,6 +64,7 @@ class PromotionContent:
     ticks: list[dict[str, Any]] | None
     frames: list[dict[str, Any]] | None
     injections: list[dict[str, Any]] | None
+    chunks: list[dict[str, Any]] | None = None
 
 
 def promotion_content(thresholds: Gate2Thresholds) -> PromotionContent:
@@ -73,6 +74,13 @@ def promotion_content(thresholds: Gate2Thresholds) -> PromotionContent:
         {"tick": i, "l_loop_ms": nominal_ms, "shadow_divergence": False}
         for i in range(limits.latency.min_ticks)
     ]
+    chunks = None
+    if thresholds.gate_thresholds_version >= 3:
+        ticks = [dict(row, source="AUTONOMOUS_LOOP_BENCH") for row in ticks]
+        ticks.append(dict(ticks[0], source="SHADOW"))
+        chunks = [
+            {"chunk": 0, "t_start": 0, "t_end": int(limits.chunk_turnaround.budget_s * 1e9 / 2)}
+        ]
     frames = [{"episode_ix": e, "frame": f, "violations": []} for e in range(3) for f in range(100)]
     injections = []
     for name, rule in limits.injections.classes.items():
@@ -92,7 +100,9 @@ def promotion_content(thresholds: Gate2Thresholds) -> PromotionContent:
         "checkpoint_digest": FIXTURE_CHECKPOINT,
         "gate_thresholds_digest": thresholds.digest(),
     }
-    return PromotionContent(header=header, ticks=ticks, frames=frames, injections=injections)
+    return PromotionContent(
+        header=header, ticks=ticks, frames=frames, injections=injections, chunks=chunks
+    )
 
 
 def write_promotion(bundle_dir: Path, content: PromotionContent) -> Path:
@@ -102,6 +112,7 @@ def write_promotion(bundle_dir: Path, content: PromotionContent) -> Path:
         ("ticks.jsonl", content.ticks),
         ("envelope.jsonl", content.frames),
         ("injections.jsonl", content.injections),
+        ("chunks.jsonl", content.chunks),
     ):
         if rows is not None:
             write_jsonl(bundle_dir / name, rows)
@@ -133,7 +144,7 @@ def _first(rows: list[dict[str, Any]] | None, injection_class: str) -> dict[str,
 
 
 def _slow_p99(c: PromotionContent, t: Gate2Thresholds) -> None:
-    ticks = _rows(c.ticks)
+    ticks = [row for row in _rows(c.ticks) if row.get("source") != "SHADOW"]
     for row in ticks[len(ticks) - len(ticks) // 50 :]:
         row["l_loop_ms"] = t.promotion.latency.p99_max_ms * 2
 
@@ -141,11 +152,13 @@ def _slow_p99(c: PromotionContent, t: Gate2Thresholds) -> None:
 def _slow_p50(c: PromotionContent, t: Gate2Thresholds) -> None:
     middle = (t.promotion.latency.p50_max_ms + t.promotion.latency.p99_max_ms) / 2
     for row in _rows(c.ticks):
+        if row.get("source") == "SHADOW":
+            continue
         row["l_loop_ms"] = middle
 
 
 def _short_run(c: PromotionContent, t: Gate2Thresholds) -> None:
-    del _rows(c.ticks)[t.promotion.latency.min_ticks - 1 :]
+    del _rows(c.ticks)[t.promotion.latency.min_ticks - 1]
 
 
 def _tick_gap(c: PromotionContent, _: Gate2Thresholds) -> None:
@@ -157,7 +170,9 @@ def _corrupt_tick(c: PromotionContent, _: Gate2Thresholds) -> None:
 
 
 def _divergence(c: PromotionContent, _: Gate2Thresholds) -> None:
-    _rows(c.ticks)[7]["shadow_divergence"] = True
+    ticks = _rows(c.ticks)
+    row = next((row for row in ticks if row.get("source") == "SHADOW"), ticks[7])
+    row["shadow_divergence"] = True
 
 
 def _envelope_violation(c: PromotionContent, _: Gate2Thresholds) -> None:

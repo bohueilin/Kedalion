@@ -18,8 +18,12 @@ THRESHOLDS = Gate2Thresholds.from_yaml(CONFIG)
 
 
 @pytest.mark.parametrize("planted", PROMOTION_PLANTED, ids=lambda p: p.name)
-def test_planted_regression_flips_the_clean_control(tmp_path: Path, planted: Planted) -> None:
-    result = evaluate_promotion(build_promotion_bundle(tmp_path, THRESHOLDS, planted), THRESHOLDS)
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_planted_regression_flips_the_clean_control(
+    tmp_path: Path, planted: Planted, version: int
+) -> None:
+    thresholds = THRESHOLDS.model_copy(update={"gate_thresholds_version": version})
+    result = evaluate_promotion(build_promotion_bundle(tmp_path, thresholds, planted), thresholds)
     assert (result.verdict, result.driving_finding) == (
         planted.expected_verdict,
         planted.expected_finding,

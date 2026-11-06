@@ -36,14 +36,26 @@ def thresholds() -> Gate2Thresholds:
     return Gate2Thresholds.from_yaml(CONFIG)
 
 
-def test_promotion_fixture_holds_the_four_files(
-    tmp_path: Path, thresholds: Gate2Thresholds
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_promotion_fixture_carries_versioned_source_evidence(
+    tmp_path: Path, thresholds: Gate2Thresholds, version: int
 ) -> None:
+    thresholds = thresholds.model_copy(update={"gate_thresholds_version": version})
     bundle = write_promotion(tmp_path, promotion_content(thresholds))
     names = sorted(path.name for path in bundle.iterdir())
-    assert names == ["envelope.jsonl", "injections.jsonl", "promotion.json", "ticks.jsonl"]
-    ticks = (bundle / "ticks.jsonl").read_text().splitlines()
-    assert len(ticks) == thresholds.promotion.latency.min_ticks
+    expected = ["envelope.jsonl", "injections.jsonl", "promotion.json", "ticks.jsonl"]
+    if version >= 3:
+        expected.insert(0, "chunks.jsonl")
+    assert names == expected
+    ticks = [json.loads(line) for line in (bundle / "ticks.jsonl").read_text().splitlines()]
+    bench = [row for row in ticks if row.get("source") != "SHADOW"]
+    assert len(bench) == thresholds.promotion.latency.min_ticks
+    if version >= 3:
+        assert {row["source"] for row in bench} == {"AUTONOMOUS_LOOP_BENCH"}
+        assert len(ticks) == len(bench) + 1
+    else:
+        assert all("source" not in row for row in ticks)
+        assert len(ticks) == len(bench)
 
 
 def _records(model: Any, rows: list[dict[str, Any]] | None) -> list[Any]:
@@ -60,7 +72,11 @@ def test_fixture_rows_parse_as_promotion_records(thresholds: Gate2Thresholds) ->
         "ticks.jsonl",
     ]
     PromotionHeader.model_validate(content.header)
-    assert len(_records(TickRecord, content.ticks)) == thresholds.promotion.latency.min_ticks
+    ticks = _records(TickRecord, content.ticks)
+    assert sum(row.source == "AUTONOMOUS_LOOP_BENCH" for row in ticks) == (
+        thresholds.promotion.latency.min_ticks
+    )
+    assert sum(row.source == "SHADOW" for row in ticks) == 1
     assert len(_records(EnvelopeFrame, content.frames)) == 3 * 100
     assert {row.reaction for row in _records(InjectionRecord, content.injections)} >= {"HOLD"}
     with pytest.raises(ValidationError):
@@ -70,7 +86,7 @@ def test_fixture_rows_parse_as_promotion_records(thresholds: Gate2Thresholds) ->
 def test_latency_and_envelope_checks_name_their_limit(thresholds: Gate2Thresholds) -> None:
     limits = thresholds.promotion
     content = promotion_content(thresholds)
-    ticks = _records(TickRecord, content.ticks)
+    ticks = [row for row in _records(TickRecord, content.ticks) if row.source != "SHADOW"]
     out: dict[str, Any] = {}
     assert _latency(ticks, limits.latency, out) == []
     assert out["l_loop_p50_ms"] == limits.latency.p50_max_ms / 2
@@ -93,7 +109,7 @@ def test_injection_and_shadow_checks(thresholds: Gate2Thresholds) -> None:
     missed = [rows[0].model_copy(update={"reaction_tick": None}), *rows[1:]]
     ids = [f.id for f in _injections(missed, limits.injections, {})]
     assert ids == [f"injections.{rows[0].injection_class}.reaction"]
-    ticks = _records(TickRecord, content.ticks)
+    ticks = [row for row in _records(TickRecord, content.ticks) if row.source == "SHADOW"]
     assert _shadow(ticks, limits.shadow, out) == []
     diverged = [ticks[0].model_copy(update={"shadow_divergence": True}), *ticks[1:]]
     # max_divergence_tick_fraction is TBD-measure (null): any divergence is a soft finding.
@@ -101,13 +117,16 @@ def test_injection_and_shadow_checks(thresholds: Gate2Thresholds) -> None:
     assert soft == [("shadow.divergence", Severity.WARNING)]
 
 
-def test_clean_control_is_proven(tmp_path: Path, thresholds: Gate2Thresholds) -> None:
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_clean_control_is_proven(tmp_path: Path, thresholds: Gate2Thresholds, version: int) -> None:
+    thresholds = thresholds.model_copy(update={"gate_thresholds_version": version})
     result = evaluate_promotion(build_promotion_bundle(tmp_path, thresholds), thresholds)
     assert (result.verdict, result.driving_finding) == (
         Gate2Verdict.PROVEN,
         "all_criteria_passed",
     )
     m = result.measurements
+    assert m["gate_thresholds_version"] == version
     assert m["checkpoint_digest"] == FIXTURE_CHECKPOINT
     assert m["ticks"] == thresholds.promotion.latency.min_ticks
     assert m["l_loop_p50_ms"] == m["l_loop_p99_ms"] == thresholds.promotion.latency.p50_max_ms / 2
@@ -131,12 +150,15 @@ def test_sealed_bundle_regates_byte_identically(
 def _spike_last(thresholds: Gate2Thresholds, count: int) -> PromotionContent:
     content = promotion_content(thresholds)
     assert content.ticks is not None
-    for row in content.ticks[-count:]:
+    bench = [row for row in content.ticks if row.get("source") != "SHADOW"]
+    for row in bench[-count:]:
         row["l_loop_ms"] = thresholds.promotion.latency.p99_max_ms * 2
     return content
 
 
-def test_p99_uses_nearest_rank(tmp_path: Path, thresholds: Gate2Thresholds) -> None:
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_p99_uses_nearest_rank(tmp_path: Path, thresholds: Gate2Thresholds, version: int) -> None:
+    thresholds = thresholds.model_copy(update={"gate_thresholds_version": version})
     n = thresholds.promotion.latency.min_ticks
     one_percent = n // 100
     inside = write_promotion(tmp_path / "inside", _spike_last(thresholds, one_percent))
@@ -156,7 +178,11 @@ def test_p99_uses_nearest_rank(tmp_path: Path, thresholds: Gate2Thresholds) -> N
 def _sourced_content(thresholds: Gate2Thresholds) -> PromotionContent:
     content = promotion_content(thresholds)
     assert content.ticks is not None
-    content.ticks = [dict(row, source="AUTONOMOUS_LOOP_BENCH") for row in content.ticks] + [
+    content.ticks = [
+        dict(row, source="AUTONOMOUS_LOOP_BENCH")
+        for row in content.ticks
+        if row.get("source") != "SHADOW"
+    ] + [
         {
             "source": "SHADOW",
             "tick": i,
@@ -169,6 +195,8 @@ def _sourced_content(thresholds: Gate2Thresholds) -> PromotionContent:
 
 
 def _evaluate_content(tmp_path, content, thresholds, *, chunks=True):
+    if not chunks:
+        content.chunks = None
     bundle = write_promotion(tmp_path, content)
     if chunks and any(row.get("source") for row in content.ticks):
         (bundle / "chunks.jsonl").write_text(
@@ -177,6 +205,30 @@ def _evaluate_content(tmp_path, content, thresholds, *, chunks=True):
     write_manifest(bundle)
     write_sha256sums(bundle)
     return evaluate_promotion(bundle, thresholds)
+
+
+@pytest.mark.parametrize("source", [None, "LEGACY"], ids=["omitted-source", "legacy-source"])
+@pytest.mark.parametrize(
+    "version, verdict, finding",
+    [
+        (1, Gate2Verdict.PROVEN, "all_criteria_passed"),
+        (2, Gate2Verdict.PROVEN, "all_criteria_passed"),
+        (3, Gate2Verdict.INVALID_EVIDENCE, "ticks.sources"),
+        (4, Gate2Verdict.INVALID_EVIDENCE, "ticks.sources"),
+    ],
+)
+def test_legacy_tick_sources_are_only_accepted_by_historical_thresholds(
+    tmp_path, thresholds, source, version, verdict, finding
+):
+    thresholds = thresholds.model_copy(update={"gate_thresholds_version": version})
+    historical = thresholds.model_copy(update={"gate_thresholds_version": 2})
+    content = promotion_content(historical)
+    content.header["gate_thresholds_digest"] = thresholds.digest()
+    if source is not None:
+        for row in content.ticks:
+            row["source"] = source
+    result = _evaluate_content(tmp_path, content, thresholds, chunks=False)
+    assert (result.verdict, result.driving_finding) == (verdict, finding)
 
 
 def test_explicit_sources_keep_unequal_denominators(tmp_path, thresholds):
@@ -256,7 +308,9 @@ def test_loop_bench_cannot_claim_shadow_divergence(tmp_path, thresholds):
     )
 
 
-def test_legacy_tick_gap_keeps_archived_finding_text(tmp_path, thresholds):
+@pytest.mark.parametrize("version", [1, 2])
+def test_legacy_tick_gap_keeps_archived_finding_text(tmp_path, thresholds, version):
+    thresholds = thresholds.model_copy(update={"gate_thresholds_version": version})
     content = promotion_content(thresholds)
     content.ticks[0]["tick"] = 1
     result = _evaluate_content(tmp_path, content, thresholds)

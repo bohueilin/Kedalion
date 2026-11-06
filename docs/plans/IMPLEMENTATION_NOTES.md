@@ -1,4 +1,4 @@
-Next: Run 6 P2 final verification and local commit; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
+Next: owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3402,8 +3402,8 @@ D-P supersedes D-O: position validation is the acceptance claim; one-at-a-time o
 are informational, not a bound on coupled offsets. P0 replaces the offset gate, compares
 refit sign candidates relatively and against held-out measurements, requires diverse
 owner-labelled poses and reports cage keypoints. The Jacobian rank check guards against
-degenerate input only; it is not an identifiability test. The monotonicity requirement is
-being checked explicitly rather than inferred from noisy in-sample residuals.
+degenerate input only; it is not an identifiability test. The monotonicity requirement was
+checked explicitly; the owner-approved limitation and counterexample are recorded below.
 
 ### P1 — pilot provenance, timing scope and operator observations
 
@@ -3548,3 +3548,24 @@ kept-pilot peak source, diagnostic/deferred QR scope and mean label, reply-bit/c
 unverified observations, FK attribution for row 2, and the rank-check degeneracy limitation.
 The corresponding targeted handoff/camera set passed 32 tests in 0.49s. All physical
 procedures remain ready for the owner, not executed; block1-20 gates nothing.
+
+
+### P2 group and Run 6 local completion
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1378 passed,
+  2 deselected in 96.33s (0:01:36).
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 341 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+- `uv run python -m kedalion.public_text --history`: public text: 0 problem(s) through
+  the P1 commit; the final committed history is checked again after this record.
+
+P0 items 1–7, every P1 item and optional P2 are implemented and tested. P0-3 uses the
+owner-approved limitation, retaining D-P instead of claiming universal measurement-error
+monotonicity. D-O is superseded. No new offset or position threshold was invented. The
+first line lists the remaining owner STOPs; Task 7.51 is deferred diagnostic work, not a
+pilot or acceptance blocker. D-G and AUTONOMOUS-profile sampling remain evidence-dependent
+owner decisions from the earlier runs. Physical procedures are ready for the owner, not
+executed. Protected paths remain unchanged from Run 5; no hardware, network/outward action,
+upload or other-repository edit occurred. git remote -v remains empty. Final HEAD, commit
+count and clean worktree are verified after the P2 commit.

@@ -282,6 +282,10 @@ def _evaluate(
     frames = read_jsonl(bundle_dir, "envelope.jsonl", EnvelopeFrame)
     injections = read_jsonl(bundle_dir, "injections.jsonl", InjectionRecord)
     latency_ticks, shadow_ticks, explicit = _tick_sources(ticks)
+    if thresholds.gate_thresholds_version >= 3 and not explicit:
+        raise InvalidEvidence(
+            "ticks.sources", "threshold versions >= 3 require explicit tick sources"
+        )
     unknown = sorted({row.injection_class for row in injections} - set(limits.injections.classes))
     if unknown:
         raise InvalidEvidence("injections.unknown_class", f"no thresholds for classes {unknown}")
