@@ -2932,3 +2932,14 @@ handoff and first line, together with the pending P1-4 source-schema decision. E
 Table 2 and physical evidence STOPs remain. No D-G envelope choice has been implemented.
 Covered by the red/green documentation contracts; historical assertions were corrected
 because the owner review supersedes them, without changing the reference plan code blocks.
+
+
+### P2-1 follow-up — offline row-2 attribution
+
+Final inspection found the offline synthetic-trial converter trusted only `missed`. It now
+also requires explicit fk_reduced=false and slew_only_bounded=true; absent fields or
+contradictory attribution cannot count as a successful injection. Existing good fixtures
+now carry those required fields; all earlier count and failure assertions remain. Red:
+3 failed, 10 passed. Green slew/injection set: 27 passed in 0.44s. Ruff check passed and
+327 files already formatted. This closes the same P2-1 requirement at both capture and
+recording boundaries.

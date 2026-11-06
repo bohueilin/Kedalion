@@ -79,7 +79,14 @@ def test_row2_requires_natural_and_each_synthetic_profile():
     )
     natural = [good] * 20
     synthetic = [
-        good | {"row": 2, "cap_profile": p, "missed": False}
+        good
+        | {
+            "row": 2,
+            "cap_profile": p,
+            "missed": False,
+            "fk_reduced": False,
+            "slew_only_bounded": True,
+        }
         for p in ("TELEOP", "AUTONOMOUS")
         for _ in range(20)
     ]
@@ -149,6 +156,8 @@ def test_row2_record_seals_both_profiles_and_keeps_failed_trial(tmp_path):
             row=2,
             cap_profile=profile,
             missed=False,
+            fk_reduced=False,
+            slew_only_bounded=True,
             injection_class="slew_limiter",
             seed=0,
             deadline_tick=1,
@@ -228,3 +237,32 @@ def test_synthetic_slew_needs_nominal_cap_without_fk_reduction(
     assert trials[0]["fk_reduced"] is not honor_choices
     assert trials[0]["slew_only_bounded"] is honor_choices
     assert trials[0]["missed"] is not honor_choices
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"fk_reduced": True, "slew_only_bounded": True},
+        {"fk_reduced": False, "slew_only_bounded": False},
+    ],
+)
+def test_offline_row2_cannot_count_an_unattributed_or_fk_reduced_trial(fields):
+    from kedalion.bringup.injection_logs import slew_trial_rows
+
+    trial = (
+        dict(
+            row=2,
+            cap_profile="TELEOP",
+            missed=False,
+            injection_class="slew_limiter",
+            seed=0,
+            deadline_tick=1,
+            reaction_tick=1,
+            reaction="SLEW_CLAMP",
+        )
+        | fields
+    )
+    rows = slew_trial_rows([trial])
+    assert rows[0]["reaction_tick"] is None
+    assert rows[0]["reaction"] is None

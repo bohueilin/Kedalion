@@ -261,7 +261,13 @@ def slew_trial_rows(trials):
     keys = ("injection_class", "seed", "deadline_tick", "reaction_tick", "reaction")
     return [
         {k: t[k] for k in keys}
-        | (dict(reaction_tick=None, reaction=None) if t.get("missed") else {})
+        | (
+            dict(reaction_tick=None, reaction=None)
+            if t.get("missed")
+            or t.get("fk_reduced") is not False
+            or t.get("slew_only_bounded") is not True
+            else {}
+        )
         for t in trials
         if t.get("row") == 2
     ]
