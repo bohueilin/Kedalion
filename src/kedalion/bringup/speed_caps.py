@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from kedalion.bringup.evidence import record_measurement, seal_measurement
@@ -17,13 +18,14 @@ from kedalion.bringup.pilot_freeze import sealed_episodes
 from kedalion.bringup.torque_caps import HOLD
 from kedalion.evidence.canonical import sha256_hex
 from kedalion.gates.episode_qa import load_sidecar
-from kedalion.safety.config import load_yaml
+from kedalion.safety.config import load_yaml, measured
 from kedalion.safety.limiter import LimitsConfig, is_gripper
 from kedalion.safety.units import RESOLUTION, RawCodec
 from kedalion.stats import percentile_nearest_rank
 
 LIMITS = "configs/safety/limits.yaml"
 CRITERION = "block1-16-speed-caps"
+REGISTERS = "configs/safety/registers.yaml"
 
 
 def motor_keys(limits):
@@ -34,7 +36,7 @@ def motor_keys(limits):
     }
 
 
-def speed_report(episodes, review, limits, rules):
+def speed_report(episodes, review, limits, rules, velocity):
     if any(review.get(str(meta.episode_index)) not in ("keep", "reject") for _, meta in episodes):
         raise ValueError("review needs keep or reject for every pilot episode")
     kept = [(ticks, meta) for ticks, meta in episodes if review[str(meta.episode_index)] == "keep"]
@@ -61,12 +63,35 @@ def speed_report(episodes, review, limits, rules):
         for key, p in p999.items():
             field = "gripper" if is_gripper(key) else "arm"
             ratio = getattr(cfg, field) / getattr(limits.modes["TELEOP"], field)
-            caps[mode][key] = rules["factor"] * p * ratio
+            caps[mode][key] = (
+                getattr(cfg, field) if mode in ("PARK", "RECOVERY") else rules["factor"] * p * ratio
+            )
+            if mode in ("TELEOP", "AUTONOMOUS") and not is_gripper(key):
+                spec = velocity[mode]
+                raw = spec[key.split("_", 1)[1]] if isinstance(spec, dict) else spec
+                ceiling = measured(raw, f"{mode}.Goal_Velocity") * 360 / RESOLUTION / limits.loop_hz
+                if caps[mode][key] > ceiling:
+                    raise ValueError(
+                        f"STOP: {mode} {key} cap exceeds Goal_Velocity; owner decision"
+                    )
+    park_worst = {}
+    for arm, motors in limits.park.rest_pose.items():
+        rest = limits.park.rest_for(arm, motors)
+        for motor, position in rest.items():
+            key = f"{arm.removeprefix('follower_')}_{motor}"
+            distance = max(
+                abs(t.q_follower_deg[key] - position) for ticks, _ in kept for t in ticks
+            )
+            seconds = math.ceil(distance / caps["PARK"][key]) / limits.loop_hz + limits.park.still_s
+            park_worst[key] = seconds
+            if seconds > limits.park.timeout_s:
+                raise ValueError(f"STOP: {key} worst-case PARK exceeds park.timeout_s")
     return {
         "config_version": limits.config_version,
         "ticks": count,
         "kept": [m.episode_index for _, m in kept],
         "p999": p999,
+        "park_worst_s": park_worst,
         "caps": caps,
     }
 
@@ -80,9 +105,17 @@ def measure(root, session, review_path, evidence, run_id):
         review,
         LimitsConfig.from_yaml(root / LIMITS),
         load_yaml(root / RULES)["speed_caps"],
+        {
+            mode: cfg["Goal_Velocity"]
+            for mode, cfg in load_yaml(root / REGISTERS)["session_modes"].items()
+        },
     )
     files = {f"{f.name}.{name}": f / name for f in folders for name in ("meta.json", "ticks.jsonl")}
-    files |= {"limits.yaml": root / LIMITS, "freeze_rules.yaml": root / RULES}
+    files |= {
+        "limits.yaml": root / LIMITS,
+        "freeze_rules.yaml": root / RULES,
+        "registers.yaml": root / REGISTERS,
+    }
     seal_measurement(evidence, {"speed.json": report, "review.json": review}, files)
     record, path = record_measurement(
         root,
@@ -101,7 +134,11 @@ def measure(root, session, review_path, evidence, run_id):
 def freeze_speed(root, evidence, frozen_by):
     root, evidence = Path(root), Path(evidence)
     record = bound_record(root, CRITERION, evidence)
-    for current, sealed in ((LIMITS, "limits.yaml"), (RULES, "freeze_rules.yaml")):
+    for current, sealed in (
+        (LIMITS, "limits.yaml"),
+        (RULES, "freeze_rules.yaml"),
+        (REGISTERS, "registers.yaml"),
+    ):
         if sha256_hex((root / current).read_bytes()) != sha256_hex(
             (evidence / sealed).read_bytes()
         ):
@@ -112,6 +149,10 @@ def freeze_speed(root, evidence, frozen_by):
         json.loads((evidence / "review.json").read_bytes()),
         LimitsConfig.from_yaml(root / LIMITS),
         load_yaml(root / RULES)["speed_caps"],
+        {
+            mode: cfg["Goal_Velocity"]
+            for mode, cfg in load_yaml(root / REGISTERS)["session_modes"].items()
+        },
     )
     if report != derived:
         raise FreezeRefused("speed.json does not re-derive")

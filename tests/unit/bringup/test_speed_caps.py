@@ -9,6 +9,7 @@ import pytest
 from kedalion.bringup.freeze import RULES, FreezeRefused
 from kedalion.gates.episode_qa import write_sidecar
 from kedalion.gates.planted import JOINTS, clean_episode
+from kedalion.safety.config import load_yaml
 from kedalion.safety.limiter import LimitsConfig
 from kedalion.safety.states import State
 
@@ -21,7 +22,12 @@ def pilot(n=10, ticks=1000):
     out = []
     for episode in range(n):
         series = [
-            tick.model_copy(update={"a_raw": {k: float((i % 2) + episode * 100) for k in KEYS}})
+            tick.model_copy(
+                update={
+                    "a_raw": {k: float((i % 2) + episode * 100) for k in KEYS},
+                    "q_follower_deg": dict.fromkeys(KEYS, 0.0),
+                }
+            )
             for i in range(ticks)
         ]
         out.append((series, meta.model_copy(update={"episode_index": episode})))
@@ -33,19 +39,40 @@ def test_speed_report_kept_only_resets_and_mode_ratios():
     from kedalion.safety.config import load_yaml
 
     limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    limits = limits.model_copy(
+        update={
+            "park": limits.park.model_copy(
+                update={
+                    "rest_pose": {
+                        a: dict.fromkeys(m, 0.0) for a, m in limits.park.rest_pose.items()
+                    }
+                }
+            )
+        }
+    )
     rules = load_yaml(REPO / RULES)["speed_caps"]
     episodes = pilot(11)
     report = speed_report(
-        episodes, {str(i): "keep" if i < 10 else "reject" for i in range(11)}, limits, rules
+        episodes,
+        {str(i): "keep" if i < 10 else "reject" for i in range(11)},
+        limits,
+        rules,
+        {"TELEOP": 1707, "AUTONOMOUS": 1024},
     )
     assert report["ticks"] == 10000 and report["kept"] == list(range(10))
     assert report["caps"]["TELEOP"]["left_elbow_flex"] == 1.5
     assert report["caps"]["AUTONOMOUS"]["left_elbow_flex"] == pytest.approx(0.9)
-    assert report["caps"]["PARK"]["left_elbow_flex"] == pytest.approx(0.3)
-    assert report["caps"]["RECOVERY"]["right_gripper"] == 1.5
+    assert report["caps"]["PARK"]["left_elbow_flex"] == 1.0
+    assert report["caps"]["RECOVERY"]["right_gripper"] == 5.0
     for episodes, match in ((pilot(9), "10"), (pilot(ticks=999), "10000")):
         with pytest.raises(ValueError, match=match):
-            speed_report(episodes, {str(i): "keep" for i in range(10)}, limits, rules)
+            speed_report(
+                episodes,
+                {str(i): "keep" for i in range(10)},
+                limits,
+                rules,
+                {"TELEOP": 1707, "AUTONOMOUS": 1024},
+            )
 
 
 def test_speed_measure_freeze_resolves_all_consumers_and_binds_evidence(tmp_path):
@@ -56,6 +83,18 @@ def test_speed_measure_freeze_resolves_all_consumers_and_binds_evidence(tmp_path
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / rel, dest)
+    import yaml
+
+    limits_path = tmp_path / "configs/safety/limits.yaml"
+    data = yaml.safe_load(limits_path.read_bytes())
+    data["park"]["rest_pose"] = {
+        a: dict.fromkeys(m, 0.0) for a, m in data["park"]["rest_pose"].items()
+    }
+    limits_path.write_text(yaml.safe_dump(data))
+    registers = load_yaml(REPO / "configs/safety/registers.yaml")
+    for mode, value in load_yaml(REPO / RULES)["goal_velocity"].items():
+        registers["session_modes"][mode]["Goal_Velocity"] = value
+    (tmp_path / "configs/safety/registers.yaml").write_text(yaml.safe_dump(registers))
     session = tmp_path / "session"
     for ticks, meta in pilot():
         write_sidecar(session / "gate1" / f"episode_{meta.episode_index:06d}", ticks, meta)
@@ -191,3 +230,77 @@ def test_tracking_map_contains_arm_joints_only():
     assert LimitsConfig.model_validate(data | {"tracking_error": arms}).tracking_error == arms
     with pytest.raises(ValueError, match="arm motor"):
         LimitsConfig.model_validate(data | {"tracking_error": dict.fromkeys(KEYS, 1.0)})
+
+
+def test_speed_freeze_refuses_velocity_ceiling_and_long_park():
+    from kedalion.bringup.speed_caps import speed_report
+    from kedalion.safety.config import load_yaml
+
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    limits = limits.model_copy(
+        update={
+            "park": limits.park.model_copy(
+                update={
+                    "rest_pose": {
+                        a: dict.fromkeys(m, 0.0) for a, m in limits.park.rest_pose.items()
+                    }
+                }
+            )
+        }
+    )
+    rules = load_yaml(REPO / RULES)["speed_caps"]
+    review = {str(i): "keep" for i in range(10)}
+    fast = [
+        (
+            [t.model_copy(update={"a_raw": {k: v * 6 for k, v in t.a_raw.items()}}) for t in ticks],
+            meta,
+        )
+        for ticks, meta in pilot()
+    ]
+    with pytest.raises(ValueError, match="Goal_Velocity"):
+        speed_report(fast, review, limits, rules, {"TELEOP": 1707, "AUTONOMOUS": 1024})
+    far = [
+        ([t.model_copy(update={"q_follower_deg": dict.fromkeys(KEYS, 360.0)}) for t in ticks], meta)
+        for ticks, meta in pilot()
+    ]
+    with pytest.raises(ValueError, match="PARK.*timeout"):
+        speed_report(far, review, limits, rules, {"TELEOP": 1707, "AUTONOMOUS": 1024})
+
+
+def test_slow_motor_keeps_shipped_park_and_recovery_caps():
+    from kedalion.bringup.speed_caps import speed_report
+    from kedalion.safety.config import load_yaml
+
+    limits = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml")
+    limits = limits.model_copy(
+        update={
+            "park": limits.park.model_copy(
+                update={
+                    "rest_pose": {
+                        a: dict.fromkeys(m, 0.0) for a, m in limits.park.rest_pose.items()
+                    }
+                }
+            )
+        }
+    )
+    episodes = [
+        (
+            [
+                t.model_copy(update={"a_raw": {k: v / 100 for k, v in t.a_raw.items()}})
+                for t in ticks
+            ],
+            m,
+        )
+        for ticks, m in pilot()
+    ]
+    report = speed_report(
+        episodes,
+        {str(i): "keep" for i in range(10)},
+        limits,
+        load_yaml(REPO / RULES)["speed_caps"],
+        {"TELEOP": 1707, "AUTONOMOUS": 1024},
+    )
+    for mode in ("PARK", "RECOVERY"):
+        assert report["caps"][mode]["left_elbow_flex"] == 1.0
+        assert report["caps"][mode]["right_gripper"] == 5.0
+    assert report["park_worst_s"]["left_elbow_flex"] == limits.park.still_s
