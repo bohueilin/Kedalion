@@ -44,6 +44,11 @@ FAULT_LATCHED until every follower is at or below 50 C; a follower supply below 
 105 or above 130 parks; `Status` bit 0 or 3 latches FAULT_LATCHED, bit 5 parks, any other bit
 holds.
 
+Status and telemetry registers are polled at 1 Hz (Table 2 registers 62/63/65/69), each with
+one retry under design 3.5. The per-tick integrity signal is the reply packet error byte
+(Table 6), not an additional per-tick Status-register read. A first late poll followed by a
+successful retry does not latch bus loss; two failed attempts do.
+
 Photometric lock (Table 6; design F20): `configs/data/photometric.yaml` holds each camera's macuvc
 name and serial, the UVC controls set at Week-0 row 07 and the pixel box of the grey card at the
 start pose; the driver refuses while any of them is `TBD-measure`. An 18 % grey card stays fixed
@@ -106,3 +111,11 @@ A missing, incomplete or rising Table 6 thermal baseline ends the session throug
 the normal PARK path. Rest the arms in PARKED with torque off before starting a
 new session. Session-end HOLD follows the existing 60 s bound into PARKING; a
 failed PARK retains the e-stop fallback. Bus loss never permits PARK goal writes.
+
+Before the pilot, arm tracking-error events are log-only while the bound is TBD-measure;
+gripper keys are excluded from that detector. After reviewer-kept pilot data and Task 7.39,
+freeze D-F's static/in-motion/encoder-step maximum before the 100-episode dataset. Collect
+the pilot without `--commissioning`; keep the no-load velocity prior until its reviewer-kept
+sidecars freeze the Table 6 commissioned peak. After Task 7.50, a capped clamp-warning dry
+run is D-G STOP for the owner, before collecting that dataset. Neither envelope option is
+chosen automatically. These procedures are ready for the owner, not executed.

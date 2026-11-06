@@ -1,6 +1,6 @@
 # Per-tick sidecar settings (appendix Table 6 precondition: no episode without the sidecar).
 schema_version: 1
-status_every_ticks: 1        # appendix Table 6 bus integrity: status_byte = 0 on every tick
+status_every_ticks: 30       # Table 2 addr 65: 1 Hz Status register; per-tick packet error byte is checked by lerobot
 telemetry_every_ticks: 30    # appendix Table 8a S8: 1 Hz telemetry; computed 30 ticks at fps 30
 telemetry_registers: [Present_Temperature, Present_Voltage, Present_Current]  # appendix Table 2 rows 62/63/69
 frame_hash_stride: 8         # experience: Table 6 duplicate rule hashes a downscaled frame

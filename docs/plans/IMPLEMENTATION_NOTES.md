@@ -2069,8 +2069,13 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     It does not replace the required in-process session-start row 5.
 
-41. **Promotion bundle from final SHADOW and commissioning evidence — no robot.** Use the
-    same final calibration and configs; freezes after this capture require new final evidence:
+41. **Promotion bundle from final SHADOW and commissioning evidence — no robot.** **STOP:
+    Run 4 P1-4 loop-bench/promotion integration is pending the owner decision on separate
+    TickRecord sources.** The current command below still takes latency from SHADOW and must
+    not be used to close the revised promotion gate. The required AUTONOMOUS stub loop-bench
+    producer and its explicit source join remain to implement; no benchmark has been run.
+    After that correction, use the same final calibration and configs; freezes after this
+    capture require new final evidence:
 
     ```sh
     uv run python -m kedalion.bringup.promotion_bundle --shadow "$ARCHIVE/sessions/$SHADOW_SESSION/shadow.json" --session-dir "$ARCHIVE/sessions/$SHADOW_SESSION" --injections "$ARCHIVE/row2" --injections "$ARCHIVE/row3" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row4" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row5" --bundle-dir "$ARCHIVE/promotion/$SHADOW_SESSION" --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json
@@ -2860,3 +2865,70 @@ any goal write. Red: one new prompt assertion failed; two unrelated callback-sig
 failures from P1-6 were diagnosed and corrected without changing their assertions. Green
 record/rollout set: 28 passed in 0.21s. The 90-unit jaw jump and -12-degree arm offset are
 fixture values, not claimed measurements.
+
+
+### P1-4 — Status cadence/retry complete; promotion source STOP
+
+Status now follows the telemetry cadence (30 ticks at the configured 30 Hz, Table 2
+62/63/65/69), and each Status/telemetry sync_read requests one retry (D-K/design 3.5).
+The ordinary Present_Position packet error check remains per tick in LeRobot. First-attempt
+failure followed by a successful retry records the retry without latching bus loss; two
+failed attempts latch it. Red: 3 failed, 8 passed. Green Status/tier set: 37 passed in 0.41s,
+including separate Status and Present_Temperature late replies. Collection/evaluation text
+states the actual one-retry behavior.
+
+STOP: the existing TickRecord requires both l_loop_ms and shadow_divergence on every row.
+Independent AUTONOMOUS bench and SHADOW runs can have different tick counts. Reusing one
+series' length would change the other denominator. The owner has been asked to authorize
+an explicit source field so Gate 2 measures latency on AUTONOMOUS loop-bench rows and
+divergence on SHADOW rows, preserving thresholds and both denominators. No answer yet;
+loop-bench capture and promotion source integration are not implemented. Handoff step 41
+is explicitly stopped, so the old SHADOW latency command is not represented as compliant.
+
+### P1-7 — corrected owner commands and PARK notice
+
+The handoff uses SPUSBHostDataType plus ioreg, refuses empty outputs, installs/verifies
+ffmpeg, uses grep and ffmpeg's own device enumeration, and includes the exact HwSession
+JSON keys (no session_id). Required recording cameras are two wrist D-05 units and the
+actual overhead; the handheld is optional at this stage. Step 43/evaluation explicitly
+state the 60 s automatic cage-unscreened PARK after HOLD. Documentation-contract red set:
+8 failed in 0.04s (agent-observed). Green handoff contracts: 14 passed in 0.04s.
+
+### P2-4 — macOS receipt docstring
+
+rig_lerobot now states FOURCC is unreported on AVFoundation, receipt cannot verify negotiated
+format, and the separate D-05 observer remains unverified. Covered by the same red/green
+handoff contract set as P1-7; scoped lint/format pass.
+
+### P2-5 — row-6 topology correction
+
+ADR-0004 and the procedure now state that S14's servo-4 feed leaves motors 3-6 powered and
+uncommandable after opening the 2-3 data lead; settling follows the e-stop. The appendix's
+power-loss statement is explicitly inconsistent with S14. Covered by the red/green handoff
+contracts. The inline disconnect remains an owner-built, unverified artifact.
+
+### P2-6 — missing design producers and deferred scope
+
+Added future Task 7.51 for Table 6 rolling-QR glass-to-host commissioning (OpenCV decode,
+at least 120 frames per camera, measured render delay, mean/SD, sealed exit record), with
+the host-clock LED variant documented only. Added future Task 7.52 for the design 3.7 data
+card from session metadata, ledger and photometric records, refusing invented missing data.
+These are tasks, not implemented producers. RECOVERY operator-jog, optional braked release,
+Phase-2 items and Block-2 ladder remain explicitly deferred with their design/table sources.
+Covered by the red/green documentation-contract set.
+
+### P2-7 — physical unverified list
+
+The handoff lists all eight requested observations: real-servo tracking, S2 timestamp and
+garbage bytes, negotiated MJPEG, camera indices across reboots, twelve-joint alignment,
+rising baseline frequency, real SHADOW/AUTONOMOUS timing, and row-8 margin. All are ready
+for the owner, not executed. Covered by the red/green documentation contracts.
+
+### P2-8 — historical corrections and visible STOPs
+
+Removed the assertion that no design questions remain, the incorrect S6 ratio attribution
+and the zero-error freeze claim. D-G and speed/PARK/static/mapping refusals appear in the
+handoff and first line, together with the pending P1-4 source-schema decision. Existing EEM,
+Table 2 and physical evidence STOPs remain. No D-G envelope choice has been implemented.
+Covered by the red/green documentation contracts; historical assertions were corrected
+because the owner review supersedes them, without changing the reference plan code blocks.

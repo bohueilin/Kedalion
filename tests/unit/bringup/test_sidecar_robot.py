@@ -115,3 +115,45 @@ def test_failed_read_attempts_are_counted_per_arm(tmp_path, pair):
         {"left": 2, "right": 0},
         {"left": 0, "right": 0},
     ]
+
+
+def test_status_uses_the_one_hz_telemetry_cadence(fake_bimanual):
+    robot = SidecarRobot(fake_bimanual, 1, 30, ["Present_Temperature"])
+    for tick in range(31):
+        robot.get_observation()
+        robot.send_action(fake_bimanual.positions)
+        assert (robot.last_tick["status_byte"] is not None) == (tick % 30 == 0)
+        assert (robot.last_tick["telemetry"] is not None) == (tick % 30 == 0)
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+@pytest.mark.parametrize("late_register", ["Status", "Present_Temperature"])
+def test_status_late_reply_retries_once_before_bus_loss(
+    tmp_path, fake_bimanual, failures, late_register
+):
+    from kedalion.safety.states import State
+    from tests.unit.bringup.conftest import FakeBus
+    from tests.unit.bringup.test_guarded_supervision import session
+
+    class LateStatus(FakeBus):
+        attempts = 0
+
+        def sync_read(self, register, motors=None, *, normalize=True, num_retry=0):
+            if register == late_register:
+                for _ in range(num_retry + 1):
+                    self.attempts += 1
+                    if self.attempts > failures:
+                        return super().sync_read(register, motors, normalize=normalize)
+                    logging.getLogger(BUS_LOGGER).debug("Failed to sync read: late Status reply")
+                raise ConnectionError("late Status reply")
+            return super().sync_read(register, motors, normalize=normalize)
+
+    bus = LateStatus()
+    fake_bimanual.left_arm.bus = bus
+    side = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature"])
+    robot, machine, _ = session(tmp_path, side)
+    assert bus.attempts == 2
+    assert robot.bus_lost == (failures == 2)
+    assert (machine.state is State.HOLD) == (failures == 2)
+    robot.send_action(fake_bimanual.positions)
+    assert side.last_tick["read_retry_count"]["left"] == failures

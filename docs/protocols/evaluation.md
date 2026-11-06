@@ -38,7 +38,8 @@ Before the first policy tick, the driver checks the current episode temperature 
 requires the Table 6 baseline to be non-rising. It validates the carried HW_SESSION scope and
 time window before follower connection and again after the baseline wait.
 Its loop runs at 30 Hz on a Mach time-constraint thread: every tick GuardedRobot reacts through
-G5's machine to liveness, telemetry, Status, the deadline and the e-stop's monitoring contact;
+G5's machine to liveness, the reply packet error byte, the deadline and the e-stop's monitoring
+contact; Status and telemetry are polled at 1 Hz with one retry (Table 2; design 3.5);
 every incoming chunk is screened (joint range, cage, clamp saturation) before it is committed,
 and a refused chunk holds; the committed chunk keeps playing while the policy computes the next
 one, and a policy that falls behind the committed chunk holds after 2 empty ticks; the driver
@@ -47,7 +48,8 @@ self-test checks on the same loop). A slot that ran without the Mach time-constr
 exits 3 and its rollout record says so.
 The enabling pedal is held for every tick (release latches HOLD). The supervising human holds
 the e-stop (S11); nobody is inside 0.55 m of either base (S4). A HOLD shows as both followers
-stopping on their last applied target, and the driver ends the slot there. A slot that runs to
+stopping on their last applied target, and the driver ends the slot there. Any HOLD, including a pedal release or a cage hit,
+is followed after 60 s by an automatic, cage-unscreened PARK; keep the zone clear or press the e-stop. A slot that runs to
 its end gets the supervisor's class B reaction (Table 8b: normal session end), PARKING: the
 followers move to the rest pose and torque goes off in PARKED; while the rest pose in
 `configs/safety/limits.yaml` is `TBD-measure` the move times out to HOLD after

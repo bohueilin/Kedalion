@@ -85,7 +85,7 @@ class SidecarRobot:
         frame_hash_stride: int = 1,
     ) -> None:
         self.inner = inner
-        self._status_every = status_every_ticks
+        self._status_every = telemetry_every_ticks  # D-I: Status register is a 1 Hz telemetry poll
         self._telemetry_every = telemetry_every_ticks
         self._telemetry_registers = tuple(telemetry_registers)
         self._clock = clock
@@ -202,7 +202,7 @@ class SidecarRobot:
         values: dict[str, int] = {}
         for arm, bus in arm_buses(self.inner).items():
             try:
-                read = bus.sync_read(register, normalize=False)
+                read = bus.sync_read(register, normalize=False, num_retry=1)  # D-K, design 3.5
             except _BUS_ERRORS as error:
                 return f"{type(error).__name__}: {error}"
             values.update({f"{arm}/{motor}": int(v) for motor, v in read.items()})
