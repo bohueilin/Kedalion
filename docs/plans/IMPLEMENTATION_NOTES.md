@@ -1,4 +1,4 @@
-Next: Run 5 final group verification and local commits; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
+Next: owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map/render-delay measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -3340,3 +3340,25 @@ red: 1 failed in 0.03s. No detector/freeze behavior changed.
 
 The global tracking-STOP documentation follow-up passed all six Run-5 handoff contracts
 in 0.01s after this suite. No runtime/config threshold changed after the checkpoint.
+
+
+### P2 group and Run 5 local completion
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1299 passed,
+  2 deselected in 43.06s.
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 340 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+- `uv run python -m kedalion.public_text --history`: public text: 0 problem(s)
+  through the P1 commits; final committed history is checked again after this record.
+
+P0-1, P0-2, P1-1, P1-2, P1-3, P1-4 and P2 (Tasks 7.51/7.52) are implemented,
+with red/green records above. The owner accepted D-O's model-derived offset bound; D-L,
+D-M and D-N are applied. D-G remains deferred until evidence, and the AUTONOMOUS-profile
+in-motion sampling decision remains required unless D-G option (a) is chosen. Conditional
+speed/PARK refusals, joint-map measurements, measured screen render delay, EEM sign-off,
+four Table 2 choices and physical acceptance remain explicit owner work. No cap/envelope
+alternative, measured number or sampling rule was guessed. All physical procedures are
+ready for the owner, not executed. No remote, upload, hardware operation or other-repository
+modification occurred; protected paths are unchanged from Run 4. The final local commit
+count is verified after the producer commit; the worktree and history are checked then.

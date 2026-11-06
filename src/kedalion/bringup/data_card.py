@@ -1,0 +1,191 @@
+"""Task 7.52: design 3.7 data card from recorded session facts, with source digests."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+from pathlib import Path
+
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.evidence.canonical import sha256_hex
+from kedalion.gates.verdicts import Gate1Verdict
+
+FILES = ("session_metadata.json", "gate1_ledger.jsonl", "photometric_lock.json")
+FIELDS = (
+    "session_id",
+    "dataset_repo_id",
+    "placement_box",
+    "yaw_range_deg",
+    "lighting",
+    "distractors",
+    "operator",
+    "calibration_hash",
+    "camera_calibration_ids",
+)
+CRITERION = "block1-21-data-card"
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip()) and value != "TBD-measure"
+
+
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _range(value):
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(_number(v) for v in value)
+        and value[0] <= value[1]
+    )
+
+
+def card_report(session: Path) -> dict:
+    session = Path(session)
+    raw = {name: (session / name).read_bytes() for name in FILES}
+    metadata, photometric = (json.loads(raw[name]) for name in (FILES[0], FILES[2]))
+    if not isinstance(metadata, dict) or not isinstance(photometric, dict):
+        raise ValueError("metadata and photometric sources must be objects")
+    latest = {}
+    for line in raw[FILES[1]].splitlines():
+        row = json.loads(line)
+        index, verdict = row["episode_index"], row["verdict"]
+        if type(index) is not int or index < 0 or verdict not in {v.value for v in Gate1Verdict}:
+            raise ValueError("ledger has an invalid episode/verdict")
+        latest[index] = verdict
+    if not latest:
+        raise ValueError("ledger has no saved episodes")
+    missing = [
+        f"metadata.{name}"
+        for name in FIELDS
+        if name not in metadata or metadata[name] is None or metadata[name] == "TBD-measure"
+    ]
+    if _text(metadata.get("session_id")) and metadata.get("session_id") != photometric.get(
+        "session_id"
+    ):
+        raise ValueError("metadata and photometric session identities differ")
+    for name in ("session_id", "dataset_repo_id", "operator"):
+        if name in metadata and (not isinstance(metadata[name], str) or not metadata[name].strip()):
+            missing.append(f"metadata.{name}")
+    if "calibration_hash" in metadata and not re.fullmatch(
+        "[0-9a-f]{64}", str(metadata["calibration_hash"])
+    ):
+        missing.append("metadata.calibration_hash")
+    box = metadata.get("placement_box")
+    if box is not None and not (
+        isinstance(box, dict)
+        and _text(box.get("frame"))
+        and _text(box.get("source"))
+        and _range(box.get("x_m"))
+        and _range(box.get("y_m"))
+    ):
+        missing.append("metadata.placement_box")
+    if "yaw_range_deg" in metadata and not _range(metadata["yaw_range_deg"]):
+        missing.append("metadata.yaw_range_deg")
+    lighting = metadata.get("lighting")
+    if lighting is not None and (
+        not isinstance(lighting, list)
+        or not lighting
+        or any(
+            not isinstance(light, dict)
+            or not _text(light.get("id"))
+            or not _text(light.get("instrument"))
+            or not _number(light.get("lux"))
+            or light["lux"] < 0
+            for light in lighting
+        )
+    ):
+        missing.append("metadata.lighting")
+    if "distractors" in metadata and not isinstance(metadata["distractors"], list):
+        missing.append("metadata.distractors")
+    locks = photometric.get("locks", {})
+    if not locks:
+        missing.append("photometric.locks")
+    for camera, lock in locks.items():
+        written, readback = lock.get("written", {}), lock.get("readback", {})
+        names = [name.lower().replace("_", " ") for name in written]
+        if (
+            not written
+            or written != readback
+            or not any("exposure" in n and "auto" not in n and "mode" not in n for n in names)
+            or not any("white balance" in n and "auto" not in n for n in names)
+        ):
+            missing.append(f"photometric.locks.{camera}")
+    if "camera_calibration_ids" in metadata and (
+        not isinstance(metadata["camera_calibration_ids"], dict)
+        or set(metadata["camera_calibration_ids"]) != set(locks)
+        or not all(_text(v) for v in metadata["camera_calibration_ids"].values())
+    ):
+        missing.append("metadata.camera_calibration_ids")
+    admitted = sorted(index for index, verdict in latest.items() if verdict == "PASS")
+    return dict(
+        schema_version=1,
+        metadata=metadata,
+        photometric=photometric,
+        counts=dict(
+            saved=len(latest), admitted=len(admitted), quarantined=len(latest) - len(admitted)
+        ),
+        admitted_episodes=admitted,
+        unverified=sorted(set(missing)),
+        completeness="INCOMPLETE" if missing else "COMPLETE",
+        sources={name: sha256_hex(data) for name, data in raw.items()},
+    )
+
+
+def build(root: Path, session: Path, evidence: Path, run_id: str):
+    root, session, evidence = Path(root), Path(session), Path(evidence)
+    report = card_report(session)
+    # JSON is the full card; this Markdown is a compact reader index to the sealed sources.
+    prose = "# Dataset data card\n\n"
+    prose += f"Completeness: {report['completeness']}\n\n"
+    prose += f"Unverified fields: {report['unverified']}\n\n"
+    prose += "\n".join(f"- {k}: {v}" for k, v in report["counts"].items())
+    prose += "\n\nRecorded metadata and photometric read-back:\n\n```json\n"
+    prose += json.dumps(
+        {k: report[k] for k in ("metadata", "photometric")}, ensure_ascii=False, indent=2
+    )
+    prose += "\n```\n\nSource digests are in data_card.json. Missing facts are never inferred.\n"
+    seal_measurement(evidence, {"data_card.json": report}, {name: session / name for name in FILES})
+    # Add the human-readable projection before the final seal, without changing source bytes.
+    from kedalion.evidence.bundle import write_manifest, write_sha256sums
+
+    (evidence / "data_card.md").write_text(prose, encoding="utf-8")
+    write_manifest(evidence)
+    write_sha256sums(evidence)
+    record, path = record_measurement(
+        root,
+        evidence,
+        criterion=CRITERION,
+        threshold="TBD-measure",
+        comparator="record",
+        unit="saved episodes",
+        label="TBD-measure design 3.7 dataset data card",
+        measured_value=float(report["counts"]["saved"]),
+        run_id=run_id,
+    )
+    return record, path, report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="data_card")
+    parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--session-dir", type=Path, required=True)
+    parser.add_argument("--evidence-dir", type=Path, required=True)
+    parser.add_argument("--run-id", required=True)
+    args = parser.parse_args(argv)
+    try:
+        record, path, report = build(args.root, args.session_dir, args.evidence_dir, args.run_id)
+    except (ValueError, OSError, KeyError) as error:
+        print(f"data_card: {error}")
+        return 2
+    print(json.dumps({key: report[key] for key in ("counts", "completeness", "unverified")}))
+    print(f"{record.outcome} {path.as_posix()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
