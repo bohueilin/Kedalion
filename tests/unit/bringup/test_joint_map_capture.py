@@ -305,6 +305,8 @@ def test_residual_above_fifteen_mm_records_fail_without_identifying(root, plante
         "Supervisor",
     )
     assert record.outcome == "FAIL"
+    assert report["label"].startswith("computed position validation failed:")
+    assert record.label == report["label"]
     assert max(report["residuals_mm"]) > 15
     assert (root / "configs/sim/joint_mapping.yaml").read_bytes() == before
 
@@ -351,3 +353,170 @@ def test_record_map_accepts_parsed_measurements_and_seals_exact_used_values(root
         if p["name"] in ("wrist_positive_90", "wrist_negative_90")
     }
     assert len(report["fit_residuals_mm"]) == len(report["validation_residuals_mm"])
+
+
+def owner_input(unit, poses):
+    return dict(
+        unit="follower_left",
+        frame="arm_base",
+        method="tape",
+        poses=[{k: v for k, v in p.items() if k != "q"} for p in poses],
+        gripper_endpoints_rad=unit.gripper.model_dump(),
+        wrist_roll_marks_deg=roll_marks(unit),
+    )
+
+
+@pytest.mark.parametrize(
+    "bad", ["missing-fit-extension", "missing-validation-extension", "nonboolean-extension"]
+)
+def test_owner_extension_labels_are_required_before_capture(root, planted, bad):
+    from kedalion.bringup.joint_map import owner_measurements
+
+    _, _, unit, poses = planted
+    owner = owner_input(unit, poses)
+    for pose in owner["poses"]:
+        if bad == "missing-fit-extension" and not pose["validation"]:
+            pose.pop("extension", None)
+        elif bad == "missing-validation-extension" and pose["validation"]:
+            pose.pop("extension", None)
+        elif bad == "nonboolean-extension":
+            pose["extension"] = "true"
+    with pytest.raises(ValueError, match="extension"):
+        owner_measurements(root, "follower_left", owner)
+
+
+@pytest.mark.parametrize("motor", ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"])
+def test_validation_requires_each_fitted_motor_to_vary(root, planted, motor):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    for pose in poses:
+        if pose["validation"]:
+            pose["q"][motor + ".pos"] = 0.0
+    with pytest.raises(ValueError, match="validation.*vary"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()
+
+
+@pytest.mark.parametrize("difference", [0.0, 0.5 * 360 / 4095, 360 / 4095])
+def test_postures_within_one_encoder_step_cannot_be_relabeled_as_distinct(
+    root, planted, difference
+):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    poses[12]["q"] = {key: value + difference for key, value in poses[0]["q"].items()}
+    poses[12]["q"]["gripper.pos"] = poses[0]["q"]["gripper.pos"] + difference / (360 / 4095) * 0.05
+    with pytest.raises(ValueError, match="duplicate.*Table 1.11"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()
+
+
+def test_three_fit_extensions_need_pairwise_different_captured_pan(root, planted):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    for pose in poses:
+        if not pose["validation"] and pose.get("extension"):
+            pose["q"]["shoulder_pan.pos"] = 0.0
+    with pytest.raises(ValueError, match="extension.*pan"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()
+
+
+def test_position_evidence_label_is_sealed_and_used_by_exit_record(root, measured):
+    _, record, report = measured
+    label = (
+        "computed position-validated map: ≤ 15 mm at 15 fit and 15 held-out poses "
+        "(Table 9), cage keypoints reported"
+    )
+    assert report["label"] == record.label == label
+    assert json.loads((root / "evidence/joint_map.json").read_bytes())["label"] == label
+
+
+@pytest.mark.parametrize("gripper_range", [100, 2000, 4000])
+def test_duplicate_jaw_comparison_uses_its_calibrated_encoder_step(root, planted, gripper_range):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    calibration_path = root / "calibration/kd_follower_left.json"
+    calibration = json.loads(calibration_path.read_bytes())
+    calibration["gripper"].update(range_min=0, range_max=gripper_range)
+    calibration_path.write_text(json.dumps(calibration))
+    poses[12]["q"] = dict(poses[0]["q"])
+    poses[12]["q"]["gripper.pos"] += 100 / gripper_range
+    with pytest.raises(ValueError, match="duplicate.*Table 1.11"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()
+
+
+def test_one_encoder_step_is_distinct_for_individual_joint_diversity(root, planted):
+    from kedalion.bringup.joint_map import RULES, validate_captured_postures
+    from kedalion.safety.config import load_yaml
+
+    _, _, _, poses = planted
+    step = 360 / 4095
+    validation = [p for p in poses if p["validation"]]
+    for index, pose in enumerate(validation):
+        for motor in ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"):
+            pose["q"][motor + ".pos"] = (index % 2) * step
+        pose["q"]["wrist_roll.pos"] = index * 2
+    extensions = [p for p in poses if not p["validation"] and p.get("extension")]
+    for index, pose in enumerate(extensions):
+        pose["q"]["shoulder_pan.pos"] = index * step
+        pose["q"]["wrist_roll.pos"] = -20 - index * 2
+    validate_captured_postures(poses, load_yaml(root / RULES), gripper_step_pct=0.05)
+
+
+@pytest.mark.parametrize("span", [0, -1])
+def test_duplicate_check_refuses_invalid_gripper_calibration_span(root, planted, span):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    calibration_path = root / "calibration/kd_follower_left.json"
+    calibration = json.loads(calibration_path.read_bytes())
+    calibration["gripper"].update(range_min=1000, range_max=1000 + span)
+    calibration_path.write_text(json.dumps(calibration))
+    with pytest.raises(ValueError, match="gripper calibration.*positive"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()

@@ -15,7 +15,10 @@ After the reviewer-kept pilot and Task 7.39, freeze tracking from both the seale
 capture and the kept pilot. The bound per arm motor is the maximum of 1.5 times static holding
 error, 1.5 times pilot p99.9 previous-goal error and one encoder step (360/4095 degrees,
 Table 1.11; decisions D-F/D-L). Zero static error is allowed; static_below_step lists affected
-motors and the encoder floor prevents a zero bound. Missing pilot register read-backs refuse. TELEOP
+motors and the encoder floor prevents a zero bound. Missing pilot register read-backs refuse.
+If any connect in the pilot session reports a register mismatch, end that session and
+record the pilot in a new session directory. A sealed mismatch read-back refuses step 32;
+do not reuse the directory after fixing the registers. TELEOP
 and SHADOW allow the log-only period; AUTONOMOUS requires the measured bound. Ready for the
 owner, not executed:
 
@@ -114,14 +117,30 @@ After calibration, use `block1_hw joint-map` on each follower with torque off. M
 before running the command, then reproduce each pose when prompted for calibrated `.pos`.
 Each pose's support must be reproducible; do not measure a free-hand pose and approximate it
 later. Keep photographs/marks and the measurement method. No particular jig is prescribed.
-Use at least three fitting poses including actual full horizontal extension and wrist_flex
-near +90 and -90 degrees. Vary shoulder_pan, shoulder_lift and elbow_flex across the poses;
-a joint held still can leave its sign unidentifiable. Supply at least as many additional
-poses flagged `validation: true`; they are excluded from fitting. Captured wrist-flex values
-at the named +/- references must be on opposite sides of zero. Signs must be unique within
-the unchanged 15 mm tolerance, and fit and held-out residuals must each pass that bound.
-Offset ambiguity uses the owner-approved per-joint model-derived bound (D-O), reported with
-its geometric inputs; it does not assume a universal 2-degree distal precision.
+Plan 8 fit + 8 held-out poses (D-P): three full horizontal extensions at about -30, 0
+and +30 degrees pan, wrist_flex near +90 and -90 references, and three other poses with
+at least two varying shoulder_lift, elbow_flex and wrist_flex. The held-out poses must also
+vary all four fitted joints (including shoulder_pan) and include an extension. Owner-label
+the three fitted extensions and at least one held-out extension `extension: true`; the
+code never infers extension from distance. Supply all held-out poses as `validation: true`;
+they are excluded from fitting. No pair may share a captured posture within one encoder
+step on all joints, and the three fitted extension pan readings must be pairwise different.
+Captured wrist-flex values at the named +/- references must be on opposite sides of zero.
+Use a method with about 3 mm per-axis error or better; 5 mm does not reliably pass the
+reviewed sim-only trials. On refusal, add the listed poses rather than remeasure more precisely.
+
+D-P supersedes D-O. Acceptance validates gripperframe position: every fitted and held-out
+residual must be <=15 mm. Refit alternative signs are compared with the best predictions
+within 2 x 15 mm on every fit pose; an alternative passing every held-out residual also
+refuses. The second-best candidate is reported. The offset_report is informational,
+labelled **not a bound** with not_a_bound: true; one-at-a-time arcs do not bound coupled
+offset uncertainty. The exit/report label names position-validated fit and held-out counts
+(Table 9), with cage keypoints reported. The report includes gripperframe, both jaw tips
+and camera mount corners at each held-out pose; only the gripperframe residual is gated.
+Measurement-error monotonicity is not a property of this gate: a larger true error can
+move a held-out observation toward a biased fit and change REFUSE to PASS. The owner
+accepted this limitation while retaining D-P; the counterexample is tested. Diverse held-out
+position evidence does not establish a universal accuracy claim at unmeasured poses.
 
 Physical datums come from the pinned `third_party/menagerie/robotstudio_so101/so101.xml`:
 `base` and `baseframe` are at (0,0,0), and the shoulder-pan joint/body center is at
@@ -146,7 +165,8 @@ at model zero. Do not substitute XML joint limits or nominal endpoint values.
 
 The owner JSON contains unit (`follower_left` or `follower_right`), frame (`arm_base`), method
 (`tape` or `fiducial`), gripper_endpoints_rad, wrist_roll_marks_deg and poses. Each pose has
-name, gripper_position_m (three measured numbers) and optional validation (boolean). Required
+name, gripper_position_m (three measured numbers), extension (owner-supplied boolean)
+and validation (boolean). Required
 fitting names are horizontal, wrist_positive_90 and wrist_negative_90; validation names must
 be distinct. The measurement file is read once and the parsed snapshot is sealed alongside
 captured q, reference values, separate fit/validation residuals and the second-best sign
@@ -416,18 +436,19 @@ items; this bench comparison does not complete that pipeline.
 
 ## Commissioned follower peak and row-2 sources
 
-From the completed commissioning teleop raw sidecars, measure and freeze the Table 6 bound.
+From the reviewer-kept pilot session, measure and freeze the Table 6 bound.
 Use consecutive complete position samples from both followers; the gripper units are excluded.
-The stored `follower_commissioned_peak_deg_s` is 1.25 times the observed peak, and Gate-1 uses
+The source is reviewer-kept non-commissioning pilot sessions, selected by review.json as in
+handoff step 32; a COMMISSIONING_FK tick refuses. The stored `follower_commissioned_peak_deg_s` is 1.25 times the observed peak, and Gate-1 uses
 that bound directly. The sealed report retains the raw peak separately.
 
 ```sh
-uv run python -m kedalion.bringup.commissioned_peak measure --sidecar "$COMMISSIONING_SIDECAR" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
+uv run python -m kedalion.bringup.commissioned_peak measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
 uv run python -m kedalion.bringup.commissioned_peak freeze --evidence-dir "$ARCHIVE/commissioned-peak" --frozen-by "$OPERATOR"
 ```
 
 This produces `block1-17-commissioned-peak` (RECORDED) and bumps `qa_gate_version` on freeze.
-Repeat `--sidecar` for multiple captures; deltas never cross capture boundaries.
+The review selects the kept episode sidecars; deltas never cross episode boundaries.
 
 After Tasks 7.50 and 7.49 freeze the final caps and warning, collect the natural row-2 teleop
 source with those caps. Then run both synthetic cap profiles, with the global hardware

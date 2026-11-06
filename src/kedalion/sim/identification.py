@@ -17,6 +17,14 @@ from kedalion.sim.model import MOTORS, JointMapping, lerobot_to_model
 FIT_MOTORS = MOTORS[:4]
 
 
+class JointMapUnidentifiable(ValueError):
+    """A refused identification retains its competing-candidate diagnostics."""
+
+    def __init__(self, message, report):
+        self.report = report
+        super().__init__(f"{message}; second-best candidate={report['second_best_candidate']}")
+
+
 def roll_map(marks):
     """D-M: calibrated position at the physical neutral and marked positive quarter turn."""
     if set(marks) != {"neutral", "positive_90"} or not all(
@@ -50,25 +58,9 @@ def _allowed_arc(a, b, c, squared_limit):
     return [(start, end)] if end <= math.pi else [(start, math.pi), (-math.pi, end - math.tau)]
 
 
-def offset_identification(model, q, targets, *, max_residual_mm, proximal_offset_deg):
-    """D-O: preserve the Table 9 proximal-angle chord using pinned model lever upper bounds.
-
-    A lever bound sums descendant body-offset lengths and the site-offset length. This
-    triangle-inequality bound needs no measured length or tuned factor. Every single-offset
-    feasible arc is intersected exactly over the fit poses; full turns are the same map.
-    """
+def offset_report(model, q, targets, *, max_residual_mm):
+    """D-P: single-offset feasible arcs, with other fitted offsets held fixed; not a bound."""
     site = model.site("gripperframe").id
-    radii = {}
-    for name in FIT_MOTORS:
-        body = model.site_bodyid[site]
-        radius = float(np.linalg.norm(model.site_pos[site]))
-        joint_body = model.jnt_bodyid[model.joint(name).id]
-        while body != joint_body:
-            radius += float(np.linalg.norm(model.body_pos[body]))
-            body = model.body_parentid[body]
-        radii[name] = radius
-    chord = 2 * radii["shoulder_pan"] * math.sin(math.radians(proximal_offset_deg) / 2)
-    bounds = {name: 2 * math.asin(chord / (2 * radius)) for name, radius in radii.items()}
     data = mujoco.MjData(model)
     ranges = {}
     for name in FIT_MOTORS:
@@ -92,33 +84,34 @@ def offset_identification(model, q, targets, *, max_residual_mm, proximal_offset
                 ),
             )
         ranges[name] = feasible
-    ambiguous = [
-        name
-        for name, arcs in ranges.items()
-        if any(max(abs(lo), abs(hi)) >= bounds[name] for lo, hi in arcs)
-    ]
-    report = {
-        "lever_upper_m": radii,
-        "proximal_reference_deg": proximal_offset_deg,
-        "proximal_reference_chord_m": chord,
-        "bounds_deg": {name: math.degrees(value) for name, value in bounds.items()},
+    return {
+        "not_a_bound": True,
+        "condition": "single-offset variation; other fitted offsets held fixed",
         "feasible_ranges_deg": {
             name: [[math.degrees(lo), math.degrees(hi)] for lo, hi in arcs]
             for name, arcs in ranges.items()
         },
     }
-    if ambiguous:
-        raise ValueError(
-            f"offset unidentifiable for {', '.join(ambiguous)}; add extended poses; "
-            f"feasible ranges_deg={report['feasible_ranges_deg']}; "
-            f"model-derived bounds_deg={report['bounds_deg']}"
-        )
-    return report
 
 
-def fit_body_map(
-    model, poses, initial, *, wrist_roll_marks_deg, max_residual_mm, proximal_offset_deg
-):
+def cage_keypoints(model, data):
+    """Report the existing pinned cage jaw tips and collision-camera box corners."""
+    points = {"gripperframe": data.site("gripperframe").xpos.tolist()}
+    for jaw in ("fixed", "moving"):
+        for index in (1, 2, 3):
+            name = f"{jaw}_jaw_sph_tip{index}"
+            points[name] = data.geom(name).xpos.tolist()
+    for name in ("camera_box1", "camera_box2"):
+        geom = model.geom(name).id
+        rotation = data.geom_xmat[geom].reshape(3, 3)
+        for corner, signs in enumerate(itertools.product((-1, 1), repeat=3)):
+            points[f"{name}_corner{corner}"] = (
+                data.geom_xpos[geom] + rotation @ (model.geom_size[geom] * signs)
+            ).tolist()
+    return points
+
+
+def fit_body_map(model, poses, initial, *, wrist_roll_marks_deg, max_residual_mm):
     """Enumerate four-joint signs, fit offsets on reference poses, validate on held-out poses.
 
     Numerical convergence uses machine precision and a work budget, not measured thresholds.
@@ -180,34 +173,81 @@ def fit_body_map(
         candidates.append((float(np.linalg.norm(error)), signs, offsets, error, matrix))
     candidates.sort(key=lambda c: c[0])
     _, signs, offsets, error, matrix = candidates[0]
-    if np.linalg.matrix_rank(matrix) < len(FIT_MOTORS):
-        raise ValueError("insufficient reference-pose excitation to identify body joint offsets")
-    second = candidates[1]
-    second_report = {
-        "signs": dict(zip(FIT_MOTORS, second[1].tolist(), strict=True)),
-        "residuals_mm": (np.linalg.norm(second[3].reshape(-1, 3), axis=1) * 1000).tolist(),
+    alternatives = []
+    for _, other, other_offsets, other_error, _ in candidates[1:]:
+        separation = np.linalg.norm((other_error - error).reshape(-1, 3), axis=1) * 1000
+        held_out_error, _ = residual(other, other_offsets, validation_indices)
+        held_out_residuals = np.linalg.norm(held_out_error.reshape(-1, 3), axis=1) * 1000
+        alternatives.append(
+            {
+                "signs": dict(zip(FIT_MOTORS, other.tolist(), strict=True)),
+                "offsets_rad": dict(zip(FIT_MOTORS, other_offsets.tolist(), strict=True)),
+                "residuals_mm": (
+                    np.linalg.norm(other_error.reshape(-1, 3), axis=1) * 1000
+                ).tolist(),
+                "fit_prediction_separation_mm": separation.tolist(),
+                "validation_residuals_mm": held_out_residuals.tolist(),
+                "fit_prediction_ambiguous": bool(np.all(separation <= 2 * max_residual_mm)),
+                "validation_ambiguous": bool(np.all(held_out_residuals <= max_residual_mm)),
+            }
+        )
+    second_report = alternatives[0]
+    best_validation_error, _ = residual(signs, offsets, validation_indices)
+    diagnostics = {
+        "fit_residuals_mm": (np.linalg.norm(error.reshape(-1, 3), axis=1) * 1000).tolist(),
+        "validation_residuals_mm": (
+            np.linalg.norm(best_validation_error.reshape(-1, 3), axis=1) * 1000
+        ).tolist(),
+        "second_best_candidate": second_report,
+        "alternative_candidates": alternatives,
     }
+    if np.linalg.matrix_rank(matrix) < len(FIT_MOTORS):
+        raise JointMapUnidentifiable(
+            "insufficient reference-pose excitation (degenerate input)", diagnostics
+        )
     ambiguous = set()
-    for _, other, _, other_error, _ in candidates[1:]:
-        if np.max(np.linalg.norm(other_error.reshape(-1, 3), axis=1) * 1000) <= max_residual_mm:
-            ambiguous.update(k for k, a, b in zip(FIT_MOTORS, signs, other, strict=True) if a != b)
+    for candidate in alternatives:
+        if candidate["fit_prediction_ambiguous"] or candidate["validation_ambiguous"]:
+            ambiguous.update(
+                name
+                for name, sign in zip(FIT_MOTORS, signs, strict=True)
+                if candidate["signs"][name] != sign
+            )
     if ambiguous:
-        raise ValueError(
-            f"sign unidentifiable for {', '.join(sorted(ambiguous))}; add poses that move them; "
-            f"second-best candidate residuals_mm={second_report['residuals_mm']}"
+        raise JointMapUnidentifiable(
+            f"sign unidentifiable for {', '.join(sorted(ambiguous))}; add poses that move them",
+            diagnostics,
         )
     fitted_q = q[fit_indices].copy()
     fitted_q[:, :4] = fitted_q[:, :4] * signs + offsets
-    offset_report = offset_identification(
+    offsets_report = offset_report(
         model,
         fitted_q,
         target[fit_indices],
         max_residual_mm=max_residual_mm,
-        proximal_offset_deg=proximal_offset_deg,
     )
     all_errors, _ = residual(signs, offsets, range(len(poses)))
     residuals = (np.linalg.norm(all_errors.reshape(-1, 3), axis=1) * 1000).tolist()
+    pose_reports = []
+    for index, pose in enumerate(poses):
+        data.qpos[:] = q[index]
+        data.qpos[:4] = signs * q[index, :4] + offsets
+        mujoco.mj_forward(model, data)
+        row = {
+            "name": pose["name"],
+            "validation": bool(pose.get("validation", False)),
+            "predicted_gripper_position_m": data.site_xpos[site].tolist(),
+            "measured_gripper_position_m": target[index].tolist(),
+            "residual_mm": residuals[index],
+        }
+        if row["validation"]:
+            row |= {
+                "cage_keypoints_m": cage_keypoints(model, data),
+                "cage_keypoints_report_only": True,
+            }
+        pose_reports.append(row)
     return {
+        "pose_reports": pose_reports,
         "body_map": {
             motor: {"scale": float(sign), "offset_rad": math.remainder(float(offset), math.tau)}
             for motor, sign, offset in zip(FIT_MOTORS, signs, offsets, strict=True)
@@ -217,7 +257,8 @@ def fit_body_map(
         "fit_residuals_mm": [residuals[i] for i in fit_indices],
         "validation_residuals_mm": [residuals[i] for i in validation_indices],
         "second_best_candidate": second_report,
-        "offset_identification": offset_report,
+        "alternative_candidates": alternatives,
+        "offset_report": offsets_report,
         "wrist_roll_marks_deg": wrist_roll_marks_deg,
         "wrist_roll_positive_90_model_deg": roll["scale"] * wrist_roll_marks_deg["positive_90"]
         + math.degrees(roll["offset_rad"]),

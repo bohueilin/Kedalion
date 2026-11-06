@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -14,7 +15,7 @@ from kedalion.bringup.freeze import FreezeRefused, bound_record, freeze
 from kedalion.bringup.rig import RigConfig, load_port_identities
 from kedalion.safety.config import load_yaml
 from kedalion.sim.hygiene import ModelSettings
-from kedalion.sim.identification import fit_body_map, roll_map
+from kedalion.sim.identification import FIT_MOTORS, fit_body_map, roll_map
 from kedalion.sim.model import MOTORS, UnitMap, file_sha256, load_arm, load_unit_maps
 
 MAPPING = "configs/sim/joint_mapping.yaml"
@@ -66,6 +67,12 @@ def owner_measurements(root, bus, source):
         raise ValueError("joint-map needs distinct reference poses, at least three")
     if not set(rules["required_references"]) <= {p["name"] for p in fitting}:
         raise ValueError("joint-map needs horizontal and both wrist +/-90 reference poses")
+    if any(type(p.get("extension", False)) is not bool for p in poses):
+        raise ValueError("extension must be an explicit owner boolean")
+    if sum(p.get("extension", False) for p in fitting) < rules["min_fit_extensions"]:
+        raise ValueError("D-P needs at least three owner-labeled fit extension poses")
+    if not any(p.get("extension", False) for p in validation):
+        raise ValueError("D-P needs at least one owner-labeled validation extension pose")
     for pose in poses:
         xyz = pose["gripper_position_m"]
         if len(xyz) != 3 or not all(math.isfinite(v) for v in xyz):
@@ -84,6 +91,42 @@ def owner_measurements(root, bus, source):
     return data, rules
 
 
+def validate_captured_postures(samples, rules, *, gripper_step_pct):
+    """D-P owner extension labels and Table 1.11 encoder resolution; no geometric labels."""
+    step = rules["encoder_step_deg"]
+    # Subtracting calibrated angles can add roundoff at an exact encoder-step boundary.
+    tolerance = step + math.ulp(360.0)
+    tolerances = {motor + ".pos": tolerance for motor in MOTORS}
+    tolerances["gripper.pos"] = gripper_step_pct + math.ulp(100.0)
+    keys = {motor + ".pos" for motor in MOTORS}
+    if any(
+        set(p["q"]) != keys or not all(math.isfinite(v) for v in p["q"].values()) for p in samples
+    ):
+        raise ValueError("every captured posture needs finite calibrated .pos readings")
+    validation = [p for p in samples if p.get("validation", False)]
+    for motor in FIT_MOTORS:
+        readings = [p["q"][motor + ".pos"] for p in validation]
+        if max(readings) == min(readings):
+            raise ValueError(f"validation readings must vary for {motor} (D-P)")
+    extensions = [
+        p for p in samples if not p.get("validation", False) and p.get("extension", False)
+    ]
+    if not any(
+        all(
+            a["q"]["shoulder_pan.pos"] != b["q"]["shoulder_pan.pos"]
+            for a, b in itertools.combinations(group, 2)
+        )
+        for group in itertools.combinations(extensions, rules["min_fit_extensions"])
+    ):
+        raise ValueError("D-P fit extension poses need three pairwise different pan readings")
+    for first, second in itertools.combinations(samples, 2):
+        if all(abs(first["q"][key] - second["q"][key]) <= tolerances[key] for key in keys):
+            raise ValueError(
+                f"duplicate captured postures {first['name']} and {second['name']} "
+                "within one encoder step (Table 1.11)"
+            )
+
+
 def record_map(root, bus, source, positions, evidence, run_id, human):
     root, evidence = Path(root), Path(evidence)
     data, rules = owner_measurements(root, bus, source)
@@ -91,6 +134,13 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
     if len(positions) != len(data["poses"]):
         raise ValueError("joint-map needs a calibrated sample for every measured pose")
     samples = [pose | {"q": q} for pose, q in zip(data["poses"], positions, strict=True)]
+    binding = unit_binding(root, side)
+    calibration = json.loads((root / "calibration" / (binding["arm_id"] + ".json")).read_bytes())
+    jaw = calibration["gripper"]
+    jaw_span = jaw["range_max"] - jaw["range_min"]
+    if not math.isfinite(jaw_span) or jaw_span <= 0:
+        raise ValueError("gripper calibration needs a finite positive encoder range")
+    validate_captured_postures(samples, rules, gripper_step_pct=100 / jaw_span)
     references = {
         p["name"]: p["q"]["wrist_flex.pos"]
         for p in samples
@@ -98,7 +148,6 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
     }
     if references["wrist_positive_90"] * references["wrist_negative_90"] >= 0:
         raise ValueError("wrist_flex reference readings must be on opposite sides of zero")
-    binding = unit_binding(root, side)
     settings = ModelSettings.from_yaml(root / MODEL)
     initial = load_unit_maps(root / MAPPING)[side]
     # The jaw endpoints are supplied by a separate owner observation, not the XYZ fit.
@@ -111,9 +160,18 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
         initial,
         wrist_roll_marks_deg=data["wrist_roll_marks_deg"],
         max_residual_mm=rules["max_residual_mm"],
-        proximal_offset_deg=rules["proximal_offset_deg"],
     )
     report["wrist_flex_references_deg"] = references
+    label_status = (
+        "position-validated map"
+        if max(report["residuals_mm"]) <= rules["max_residual_mm"]
+        else "position validation failed"
+    )
+    report["label"] = (
+        f"computed {label_status}: ≤ {rules['max_residual_mm']:g} mm at "
+        f"{len(report['fit_residuals_mm'])} fit and {len(report['validation_residuals_mm'])} "
+        "held-out poses (Table 9), cage keypoints reported"
+    )
     values = report["body_map"] | {"gripper": data["gripper_endpoints_rad"]}
     report |= {"binding": binding, "samples": samples, "map": values}
     seal_measurement(
@@ -135,7 +193,7 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
         measured_value=max(report["residuals_mm"]),
         measurements={key: report[key] for key in ("fit_residuals_mm", "validation_residuals_mm")},
         supervising_human=human,
-        label="doc-stated appendix Table 9 kill criterion 1; Table 8d guard 6",
+        label=report["label"],
     )
     if record.outcome == "PASS":
         edits = {("units", side, key): value for key, value in values.items()}

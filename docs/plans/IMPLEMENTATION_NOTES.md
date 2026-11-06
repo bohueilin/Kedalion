@@ -1,4 +1,4 @@
-Next: owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map/render-delay measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: Run 6 P1/P2 group verification and local commits; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -1214,7 +1214,9 @@ Unverified — ready for the owner, not executed: tracking behaviour on real ser
 S2 press-timestamp latency and power-loss garbage bytes; negotiated MJPEG format;
 OpenCV camera index stability across reboots (rig.yaml uses indices, UVC locks use serials);
 leader alignment of 12 joints within one cap step; how often a rising thermal baseline ends a session;
-real SHADOW and AUTONOMOUS loop times; row-8 margin; per-read macOS/CH343 cost including the
+real SHADOW and AUTONOMOUS loop times; row-8 margin; real-servo reply error-byte bits during
+normal teleop and grasps, checked every tick (including gripper Overload_Torque 25 and the
+angle bit); the SHADOW chunk-turnaround tail against the every-chunk 0.417 s gate; per-read macOS/CH343 cost including the
 1 Hz telemetry tick (it may set loop-bench p99; decide after row 15 whether to stagger polls);
 tracking-HOLD detection latency, which scales with bound divided by commanded speed
 (about 1 s at 0.2 degrees/tick for a 7.4-degree bound), with contact force meanwhile bounded
@@ -1412,12 +1414,15 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
    Produces `week0-03-codec-frozen`. Repeat the arithmetic with bytes from the first actual
    saved episode; the 25 s sample is not a claim about longer episodes.
 
-   **Task 7.51 after step 6, before the step-30 pilot — camera measurement only.**
+   **Task 7.51 after step 6, before the step-30 pilot when available — diagnostic only.**
+   RECORDED block1-20 gates nothing. Physical measurement is deferred until a render-delay method
+   exists; this does not block the pilot or later gates. The commands below are for that future
+   measurement. mean_ms is an upper bound including up to one capture iteration of display dwell.
    Keep servo supplies off. Follow [camera latency](../protocols/camera-latency.md) to measure
    the host screen's encode/display-to-photons delay independently, retain its evidence digest,
    and prepare `camera-latency-setup.json` with each configured camera's actual USB serial,
    model, firmware, driver and measured render delay. Missing render-delay evidence refuses;
-   do not label screen delay as camera latency. With all three recording cameras, run:
+   the render-corrected result still includes display dwell. With all three recording cameras, run:
 
    ```sh
    uv run python -m kedalion.lerobot_adapters.camera_latency --setup "$ARCHIVE/camera-latency-setup.json" --work-dir "$ARCHIVE/camera-latency-work"
@@ -1603,10 +1608,16 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     produces `block1-01-calibration` and the four calibration JSONs plus manifest. Any later
     recalibration opens a new dataset epoch. Identify each unit passively with torque off.
     Measure the owner-file XYZ first, then reproduce each supported pose when prompted;
-    every support must be reproducible. Include at least three fitting references with
-    actual full horizontal extension and wrist_flex near both +90 and -90 degrees. Move
-    shoulder_pan, shoulder_lift and elbow_flex across poses. Add at least as many independent
-    poses flagged `validation: true`, excluded from fitting; captured wrist-flex references
+    every support must be reproducible. Plan 8 fit + 8 held-out poses (D-P): three full
+    horizontal extensions at about -30, 0 and +30 degrees pan; the wrist_flex +90 and -90
+    references; and three other poses, at least two varying shoulder_lift, elbow_flex and
+    wrist_flex. Label the fitted extensions `extension: true` and use pairwise different pan
+    readings. All four fitted joints, including shoulder_pan, must vary across the held-out
+    poses; include at least one held-out extension labelled `extension: true`. Flag the eight
+    held-out poses `validation: true`; they are excluded from fitting. No two captured
+    postures may agree within one encoder step on every joint. Use a method with about
+    3 mm per-axis error or better; 5 mm does not reliably pass the reviewed sim-only trials.
+    On refusal, add the listed poses rather than remeasure more precisely. Wrist-flex references
     must read on opposite sides of zero. Read `wrist_roll_marks_deg.neutral` and `.positive_90`
     at the physical neutral and marked +90-degree roll (D-M); XYZ never identifies roll.
     Separately measure model-space jaw angles at calibrated 0 and 100 with a protractor:
@@ -1626,14 +1637,24 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_right --measurements "$ARCHIVE/joint-map-right-measurements.json" --evidence-dir "$ARCHIVE/joint-map-right" --run-id map-right-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
     ```
 
-    Produces `block1-17-joint-map-left/right`: PASS requires unique signs, bounded offset
-    ambiguity under the owner-approved model-derived per-joint rule (D-O), and <=15 mm
-    on every fitting and held-out pose. The report and exit record retain the two residual
-    sets separately, plus wrist references and second-best sign residuals. PASS freezes the
-    map with its evidence reference/version. A missing measurement or
-    unidentifiable map is a STOP. The S6 limiter and cage require the matching PASS for each
-    physical unit, calibration and model. Powered cage acceptance is later; it is not a
-    prerequisite for these read-only observations.
+    Produces `block1-17-joint-map-left/right`. D-P replaces D-O: PASS is based on position
+    evidence, with <=15 mm residual at every fit and held-out pose. Sign alternatives are
+    refit on the fit poses; a candidate within 2 x 15 mm of the best predictions at every
+    fit pose, or one passing all held-out residuals, refuses. The second-best candidate is
+    reported. The informational offset_report is labelled "not a bound", not_a_bound: true;
+    it does not bound coupled offsets. The exit/report label is "position-validated map:
+    <= 15 mm at N fit and M held-out poses (Table 9), cage keypoints reported".
+
+    The report retains predicted/measured gripperframe positions and residuals separately
+    for fit and held-out poses, plus every cage keypoint's predicted position at each
+    held-out pose. Jaw tips and camera mount corners are reported, not separately gated.
+    A larger measurement error can still move an observation toward a biased fitted map;
+    the owner accepted this non-monotone limitation. This validates the sampled positions,
+    not few-degree offsets or all unmeasured poses.
+    PASS freezes the map with its evidence reference/version. Missing measurements or a
+    rejected map are a STOP. The S6 limiter and cage require the matching PASS for each
+    physical unit, calibration and model. Powered cage acceptance uses fresh poses later;
+    it is not a prerequisite for these read-only observations.
 
 17. **D-06 pose-source bench — EEM acceptance record.** Compare rigid iPhone/ARKit and the
     multi-face ArUco solid against ChArUco ground truth, ten demonstrations of 45–60 s per
@@ -1908,6 +1929,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     by Task 7.39. Set `PILOT_SESSION` to this actual session id and retain it. Do not equate
     ten episodes with 10,000 ticks: ten 25 s episodes at 30 Hz provide only 7,500 ticks.
 
+    If any connect in the pilot session reports a register mismatch, end the session and
+    record the pilot in a new session directory. A sealed mismatch read-back refuses step 32;
+    do not keep using that directory after repairing the mismatch.
+
 31. **Gate-1 pilot freeze — Task 7.39.** Measure false rejects against the same reviewed pilot:
 
     ```sh
@@ -1947,6 +1972,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     1.25 times the observed peak abs(Δq)/Δt and bumps the Gate-1 version (Table 6; D-H).
     Grippers are excluded, and Gate 1 does not apply that factor twice. Both freezes precede
     the admitted dataset; review and commit the named changed configs and records.
+
+    If any connect in the pilot session reports a register mismatch, end the session and
+    record the pilot in a new session directory. A sealed mismatch read-back refuses step 32;
+    do not keep using that directory after repairing the mismatch.
 
 33. **Task 7.50 speed-cap freeze — before final injection or SHADOW evidence.** Use only the
     reviewer-kept pilot, at least ten episodes and 10,000 ticks:
@@ -2016,7 +2045,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 36. **Row-2 natural motion and both synthetic profiles.** With these final cap/config bytes,
     use a new throwaway `record_driver record --commissioning` session as in step 25 to make
     at least twenty natural over-cap actions, isolated enough to stay below saturation.
-    Preserve its raw sidecar as `ROW2_NATURAL_SIDECAR`. Then rearm before each self-test:
+    A natural over-cap tick reduced by the commissioning FK limiter counts as a missed row-2 trial;
+    keep these natural over-cap motions away from FK boundaries. Preserve its raw sidecar as
+    `ROW2_NATURAL_SIDECAR`. Then rearm before each self-test:
 
     ```sh
     uv run python -m kedalion.lerobot_adapters.selftest slew --profile TELEOP --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/row2-teleop" --seed <seed>
@@ -2265,7 +2296,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 Appendix Tables 5 and 6: the adapter decodes rolling QR frames containing host timestamps with OpenCV;
 the core seals at least 120 frames per camera with receive stamps, measured render delay,
 per-camera mean and SD (population), identity and digests as RECORDED `block1-20-camera-latency`.
-Run after step 6 and before the pilot; see [camera latency](../protocols/camera-latency.md).
+The record gates nothing; measurement is deferred until a render-delay method exists. When
+available, run after step 6 and before the pilot; see [camera latency](../protocols/camera-latency.md).
 Physical measurement is ready for the owner, not executed. The host-clock LED variant is
 documented only. Table 6 proprioception/actuation sinusoid and cross-correlation remain
 deferred, with their own measured constants rather than guessed offsets.
@@ -3362,3 +3394,142 @@ alternative, measured number or sampling rule was guessed. All physical procedur
 ready for the owner, not executed. No remote, upload, hardware operation or other-repository
 modification occurred; protected paths are unchanged from Run 4. The final local commit
 count is verified after the producer commit; the worktree and history are checked then.
+
+
+## Run 6 (joint-map acceptance)
+
+D-P supersedes D-O: position validation is the acceptance claim; one-at-a-time offset arcs
+are informational, not a bound on coupled offsets. P0 replaces the offset gate, compares
+refit sign candidates relatively and against held-out measurements, requires diverse
+owner-labelled poses and reports cage keypoints. The Jacobian rank check guards against
+degenerate input only; it is not an identifiability test. The monotonicity requirement is
+being checked explicitly rather than inferred from noisy in-sample residuals.
+
+### P1 — pilot provenance, timing scope and operator observations
+
+Documentation/measurement-label red: 5 failed in 0.12s (four handoff contracts and missing
+mean_ms_label). Pilot connect mismatches now require a new session directory in steps 30/32
+and commissioning.md, matching step 32's refusal of sealed mismatch records. The stale
+--sidecar peak command is replaced with the kept non-commissioning pilot session/review
+command. Camera mean_ms is labelled an upper bound including one capture iteration of
+display dwell. block1-20 gates nothing; its physical measurement is deferred until a
+render-delay method exists, removed from the first-line STOP list. No timer or measured
+constant was invented. The unverified list adds live reply-bit behavior and SHADOW chunk
+tails; step 36 states that FK-reduced natural over-cap ticks miss row 2.
+
+
+### P0-3 — owner-approved limitation to the monotonicity requirement
+
+A deterministic sim-only varied 8+8 counterexample showed that the requested universal
+monotonicity property conflicts with D-P's position gate. With biased fit measurements,
+adding +3.772094 mm on X to one held-out target increases its true total error from
+12.476480 to 13.034234 mm while reducing its residual from 15.235299 to 14.760950 mm.
+Every sign alternative remains separated by more than 300 mm somewhere in the relevant
+pose set, so neither sign rule changes the result. This is not cancellation of existing
+X-axis error. The owner approved: retain D-P, document and test the limitation. P0-3 is
+therefore a counterexample/regression requirement, not an assertion of universal monotonicity.
+No acceptance threshold or new sampling rule was substituted. Step 16 and commissioning.md
+state the limitation. The rank check remains only a degeneracy guard.
+
+P1 targeted green: 15 passed in 0.41s. An additional source-selection contract caught two
+stale prose lines beside the corrected peak command (1 failed in 0.03s); both now describe
+review-selected pilot episodes, with no obsolete --sidecar instruction.
+
+### P2 — reject source-less current promotion bundles
+
+Gate thresholds version 3 or later now refuses LEGACY tick sources as INVALID_EVIDENCE
+on ticks.sources. Versions 1/2 retain historical compatibility. Red source/version matrix:
+4 failed, 4 passed; green: 8 passed. The first compatibility run found 17 failures because
+current-v3 planted fixtures still emitted legacy rows. Corrected their evidence format,
+not their expected verdicts: v3+ fixtures carry independent bench/SHADOW rows and chunks;
+mutations target the correct source. Historical v1/v2 bytes remain legacy. Fixture-format
+red: 2 failed, 2 passed; final gate/planted/CLI set: 93 passed in 2.75s, bundle set:
+35 passed in 2.91s. Ruff clean; 4 files formatted. CLI tests remain on current version 3,
+and every original planted finding is checked across versions 1, 2 and 3.
+
+
+### P0-1 — informational offsets; D-O superseded
+
+Removed the derived-chord setting and offset refusal from the acceptance path. The
+single-offset feasible arcs remain offset_report with not_a_bound: true and an explicit
+other-offsets-held-fixed condition. These arcs do not bound coupled error. Replaced exactly
+the two superseded D-O expectations: short-lever position-valid data now passes, and the
+geometric chord-bound assertion becomes an informational-report assertion. D-P explicitly
+requires these replacements; no position or sign assertion was weakened.
+
+### P0-2 — relative and held-out sign alternatives
+
+All fifteen alternative sign maps are refit on fitting poses. Each compares its predictions
+with the best candidate at every fit pose (2 times the existing 15 mm limit), and independently
+checks every held-out residual against 15 mm. Either ambiguity refuses. Diagnostics retain
+the best, second-best and all alternative residuals, separations and reasons, including on
+refusal. A regression exercises a held-out ambiguity beyond the second-best candidate.
+
+Exact fixed-pan and fixed-lift/elbow refusals remain. The numerical boundary regression uses
+quantized near-fixed pan (plus/minus two encoder ticks), because exact fixed pan permits
+identical predictions after offset refit. Its real fitted maxima are 14.879347 mm best and
+15.755247 mm second-best, best held-out 8.008528 mm and prediction separation 3.097782 mm:
+the old absolute sign check could pass; the relative check refuses. No residual was fabricated
+to match the prompt's rounded 14.9/15.5 example.
+
+### P0-3 — final counterexample regression
+
+After the owner's approval above, the retained test perturbs each axis of all 16 fit/held-out
+targets away from planted truth. A stronger witness has fitting-target error below 3 mm:
+adding 2.265999 mm X increases true error 13.548019 to 13.736214 mm, while residual falls
+15.085336 to 14.914175 mm. This records the non-monotone limitation instead of claiming the
+original impossible property. Acceptance and its 15 mm threshold were not changed to hide it.
+
+### P0-4 — captured posture diversity
+
+Owner labels require at least three fit extensions and one held-out extension. Captured
+held-out readings vary for each fitted joint; three extension pans must differ. Every pair
+of captured postures is compared within one encoder step on all joints (Table 1.11). The jaw
+uses its calibrated percentage per raw tick, rather than treating gripper percent as degrees.
+Zero/negative calibration span refuses. Individual-joint variation/pan diversity uses distinct
+readings, not an added two-tick requirement; a one-tick variation regression corrected the
+initial overly strict reuse of the duplicate-posture tolerance. No extension is inferred from
+XYZ distance. Finite/key validation and matching-unit evidence bindings remain enforced.
+
+### P0-5 — position and cage-keypoint reporting
+
+Each fit/held-out pose reports measured and predicted gripperframe XYZ and residual. Held-out
+poses additionally report the gripperframe, six pinned jaw-tip sphere centers and sixteen
+corners from the two pinned camera collision boxes. Keypoints are report-only beyond the
+gripperframe residual. PASS labels contain the requested position-validated map sentence and
+N/M counts; FAIL reports instead say position validation failed. ExitRecord requires an
+existing provenance prefix, so both labels use computed before the requested text. This is
+the smallest schema-compatible wording correction; no shared exit schema changed.
+
+### P0-6 — regression results
+
+Initial red: 24 failed, 18 passed; noisy relative sign red: 1 failed; one-tick diversity red:
+1 failed; missing refusal diagnostics red: 1 failed; invalid jaw spans red: 2 failed. Final
+joint-map fitter/capture suite: 52 passed in 67.86s. Scoped ruff and diff check passed. All
+original 24 random and two extension observations remain. Four additional labelled extensions
+make the shared fixture 15 fit + 15 held-out, so its count assertions were updated from 13 to
+15; independent 8+8 data with 3 mm per-axis noise passes. No passing offset-bound claim remains.
+
+### P0-7 — owner procedure
+
+Step 16 and commissioning.md now plan 8 fit + 8 held-out poses, three extensions at distinct
+pan angles, wrist references, varied lift/elbow/wrist poses and held-out diversity. They retain
+D-M marks, protractor jaw endpoints, physical datums and measure-then-reproduce supports.
+The method targets about 3 mm per-axis error; 5 mm does not reliably pass the reviewed
+sim-only data. Refusal asks for the listed additional poses, not repeated precision work.
+Position-only acceptance, informational offsets and the approved monotonicity limitation are
+explicit. Handoff/camera tests: 32 passed in 0.49s; scoped ruff passed.
+
+### P0 group checkpoint
+
+With the concurrent P1/P2 changes present and stable:
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`: 1378 passed,
+  2 deselected in 97.02s (0:01:37).
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 341 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+
+Independent read-only review confirmed the counterexample, relative-sign boundary case,
+all-alternative OR rule, keypoint transforms and evidence binding. Protected paths are
+unchanged from Run 5 and git remote -v is empty. No hardware was accessed.

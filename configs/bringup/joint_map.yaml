@@ -3,4 +3,5 @@ schema_version: 1
 min_poses: 3  # Table 8d guard 6: FK acceptance at >= 3 poses
 max_residual_mm: 15.0  # Table 9 kill criterion 1; Table 8d guard 6: <= 15 mm every pose
 required_references: [horizontal, wrist_positive_90, wrist_negative_90]  # Table 9 kill criterion 1: full horizontal extension and wrist_flex near +/-90 degrees
-proximal_offset_deg: 2.0  # Table 9: 15 mm approximately 2 degrees proximal offset; D-O scales this chord by pinned model lever bounds
+min_fit_extensions: 3  # D-P owner minimum: three labeled fit extensions at different pans
+encoder_step_deg: 0.08791208791208792  # Table 1.11: 360 / 4095 degrees per encoder step
