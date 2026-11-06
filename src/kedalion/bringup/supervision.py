@@ -251,9 +251,12 @@ class Supervisor:
         """Telemetry and Status of one sidecar tick; HOLD and stronger go to the machine."""
         if raw_tick.get("telemetry") is not None:
             self.telemetry = raw_tick["telemetry"]
-        level, reasons = telemetry_level(
-            raw_tick.get("telemetry"), raw_tick.get("status_byte"), self.cfg
-        )
+        # The reply error byte uses the same configured bit reactions as register 65,
+        # but is observed every tick without a second bus transaction (Table 6).
+        status = dict(_values(raw_tick.get("status_byte")) or {})
+        for motor, error in (raw_tick.get("packet_error") or {}).items():
+            status[motor] = int(status.get(motor, 0)) | int(error)
+        level, reasons = telemetry_level(raw_tick.get("telemetry"), status, self.cfg)
         if _RANK[level] >= _RANK[Level.HOLD]:
             self.react(level, ";".join(reasons), tick)
         return level, reasons

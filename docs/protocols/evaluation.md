@@ -38,8 +38,9 @@ Before the first policy tick, the driver checks the current episode temperature 
 requires the Table 6 baseline to be non-rising. It validates the carried HW_SESSION scope and
 time window before follower connection and again after the baseline wait.
 Its loop runs at 30 Hz on a Mach time-constraint thread: every tick GuardedRobot reacts through
-G5's machine to liveness, the reply packet error byte, the deadline and the e-stop's monitoring
-contact; Status and telemetry are polled at 1 Hz with one retry (Table 2; design 3.5);
+G5's machine to liveness, packet_error captured by SidecarRobot's readRx wrapper, the deadline
+and the e-stop's monitoring contact. SDK GroupSyncRead discards the error byte and LeRobot
+checks only the communication result, so the wrapper retains it without extra bus traffic; Status and telemetry are polled at 1 Hz with one retry (Table 2; design 3.5);
 every incoming chunk is screened (joint range, cage, clamp saturation) before it is committed,
 and a refused chunk holds; the committed chunk keeps playing while the policy computes the next
 one, and a policy that falls behind the committed chunk holds after 2 empty ticks; the driver

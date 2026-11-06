@@ -59,6 +59,8 @@ class BusRead(_Record):
     read_failed: bool
     #: Status register (address 65) per motor when polled in this tick, else None.
     status: dict[str, NonNegativeInt] | None = None
+    #: Error byte of existing motor reply packets; absent only in older sidecars.
+    packet_error: dict[str, NonNegativeInt] | None = None
 
 
 class CameraTick(_Record):
@@ -444,6 +446,19 @@ def _bus_checks(
                 "bus.status",
                 ERROR,
                 f"{bus}: nonzero status byte on {', '.join(nonzero)}",
+            )
+        packet_errors = sorted(
+            {
+                motor
+                for _, name, read in reads
+                if name == bus
+                for motor, value in (read.packet_error or {}).items()
+                if value
+            }
+        )
+        if packet_errors:
+            report.add(
+                "bus.packet_error", ERROR, f"{bus}: reply error byte on {', '.join(packet_errors)}"
             )
     for name in sorted(meta.cameras):
         dropped = meta.encoder_dropped_frames.get(name)

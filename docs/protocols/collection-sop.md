@@ -45,8 +45,10 @@ FAULT_LATCHED until every follower is at or below 50 C; a follower supply below 
 holds.
 
 Status and telemetry registers are polled at 1 Hz (Table 2 registers 62/63/65/69), each with
-one retry under design 3.5. The per-tick integrity signal is the reply packet error byte
-(Table 6), not an additional per-tick Status-register read. A first late poll followed by a
+one retry under design 3.5. SidecarRobot wraps the SDK readRx response to retain each
+motor's packet_error byte every tick (Table 6), with no additional bus request. SDK
+GroupSyncRead discards that byte and LeRobot checks only the communication result; the
+wrapper supplies Gate 1 bus integrity and the supervisor's configured Status-bit reactions. A first late poll followed by a
 successful retry does not latch bus loss; two failed attempts do.
 
 Photometric lock (Table 6; design F20): `configs/data/photometric.yaml` holds each camera's macuvc

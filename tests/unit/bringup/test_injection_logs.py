@@ -284,3 +284,12 @@ def test_row6_seals_twenty_distinct_sessions_and_checks_later_files(tmp_path, la
         main(args + ["--evidence-dir", str(tmp_path / "row6-bad")]) == 2
     )  # existing PASS is immutable
     assert json.loads((tmp_path / "row6-bad/summary.json").read_bytes())["missed"] == 1
+
+
+def test_natural_slew_trial_cannot_credit_fk_reduction():
+    rows = slew_rows(
+        [tick(0, 0.0, 0.0), tick(1, 20.0, 3.0, ["SLEW_CLAMP", "COMMISSIONING_FK"])], CAPS
+    )
+    assert len(rows) == 1
+    assert rows[0]["reaction"] is None
+    assert rows[0]["reaction_tick"] is None

@@ -1,4 +1,4 @@
-Next: Run 5 P0-2 offset-identifiability decision pending; remaining Run 5 items in progress; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
+Next: Run 5 P0-2 model-derived offset bounds authorized; remaining Run 5 items in progress; owner STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -2897,7 +2897,8 @@ fixture values, not claimed measurements.
 
 Status now follows the telemetry cadence (30 ticks at the configured 30 Hz, Table 2
 62/63/65/69), and each Status/telemetry sync_read requests one retry (D-K/design 3.5).
-The ordinary Present_Position packet error check remains per tick in LeRobot. First-attempt
+Run 5 corrects the original assumption: LeRobot checks the communication result; its SDK
+discards packet error bytes unless SidecarRobot captures readRx. First-attempt
 failure followed by a successful retry records the retry without latching bus loss; two
 failed attempts latch it. Red: 3 failed, 8 passed. Green Status/tier set: 37 passed in 0.41s,
 including separate Status and Present_Temperature late replies. Collection/evaluation text
@@ -3081,3 +3082,31 @@ on AUTONOMOUS-profile motion sampling (TELEOP Acceleration 254 versus AUTONOMOUS
 Red: 3 failed, 7 passed for the floor/record tests; after the floor fix, 2 failed, 8 passed
 for missing register evidence/reporting. Green: speed/pilot/tracking set 20 passed in 3.45s;
 scoped ruff check passed, 3 files formatted. Handoff contract red: 1 failed in 0.03s; green Run 4/5 handoff set: 10 passed in 0.03s.
+
+
+### P1-1 — every-tick reply integrity; P1-3 telemetry short-circuit
+
+Verified the cached feetech-servo-sdk 1.0.0 GroupSyncRead.rxPacket discards readRx's third
+return value, and LeRobot 0.6.1 checks only the communication result. SidecarRobot now
+wraps the follower packet handler for each existing sync-read, restores it in finally,
+and retains per-motor packet_error bits (OR across replies/retries). No extra traffic is
+sent. Gate 1 receives a bus.packet_error finding, and the supervisor applies its existing
+Status-bit reactions each tick. Register 65 remains at 1 Hz with one retry. status_every_ticks
+is now honoured; the former test's argument 1 was corrected to 30 because its expectation
+encoded the ignored setting, and an independent-cadence regression was added. After an
+exhausted observation, Status or telemetry poll, remaining registers are marked failed
+without reading them, limiting the failed poll to its two timeout attempts.
+
+Red: 10 failed, 28 passed; retaining a packet error across a partial-read retry: 1 failed.
+Green: 39 passed in 0.21s, then broader sidecar/Gate-1/supervisor set 122 passed in 0.61s.
+Scoped lint and format passed. Documentation contract red: 1 failed, 1 passed. Its initially overbroad ban on any
+LeRobot-check wording was replaced with an assertion of the actual communication-only
+check; the former would reject the corrected factual sentence.
+
+### P1-3 — terminal notice fallback and natural slew attribution
+
+A missing controlling terminal now falls back to print, so its operator notice cannot
+skip the HOLD-to-PARK sequence. Natural over-cap ticks containing COMMISSIONING_FK remain
+trials but receive no slew reaction credit. Red: 2 failed, 25 passed; green rollout,
+injection-log and slew set: 40 passed in 0.60s. Scoped lint/format passed. Telemetry's
+first-failure short-circuit and its regression are recorded with P1-1 above.

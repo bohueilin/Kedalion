@@ -96,3 +96,14 @@ def test_a_camera_without_a_frame_is_invalid_evidence(tmp_path, fake_bimanual, s
     assert [f.id for f in result.findings] == ["sidecar.convert"]
     with pytest.raises(ValueError, match="no frame"):
         gate1_ticks(raw, 30, ["wrist_left"])
+
+
+def test_packet_errors_survive_conversion_between_register_polls(
+    tmp_path, fake_bimanual, step_clock
+):
+    raw, _ = record(tmp_path, fake_bimanual, step_clock)
+    raw[1]["status_byte"] = None
+    raw[1]["packet_error"] = {"left/shoulder_pan": 2, "right/gripper": 0}
+    ticks = gate1_ticks(raw, 30, ["wrist_left"])
+    assert ticks[1].buses["follower_left"].packet_error == {"shoulder_pan": 2}
+    assert ticks[1].buses["follower_right"].packet_error == {"gripper": 0}

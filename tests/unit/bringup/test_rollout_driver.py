@@ -283,3 +283,29 @@ def test_held_park_uses_pacer_and_announces_once(driver, monkeypatch, tmp_path, 
         "HOLD: PARK motion starts after the Table 8b HOLD bound; "
         "stay outside 0.55 m; e-stop to abort"
     ]
+
+
+def test_missing_tty_notice_still_reaches_parked(
+    driver, monkeypatch, tmp_path, fake_bimanual, capsys
+):
+    import builtins
+
+    from kedalion.bringup.supervision import Level
+
+    notice = driver._operator_notice
+    robot, machine, released, live = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    monkeypatch.setattr(driver, "_operator_notice", notice)
+    original = builtins.open
+
+    def no_tty(path, *args, **kwargs):
+        if str(path) == "/dev/tty":
+            raise OSError("no controlling terminal")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", no_tty)
+    robot.supervisor.react(Level.HOLD, "ENABLE_RELEASED", 0)
+    args = SimpleNamespace(episode_time_s=0.0, fps=live.loop_hz, session_dir=str(tmp_path))
+    driver._slot(robot, None, None, args, live.loop_hz)(threading.Event())
+    assert machine.state is State.PARKED
+    assert released == [(State.PARKED, len(fake_bimanual.sent))]
+    assert capsys.readouterr().out.count("HOLD: PARK motion starts") == 1

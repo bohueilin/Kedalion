@@ -108,3 +108,11 @@ def test_camera_rate_without_a_run_rule_is_not_evaluated():
     result = evaluate_episode(ticks, meta, _frozen())
     assert result.verdict == Gate1Verdict.CONDITIONAL
     assert "config.not_evaluated" in _ids(result)
+
+
+def test_single_reply_packet_error_holds_episode_between_status_polls():
+    ticks, meta = clean_episode()
+    ticks = _with_bus(ticks, 12, status=None, packet_error={"shoulder_pan": 2})
+    result = evaluate_episode(ticks, meta, _frozen())
+    assert result.verdict is Gate1Verdict.HOLD
+    assert "bus.packet_error" in _ids(result)

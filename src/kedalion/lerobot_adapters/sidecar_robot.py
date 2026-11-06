@@ -18,6 +18,11 @@ and logs each failed attempt only as a DEBUG record "Failed to sync read ..." on
 lerobot.motors.motors_bus logger (motors/motors_bus.py:55, 1182-1191). retry_counter() attaches
 one counting handler to that logger, and the wrapper wraps each follower bus's sync_read so the
 records of one tick are counted per arm (the observation read, the Status poll, telemetry).
+The per-packet error byte is captured by temporarily wrapping packet_handler.readRx during
+sync_read. feetech-servo-sdk 1.0.0 GroupSyncRead.rxPacket discards that third return value;
+LeRobot only checks the communication result. No additional request is sent. A tick retains
+the OR of successful reply error bytes per motor, including replies before a retried partial
+read; the original readRx is restored even when sync_read raises.
 Not observable at v0.6.1 and therefore absent: the camera reader thread's full arrival log
 (only the latest frame is kept).
 """
@@ -85,7 +90,9 @@ class SidecarRobot:
         frame_hash_stride: int = 1,
     ) -> None:
         self.inner = inner
-        self._status_every = telemetry_every_ticks  # D-I: Status register is a 1 Hz telemetry poll
+        self._status_every = (
+            status_every_ticks  # D-I: configured 30 ticks (1 Hz), independently honoured
+        )
         self._telemetry_every = telemetry_every_ticks
         self._telemetry_registers = tuple(telemetry_registers)
         self._clock = clock
@@ -105,21 +112,46 @@ class SidecarRobot:
         self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
         self._retries = retry_counter()
         self._tick_retries: dict[str, int] = {}
+        self._tick_packet_errors: dict[str, int] = {}
         for arm, bus in arm_buses(inner).items():
-            bus.sync_read = self._counted(arm, bus.sync_read)
+            bus.sync_read = self._counted(arm, bus, bus.sync_read)
 
-    def _counted(self, arm: str, read: Callable) -> Callable:
+    def _counted(self, arm: str, bus: Any, read: Callable) -> Callable:
         """bus.sync_read that adds lerobot's failed attempts during the call to this tick."""
 
         def counted(*args: Any, **kwargs: Any) -> Any:
             before = self._retries.failed
             try:
-                return read(*args, **kwargs)
+                with self._reply_errors(arm, bus):
+                    return read(*args, **kwargs)
             finally:
                 failed = self._retries.failed - before
                 self._tick_retries[arm] = self._tick_retries.get(arm, 0) + failed
 
         return counted
+
+    @contextmanager
+    def _reply_errors(self, arm: str, bus: Any):
+        """Observe existing SDK replies, retaining errors across retries without extra I/O."""
+        handler = getattr(bus, "packet_handler", None)
+        if handler is None:  # non-SDK software stand-ins have no packet surface
+            yield
+            return
+        original = handler.readRx
+        names = {motor.id: name for name, motor in bus.motors.items()}
+
+        def receive(port, motor_id, length):
+            data, result, error = original(port, motor_id, length)
+            if result == 0:  # SDK COMM_SUCCESS (scservo_def.py); no error byte on failed receive
+                key = f"{arm}/{names[motor_id]}"
+                self._tick_packet_errors[key] = self._tick_packet_errors.get(key, 0) | int(error)
+            return data, result, error
+
+        handler.readRx = receive
+        try:
+            yield
+        finally:
+            handler.readRx = original
 
     # -- forwarded surface ---------------------------------------------------
     name = property(lambda self: self.inner.name)
@@ -208,16 +240,26 @@ class SidecarRobot:
             values.update({f"{arm}/{motor}": int(v) for motor, v in read.items()})
         return values
 
+    def _telemetry(self, failed: bool = False) -> dict[str, Any]:
+        """One exhausted poll ends this batch; remaining registers are explicitly failed."""
+        reading = {}
+        for register in self._telemetry_registers:
+            value = "Skipped: earlier bus read failed" if failed else self._registers(register)
+            reading[register] = value
+            failed = failed or isinstance(value, str)
+        return reading
+
     def read_telemetry(self) -> dict[str, Any]:
         """One telemetry reading outside the control loop (the Table 6 thermal baseline before an
         episode), kept in telemetry_log with its clock stamp like the in-loop readings."""
         stamp = self._clock()
-        reading = {reg: self._registers(reg) for reg in self._telemetry_registers}
+        reading = self._telemetry()
         self.telemetry_log.append((stamp, reading))
         return reading
 
     def get_observation(self) -> dict[str, Any]:
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
+        self._tick_packet_errors = {}
         start = self._clock()
         try:
             obs = self.inner.get_observation()
@@ -241,14 +283,17 @@ class SidecarRobot:
             else {k: float(v) for k, v in obs.items() if k.endswith(".pos")},
             **self._camera_fields(),
         }
+        failed = error is not None
         tick["status_byte"] = (
-            self._registers("Status") if self._tick % self._status_every == 0 else None
-        )
-        tick["telemetry"] = (
-            {reg: self._registers(reg) for reg in self._telemetry_registers}
-            if self._tick % self._telemetry_every == 0
+            ("Skipped: observation read failed" if failed else self._registers("Status"))
+            if self._tick % self._status_every == 0
             else None
         )
+        failed = failed or isinstance(tick["status_byte"], str)
+        tick["telemetry"] = (
+            self._telemetry(failed) if self._tick % self._telemetry_every == 0 else None
+        )
+        tick["packet_error"] = dict(self._tick_packet_errors)
         if tick["telemetry"] is not None:
             self.telemetry_log.append((start, tick["telemetry"]))
         self._prev_start = start

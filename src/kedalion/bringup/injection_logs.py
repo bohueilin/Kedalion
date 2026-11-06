@@ -92,8 +92,10 @@ def slew_rows(ticks: Sequence[Mapping[str, Any]], caps: Mapping[str, float]) -> 
         keys = [k for k in raw if k in caps and previous is not None and k in previous]
         if keys and not _holding(tick):
             if any(abs(raw[k] - previous[k]) > caps[k] for k in keys):
-                ok = "SLEW_CLAMP" in tick["flags"] and all(
-                    _within(abs(sent[k] - previous[k]), caps[k]) for k in keys
+                ok = (
+                    "COMMISSIONING_FK" not in tick["flags"]
+                    and "SLEW_CLAMP" in tick["flags"]
+                    and all(_within(abs(sent[k] - previous[k]), caps[k]) for k in keys)
                 )
                 reaction = (tick["tick"], "SLEW_CLAMP") if ok else (None, None)
                 rows.append(_row("slew_limiter", len(rows), tick["tick"], *reaction))

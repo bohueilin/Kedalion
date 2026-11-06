@@ -11,7 +11,8 @@ stamps under lerobot names. This module maps one onto the other and invents no e
 - One BusRead per follower arm spans the observation read. retry_count is the tick's
   read_retry_count for that arm: lerobot's failed sync_read attempts counted by SidecarRobot
   (num_read_retries=1, appendix Table 5); status is the Status poll of that arm (None on ticks
-  without a poll).
+  without a poll). packet_error retains each motor's reply error bits on every tick; the SDK
+  discards these unless SidecarRobot captures them before GroupSyncRead returns.
 - A camera's arrivals_s holds the newest frame stamp when the wrapper saw a new frame, else
   nothing: frames overwritten between two ticks are not observable at lerobot 0.6.1.
 - A tick without an action (a failed read) or a camera without a frame cannot be expressed in
@@ -66,7 +67,11 @@ def _joints(values: Mapping[str, float]) -> dict[str, float]:
 
 def _bus_reads(raw: Mapping[str, Any]) -> dict[str, BusRead]:
     status = raw["status_byte"]
-    failed = raw["read_error"] is not None or isinstance(status, str)
+    failed = (
+        raw["read_error"] is not None
+        or isinstance(status, str)
+        or any(isinstance(value, str) for value in (raw.get("telemetry") or {}).values())
+    )
     reads = {}
     for arm, bus in ARM_BUSES.items():
         polled = None
@@ -81,6 +86,11 @@ def _bus_reads(raw: Mapping[str, Any]) -> dict[str, BusRead]:
             retry_count=int(raw["read_retry_count"][arm]),
             read_failed=failed,
             status=polled,
+            packet_error={
+                k.removeprefix(f"{arm}/"): int(v)
+                for k, v in raw.get("packet_error", {}).items()
+                if k.startswith(f"{arm}/")
+            },
         )
     return reads
 

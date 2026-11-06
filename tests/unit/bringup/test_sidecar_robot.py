@@ -118,7 +118,7 @@ def test_failed_read_attempts_are_counted_per_arm(tmp_path, pair):
 
 
 def test_status_uses_the_one_hz_telemetry_cadence(fake_bimanual):
-    robot = SidecarRobot(fake_bimanual, 1, 30, ["Present_Temperature"])
+    robot = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature"])
     for tick in range(31):
         robot.get_observation()
         robot.send_action(fake_bimanual.positions)
@@ -157,3 +157,151 @@ def test_status_late_reply_retries_once_before_bus_loss(
     assert (machine.state is State.HOLD) == (failures == 2)
     robot.send_action(fake_bimanual.positions)
     assert side.last_tick["read_retry_count"]["left"] == failures
+
+
+class PacketBus:
+    """GroupSyncRead-shaped fake: comm success ignores the returned motor error byte."""
+
+    def __init__(self):
+        from types import SimpleNamespace
+
+        self.motors = {"shoulder_pan": SimpleNamespace(id=1), "gripper": SimpleNamespace(id=6)}
+        self.packet_handler = SimpleNamespace(readRx=self.read_rx)
+        self.error = 0
+        self.calls = []
+        self.reading = None
+
+    def read_rx(self, port, motor_id, length):
+        error = self.error if self.reading == "Present_Position" and motor_id == 1 else 0
+        return [0] * length, 0, error
+
+    def sync_read(self, register, motors=None, *, normalize=True, num_retry=0):
+        self.calls.append(register)
+        self.reading = register
+        for motor in self.motors.values():
+            _, comm, _ = self.packet_handler.readRx(None, motor.id, 2)
+            assert comm == 0  # SDK GroupSyncRead discards the third return value.
+        value = {"Status": 0, "Present_Position": 0, "Present_Temperature": 31}[register]
+        return dict.fromkeys(self.motors, value)
+
+
+def packet_buses(inner):
+    buses = [PacketBus(), PacketBus()]
+    inner.left_arm.bus, inner.right_arm.bus = buses
+    original = inner.get_observation
+
+    def observe():
+        for bus in buses:
+            bus.sync_read("Present_Position", num_retry=1)
+        return original()
+
+    inner.get_observation = observe
+    return buses
+
+
+@pytest.mark.parametrize("error, expected", [(2, "HOLD"), (8, "FAULT_LATCHED"), (32, "PARKING")])
+def test_reply_packet_error_is_captured_and_reacted_to_between_status_polls(
+    tmp_path, fake_bimanual, error, expected
+):
+    from tests.unit.bringup.test_guarded_supervision import session
+
+    buses = packet_buses(fake_bimanual)
+    originals = [b.packet_handler.readRx for b in buses]
+    side = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature"])
+    robot, machine, _ = session(tmp_path, side)
+    robot.send_action(fake_bimanual.positions)
+    buses[0].error = error
+    before = [len(b.calls) for b in buses]
+    robot.get_observation()
+    assert side.pending_tick["status_byte"] is None
+    assert side.pending_tick["packet_error"] == {
+        "left/shoulder_pan": error,
+        "left/gripper": 0,
+        "right/shoulder_pan": 0,
+        "right/gripper": 0,
+    }
+    assert machine.state.value == expected
+    assert [len(b.calls) - n for b, n in zip(buses, before, strict=True)] == [1, 1]
+    assert [b.packet_handler.readRx for b in buses] == originals
+    robot.send_action(fake_bimanual.positions)
+    buses[0].error = 0
+    robot.get_observation()
+    assert not any(side.pending_tick["packet_error"].values())
+
+
+def test_packet_hook_restores_readrx_when_sync_read_raises(fake_bimanual):
+    buses = packet_buses(fake_bimanual)
+    original = buses[0].packet_handler.readRx
+
+    def failing(*args, **kwargs):
+        buses[0].packet_handler.readRx(None, 1, 2)
+        raise ConnectionError("partial replies exhausted both attempts")
+
+    buses[0].sync_read = failing
+    robot = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature"])
+    with pytest.raises(ConnectionError):
+        robot.get_observation()
+    assert buses[0].packet_handler.readRx == original
+    assert robot.last_tick["packet_error"] == {"left/shoulder_pan": 0}
+
+
+def test_status_interval_is_honoured_without_extra_telemetry(fake_bimanual):
+    robot = SidecarRobot(fake_bimanual, 2, 3, ["Present_Temperature"])
+    for tick in range(7):
+        robot.get_observation()
+        robot.send_action(fake_bimanual.positions)
+        assert (robot.last_tick["status_byte"] is not None) == (tick % 2 == 0)
+        assert (robot.last_tick["telemetry"] is not None) == (tick % 3 == 0)
+
+
+@pytest.mark.parametrize("failed_register", ["Status", "Present_Temperature", "Present_Position"])
+def test_first_failed_read_skips_remaining_telemetry_and_adds_no_more_timeouts(
+    fake_bimanual, failed_register
+):
+    calls = []
+    for arm, bus in arm_buses(fake_bimanual).items():
+        original = bus.sync_read
+
+        def read(register, *args, _arm=arm, _original=original, **kwargs):
+            calls.append((_arm, register, kwargs.get("num_retry", 0)))
+            if register == failed_register:
+                raise ConnectionError("packet timeout after one retry")
+            return _original(register, *args, **kwargs)
+
+        bus.sync_read = read
+    if failed_register == "Present_Position":
+        fake_bimanual.get_observation = lambda: fake_bimanual.left_arm.bus.sync_read(
+            "Present_Position", num_retry=1
+        )
+    side = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature", "Present_Voltage"])
+    if failed_register == "Present_Position":
+        with pytest.raises(ConnectionError):
+            side.get_observation()
+        tick = side.last_tick
+    else:
+        side.get_observation()
+        tick = side.pending_tick
+    assert calls[-1] == ("left", failed_register, 1)
+    assert all(isinstance(v, str) for v in tick["telemetry"].values())
+
+
+def test_packet_error_from_partial_attempt_survives_clean_retry(fake_bimanual):
+    buses = packet_buses(fake_bimanual)
+    bus = buses[0]
+    original = bus.sync_read
+
+    def retry(register, *args, **kwargs):
+        if register == "Present_Position":
+            bus.reading = register
+            bus.error = 2
+            bus.packet_handler.readRx(None, 1, 2)  # motor 1 replied; motor 6 then times out
+            logging.getLogger(BUS_LOGGER).debug("Failed to sync read: partial response timeout")
+            bus.error = 0
+        return original(register, *args, **kwargs)
+
+    bus.sync_read = retry
+    side = SidecarRobot(fake_bimanual, 30, 30, ["Present_Temperature"])
+    side.get_observation()
+    side.send_action(fake_bimanual.positions)
+    assert side.last_tick["packet_error"]["left/shoulder_pan"] == 2
+    assert side.last_tick["read_retry_count"]["left"] == 1

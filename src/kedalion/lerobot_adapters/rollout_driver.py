@@ -84,9 +84,12 @@ def _dataset(args: argparse.Namespace, inner: Any, recording: Any):
 
 
 def _operator_notice(message):
-    with open("/dev/tty", "a", encoding="utf-8") as out:
-        out.write(message + "\n")
-        out.flush()
+    try:
+        with open("/dev/tty", "a", encoding="utf-8") as out:
+            out.write(message + "\n")
+            out.flush()
+    except OSError:
+        print(message)
 
 
 def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, loop_hz: int):
