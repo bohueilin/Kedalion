@@ -205,11 +205,23 @@ def run_slew(robot, supervisor, guards, policy, seeds, *, wait, max_latency, pro
             wait()
         before = dict(robot.inner.last_tick)
         robot.idle()  # deliberate stub wait; the next fresh action restarts the deadline
-        probe = policy({"last": robot.last_applied, "caps": robot.caps, "seed": seed})[0]
+        probe = policy(
+            {
+                "last": robot.last_applied,
+                "caps": robot.caps,
+                "seed": seed,
+                "eligible_directions": robot.commissioning_probe_directions(),
+            }
+        )[0]
         robot.get_observation()
         robot.send_action(probe)
         after = dict(robot.inner.last_tick)
         rows = slew_rows([before, after], robot.caps)
+        from kedalion.safety.limiter import clamp_step
+
+        nominal, _ = clamp_step(before["a_clamped"], probe, robot.caps)
+        fk_reduced = "COMMISSIONING_FK" in after["flags"]
+        slew_only = not fk_reduced and after["a_clamped"] == nominal
         row = (
             rows[0]
             if rows
@@ -232,10 +244,12 @@ def run_slew(robot, supervisor, guards, policy, seeds, *, wait, max_latency, pro
                 row=2,
                 seed=seed,
                 cap_profile=profile,
+                fk_reduced=fk_reduced,
+                slew_only_bounded=slew_only,
                 supervisor_state=supervisor.state.value,
                 caps=robot.caps,
                 probe=probe,
-                missed=not timely,
+                missed=not (timely and slew_only),
             )
         )
         wait()

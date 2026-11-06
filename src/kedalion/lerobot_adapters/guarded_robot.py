@@ -307,7 +307,25 @@ class GuardedRobot:
         elif event is not None and self._supervisor.machine.can_fire(event):
             self._supervisor.machine.fire(event, Owner.SUPERVISOR, reason_code=event.value)
 
+    def commissioning_probe_directions(self):
+        """Directions whose single nominal cap step fits the current FK bound; no goal writes."""
+        eligible = []
+        for key, cap in self._caps.items():
+            for direction in (-1, 1):
+                target = dict(self._last_sent) | {key: self._last_sent[key] + direction * cap}
+                bounded, _ = self._clamp(self._last_sent, target, self._caps)
+                if bounded == target:
+                    eligible.append((key, direction))
+        return eligible
+
+    def _limit(self, last, proposed, caps):
+        nominal, _ = clamp_step(last, proposed, caps)
+        target, clamped = self._clamp(last, proposed, caps)
+        self.commissioning_reduced |= target != nominal
+        return target, clamped
+
     def _apply(self, proposed: dict[str, float] | None) -> dict[str, Any]:
+        self.commissioning_reduced = False
         self._on_tick()
         if self._last_sent is None:
             present = self._last_obs or {}
@@ -343,7 +361,7 @@ class GuardedRobot:
             return dict(self._last_sent)  # a write would switch a re-powered servo on (Table 2)
         if state is State.PARKING:
             target = self._supervisor.park_step(self._last_sent, self._last_obs or {}, self.ticks)
-            target, _ = self._clamp(self._last_sent, target, self._caps)
+            target, _ = self._limit(self._last_sent, target, self._caps)
             flags.append("PARK")
         elif self.holding or proposed is None:
             target = dict(self._last_sent)
@@ -353,13 +371,13 @@ class GuardedRobot:
             if not self.holding:
                 self._watch_clamp(set(), 0.0)  # no fresh target still ages the tick window
         else:
-            target, clamped = self._clamp(self._last_sent, proposed, self._caps)
+            target, clamped = self._limit(self._last_sent, proposed, self._caps)
             if clamped:
                 flags.append("SLEW_CLAMP")
             response = self._cage_check(target) if self._cage_check and not self.holding else "OK"
             if response == "SLOW":
                 slow = {k: c * SLOW_SPEED_FACTOR for k, c in self._caps.items()}
-                target, clamped = self._clamp(self._last_sent, proposed, slow)
+                target, clamped = self._limit(self._last_sent, proposed, slow)
                 flags.append("CAGE_SLOW")
             elif response == "HOLD":
                 self._latch("CAGE_HIT")
@@ -371,6 +389,8 @@ class GuardedRobot:
                 if self.holding:
                     target = dict(self._last_sent)
                     flags.append("HOLD_CLAMP_SATURATED")
+        if self.commissioning_reduced:
+            flags.append("COMMISSIONING_FK")
         if hasattr(self.inner, "note"):
             self.inner.note(raw=proposed if proposed is not None else {}, flags=flags)
         sent = self.inner.send_action(target)

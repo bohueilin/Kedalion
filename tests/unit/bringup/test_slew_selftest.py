@@ -191,3 +191,40 @@ def test_slew_refuses_stale_work_before_connect(tmp_path, monkeypatch, snapshot)
     args = SimpleNamespace(root=REPO, work_dir=tmp_path, profile="TELEOP")
     with pytest.raises(ValueError, match="new slew work directory"):
         selftest.slew(args)
+
+
+@pytest.mark.parametrize("honor_choices", [True, False])
+def test_synthetic_slew_needs_nominal_cap_without_fk_reduction(
+    tmp_path, fake_bimanual, honor_choices
+):
+    from kedalion.bringup.policy_link import slew_stub
+    from kedalion.lerobot_adapters.selftest import run_slew
+    from kedalion.safety.limiter import clamp_step
+
+    def fk(last, proposed, caps):
+        target, clamped = clamp_step(last, proposed, caps)
+        # At this pose the arm's cap step exceeds the FK bound; the jaw's does not.
+        target[KEYS[0]] = last[KEYS[0]] + (target[KEYS[0]] - last[KEYS[0]]) / 2
+        return target, clamped
+
+    side = SidecarRobot(fake_bimanual, 30, 30, ["Present_Voltage"])
+    robot, _, clock = session(tmp_path, side, clamp=fk)
+    robot.ready_registers_match = lambda: True
+    stub = slew_stub({KEYS[0]: (-90, 90), KEYS[1]: (0, 100)})
+    seen = []
+
+    def policy(payload):
+        seen.append(payload)
+        return stub(payload) if honor_choices else [dict(payload["last"]) | {KEYS[0]: 90.0}]
+
+    def wait():
+        fake_bimanual.positions.update(robot.last_applied)
+        clock.now += SLOT
+
+    trials = run_slew(
+        robot, robot.supervisor, GUARDS, policy, [5], wait=wait, max_latency=1, profile="TELEOP"
+    )
+    assert all(key != KEYS[0] for key, _ in seen[0]["eligible_directions"])
+    assert trials[0]["fk_reduced"] is not honor_choices
+    assert trials[0]["slew_only_bounded"] is honor_choices
+    assert trials[0]["missed"] is not honor_choices

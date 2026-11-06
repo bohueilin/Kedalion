@@ -51,9 +51,21 @@ def root(tmp_path):
 
 
 def sidecar(root):
-    path = root / "commissioning.jsonl"
-    path.write_text("".join(json.dumps(tick) + "\n" for tick in capture()))
-    return path
+    session = root / "session"
+    folder = session / "sidecar"
+    folder.mkdir(parents=True, exist_ok=True)
+    for index in range(11):
+        path = folder / f"episode_{index:06d}.jsonl"
+        path.write_text(
+            "".join(
+                json.dumps(tick | {"episode_index": index}) + "\n"
+                for tick in capture(offset=10000 if index == 10 else 0)
+            )
+        )
+    (session / "review.json").write_text(
+        json.dumps({str(i): "keep" if i < 10 else "reject" for i in range(11)})
+    )
+    return session
 
 
 def test_report_uses_observed_positions_real_dt_unwrap_and_capture_boundaries(root):
@@ -79,6 +91,7 @@ def test_report_uses_observed_positions_real_dt_unwrap_and_capture_boundaries(ro
         "missing_joint",
         "failed_read",
         "no_motion",
+        "commissioning_fk",
     ],
 )
 def test_invalid_capture_cannot_supply_a_commissioned_bound(root, defect):
@@ -100,6 +113,8 @@ def test_invalid_capture_cannot_supply_a_commissioned_bound(root, defect):
     elif defect == "failed_read":
         rows[1]["read_error"] = "TimeoutError"
         rows[1]["t_send_end"] = None
+    elif defect == "commissioning_fk":
+        rows[1]["flags"] = ["COMMISSIONING_FK"]
     elif defect == "no_motion":
         for row in rows:
             row["q_follower"] = dict(rows[0]["q_follower"])
@@ -111,9 +126,11 @@ def test_measure_freeze_binds_sidecars_versions_config_and_applies_margin_once(r
     from kedalion.bringup.commissioned_peak import CRITERION, freeze_peak, measure
 
     source, evidence = sidecar(root), root / "evidence"
-    record, path, report = measure(root, [source], evidence, "commissioned-1")
+    record, path, report = measure(root, source, source / "review.json", evidence, "commissioned-1")
     assert record.outcome == "RECORDED" and path.name == CRITERION + ".json"
-    assert (evidence / "sidecar_000.jsonl").read_bytes() == source.read_bytes()
+    assert (evidence / "sidecar_000.jsonl").read_bytes() == (
+        source / "sidecar/episode_000000.jsonl"
+    ).read_bytes()
     before = EpisodeQAConfig.from_yaml(root / QA_CONFIG)
     entry = freeze_peak(root, evidence, "R. Roe")
     cfg = EpisodeQAConfig.from_yaml(root / QA_CONFIG)
@@ -134,7 +151,8 @@ def test_freeze_refuses_unbound_stale_or_non_derivable_evidence(root, defect):
     from kedalion.bringup.commissioned_peak import CRITERION, freeze_peak, measure
 
     evidence = root / "evidence"
-    measure(root, [sidecar(root)], evidence, "commissioned-1")
+    session = sidecar(root)
+    measure(root, session, session / "review.json", evidence, "commissioned-1")
     record_path = exit_record_path(root, CRITERION)
     if defect == "missing_record":
         record_path.unlink()
@@ -172,10 +190,33 @@ def test_cli_measures_and_freezes_without_loading_hardware(root, capsys):
 
     evidence = root / "evidence"
     common = ["--root", str(root), "--evidence-dir", str(evidence)]
+    session = sidecar(root)
     assert (
-        main(["measure", "--sidecar", str(sidecar(root)), "--run-id", "commissioned-cli", *common])
+        main(
+            [
+                "measure",
+                "--session-dir",
+                str(session),
+                "--review",
+                str(session / "review.json"),
+                "--run-id",
+                "commissioned-cli",
+                *common,
+            ]
+        )
         == 0
     )
     assert "RECORDED" in capsys.readouterr().out
     assert main(["freeze", "--frozen-by", "R. Roe", *common]) == 0
     assert "froze configs/gates/episode_qa.yaml" in capsys.readouterr().out
+
+
+def test_peak_requires_ten_kept_pilot_episodes(root):
+    from kedalion.bringup.commissioned_peak import measure
+
+    session = sidecar(root)
+    review = session / "review.json"
+    review.write_text(json.dumps({str(i): "keep" if i < 9 else "reject" for i in range(11)}))
+    with pytest.raises(ValueError, match="10 kept"):
+        measure(root, session, review, root / "evidence", "too-few")
+    assert not (root / "evidence").exists()

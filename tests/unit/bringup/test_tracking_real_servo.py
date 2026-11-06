@@ -70,3 +70,18 @@ def test_encoder_quantization_of_float_goals_does_not_hold(tmp_path, fraction):
         robot.get_observation()
         robot.send_action({KEYS[0]: fraction * STEP, KEYS[1]: 0.0})
     assert machine.state is State.TELEOP_RECORD
+
+
+def test_fk_reduction_is_distinguishable_from_nominal_slew(tmp_path):
+    from kedalion.safety.limiter import clamp_step
+
+    def fk(last, action, caps):
+        target, clamped = clamp_step(last, action, caps)
+        target = {k: last[k] + (v - last[k]) / 2 for k, v in target.items()}
+        return target, clamped | set(target)
+
+    inner = SidecarRobot(LagFollower(), 30, 30, ())
+    robot, _, _ = session(tmp_path, inner, clamp=fk)
+    robot.send_action({KEYS[0]: 4.0, KEYS[1]: 10.0})
+    assert "COMMISSIONING_FK" in inner.last_tick["flags"]
+    assert robot.commissioning_reduced is True

@@ -1,4 +1,4 @@
-Next: Run 4 P1-2; owner STOPs: D-G if pilot dry run capped, cap above Goal_Velocity, PARK duration above timeout, static error below encoder step, joint-map missing measurements/unidentifiable fit; EEM sign-off, Table 2 choices and physical evidence.
+Next: Run 4 P1-4 loop-bench evidence source (owner tick-source schema decision pending); owner STOPs: D-G if capped, cap above Goal_Velocity, PARK above timeout, sub-encoder static error, unidentifiable/missing joint-map measurements, EEM sign-off, Table 2 choices and physical evidence.
 
 # Implementation notes
 
@@ -2803,3 +2803,60 @@ procedure describes staggered brown-out margin. Agent-observed red: 5 failed, 8 
 missing timeouts/release signal/allowance fields. Root-verified green: 24 passed in 0.09s.
 A fake partial reply waits its packet timeout: dark at press+10 ms passes (21 ms bound),
 dark at press+95 ms fails (106 ms bound). Hardware timing remains unverified.
+
+
+### P1-2 — commissioned peak from kept uncommissioned pilot
+
+The GuardedRobot sidecar marks COMMISSIONING_FK whenever the FK limiter further reduces a
+nominal slew-limited step. The peak producer refuses that flag, takes `--session-dir` and
+`--review` from the reviewer-kept pilot (at least ten), verifies each raw sidecar's episode
+index, seals review and source bytes, and re-derives at freeze. It keeps the no-load prior
+until then. Existing raw dt/unwrap, margin-once, tamper and version assertions remain; the
+old arbitrary single-capture fixture now supplies ten kept pilot episodes and one rejected.
+Red: 10 failed, 15 passed. Green with tracking/guarded supervision: 49 passed in 0.45s.
+
+### P1-3 — speed prerequisite and report-only clamp pilot dry run
+
+Both measure and freeze refuse with exit 2 and `run Task 7.50 first` while measured_caps is
+TBD-measure. AUTONOMOUS preflight also refuses. `clamp_warning measure --dry-run --session-dir
+S --review R` replays only reviewer-kept pilot episodes using the frozen caps, prints the
+counter/capped report and writes no record, evidence directory, freeze or config change.
+The dry-run episode minimum is the existing ten-episode pilot rule; the 10,000-tick minimum
+remains. Normal measurement still requires 100 Gate-1 PASS episodes. A capped report prints
+the D-G STOP; neither envelope option is implemented. Red: 5 failed, 14 passed. Green:
+19 passed in 1.64s. Tests now plant measured caps before testing the existing warning freeze.
+
+### P1-6 — one session-end PARK and wall-clock pacing
+
+A slot records that it attempted session-end PARK, so _finish never restarts a timed-out
+HOLD-to-PARK cycle. The shared helper uses rt_clock.Pacer, includes observation work within
+the configured period, and emits the requested HOLD notice once through a callback. Rollout
+routes the callback to the controlling terminal. Red: 2 failed, 9 passed. Green rollout set:
+11 passed in 0.14s; record/rollout compatibility: 28 passed in 0.21s. A fake adds 10 ms of
+observation work per tick and verifies the HOLD plus rest completes between 60 and 61 s.
+The prior storage-failure test callback accepts the new notice keyword; assertions unchanged.
+
+### P2-1 — synthetic slew attribution
+
+Each trial records fk_reduced and slew_only_bounded. It is missed if FK further reduced the
+step or the applied target differs from the nominal slew result. The stub receives only
+motor/direction pairs whose single cap step fits the current-pose FK bound; no goal is sent
+by this probe eligibility calculation. Red: 2 failed, 8 passed. Green: 10 passed in 0.21s,
+including an intentionally nonconforming probe that must be scored missed.
+
+### P2-2 — lock the Block-1 tier independently of S4
+
+Added adapter parametrizations with all Week-0, S4 and the session S2 present. Block-1
+entrypoints refuse specifically for block1-00-eem-freeze; calibration and payload acceptance
+pass their narrow pre-EEM gate. Existing implementation was already correct, so initial
+regressions passed; a temporary mutation of Block-1 calls to the acceptance tier produced
+2 failures (4 deselected) in 0.10s, then the original code was restored. Green tier set:
+24 passed in 0.36s; tier/Status compatibility set: 37 passed in 0.41s. No gate was weakened.
+
+### P2-3 — signed leader alignment guidance
+
+The prompt lists each distant key, signed delta and cap, including session start before
+any goal write. Red: one new prompt assertion failed; two unrelated callback-signature
+failures from P1-6 were diagnosed and corrected without changing their assertions. Green
+record/rollout set: 28 passed in 0.21s. The 90-unit jaw jump and -12-degree arm offset are
+fixture values, not claimed measurements.

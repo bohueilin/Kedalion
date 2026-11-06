@@ -1,4 +1,4 @@
-"""Measure and freeze the Table 6 follower velocity bound from commissioning teleop sidecars.
+"""Measure and freeze the Table 6 follower velocity bound from reviewer-kept pilot sidecars.
 
 The historical field name follower_commissioned_peak_deg_s stores the already-margined
 bound under Run 3 P1-10: 1.25 times the observed peak, not the raw peak. Both values and
@@ -37,6 +37,8 @@ def peak_report(captures, cfg: EpisodeQAConfig, rules):
     if not captures:
         raise ValueError("no commissioning teleop captures")
     for ticks in captures:
+        if any("COMMISSIONING_FK" in t.get("flags", ()) for t in ticks):
+            raise ValueError("COMMISSIONING_FK capture cannot supply the commissioned peak")
         if len(ticks) < 2:
             raise ValueError("each commissioning capture needs consecutive position samples")
         if any(t.get("read_error") or t.get("t_send_end") is None for t in ticks):
@@ -73,17 +75,38 @@ def peak_report(captures, cfg: EpisodeQAConfig, rules):
     }
 
 
-def measure(root, sidecars, evidence_dir, run_id):
+def pilot_peak_report(captures, review, cfg, rules):
+    if not review or any(label not in ("keep", "reject") for label in review.values()):
+        raise ValueError("review needs keep or reject for every pilot episode")
+    kept = sorted(int(k) for k, label in review.items() if label == "keep")
+    minimum = rules["pilot"]["min_kept_episodes"]
+    if len(kept) < minimum:
+        raise ValueError(f"need {minimum} kept pilot episodes")
+    if len(captures) != len(kept) or any(
+        not ticks or any(t.get("episode_index") != index for t in ticks)
+        for index, ticks in zip(kept, captures, strict=True)
+    ):
+        raise ValueError("pilot sidecar episode indices must match the kept review")
+    return peak_report(captures, cfg, rules["commissioned_peak"]) | {"kept": kept}
+
+
+def measure(root, session_dir, review_path, evidence_dir, run_id):
     root, evidence_dir = Path(root), Path(evidence_dir)
-    sources = [Path(path) for path in sidecars]
-    report = peak_report(
+    review = json.loads(Path(review_path).read_bytes())
+    sources = [
+        Path(session_dir) / "sidecar" / f"episode_{int(k):06d}.jsonl"
+        for k in sorted(review, key=int)
+        if review[k] == "keep"
+    ]
+    report = pilot_peak_report(
         [read_raw_ticks(path) for path in sources],
+        review,
         EpisodeQAConfig.from_yaml(root / QA_CONFIG),
-        load_yaml(root / RULES)["commissioned_peak"],
+        load_yaml(root / RULES),
     )
     files = {f"sidecar_{k:03d}.jsonl": path for k, path in enumerate(sources)}
     files |= {"episode_qa.yaml": root / QA_CONFIG, "freeze_rules.yaml": root / RULES}
-    seal_measurement(evidence_dir, {"peak.json": report}, files)
+    seal_measurement(evidence_dir, {"peak.json": report, "review.json": review}, files)
     record, path = record_measurement(
         root,
         evidence_dir,
@@ -107,10 +130,11 @@ def freeze_peak(root, evidence_dir, frozen_by):
         ):
             raise FreezeRefused(f"{current} changed since commissioning measurement; remeasure")
     report = json.loads((evidence_dir / "peak.json").read_bytes())
-    derived = peak_report(
+    derived = pilot_peak_report(
         [read_raw_ticks(path) for path in sorted(evidence_dir.glob("sidecar_*.jsonl"))],
+        json.loads((evidence_dir / "review.json").read_bytes()),
         EpisodeQAConfig.from_yaml(root / QA_CONFIG),
-        load_yaml(root / RULES)["commissioned_peak"],
+        load_yaml(root / RULES),
     )
     if report != derived:
         raise FreezeRefused("peak.json does not re-derive from the sealed sidecars")
@@ -129,7 +153,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="commissioned_peak")
     sub = parser.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("measure")
-    m.add_argument("--sidecar", action="append", required=True, type=Path)
+    m.add_argument("--session-dir", required=True, type=Path)
+    m.add_argument("--review", required=True, type=Path)
     m.add_argument("--run-id", required=True)
     sub.add_parser("freeze").add_argument("--frozen-by", required=True)
     for p in sub.choices.values():
@@ -138,7 +163,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.cmd == "measure":
-            record, path, report = measure(args.root, args.sidecar, args.evidence_dir, args.run_id)
+            record, path, report = measure(
+                args.root, args.session_dir, args.review, args.evidence_dir, args.run_id
+            )
             print(json.dumps(report))
             print(f"{record.outcome} {path.as_posix()}")
         else:

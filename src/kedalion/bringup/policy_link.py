@@ -57,7 +57,15 @@ def slew_stub(ranges: Mapping[str, tuple[float, float]]) -> Callable[[Any], list
     def policy(payload):
         last, caps = payload["last"], payload["caps"]
         choices = [
-            (k, end) for k in sorted(last) for end in ranges[k] if abs(end - last[k]) > caps[k]
+            (k, end)
+            for k in sorted(last)
+            for end in ranges[k]
+            if abs(end - last[k]) > caps[k]
+            and (
+                "eligible_directions" not in payload
+                or [k, 1 if end > last[k] else -1]
+                in [list(pair) for pair in payload["eligible_directions"]]
+            )
         ]
         if not choices:
             raise ValueError("no calibrated endpoint exceeds one cap step")
