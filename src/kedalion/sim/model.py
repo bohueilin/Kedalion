@@ -133,6 +133,7 @@ class UnitMap(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     status: Literal["identity-assumption", "identified"]
     evidence: str | None = None
+    evidence_dir: str | None = None
     shoulder_pan: BodyJointMap
     shoulder_lift: BodyJointMap
     elbow_flex: BodyJointMap

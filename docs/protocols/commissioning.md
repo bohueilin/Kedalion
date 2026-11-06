@@ -9,12 +9,26 @@ calibration and before the acceptance payload or other commissioning motion; thi
 not require a completed cage acceptance record. The FK bound is on commanded model
 keypoints; physical acceptance remains an owner procedure, not executed.
 
-Before normal recording, freeze tracking error from the Task 7.40 hold capture using
-`uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/hold-load" --frozen-by "$OPERATOR"`.
-It uses the held goal and actual position samples of both followers; an unmeasured bound
-refuses session preflight. A lag above the per-motor bound enters HOLD and retains the
-previous sent goal. After the kept pilot, Task 7.50 measures and freezes speed caps before
-Task 7.49; changing caps invalidates the clamp-warning threshold.
+Tracking error remains log-only while its map is TBD-measure: arm-joint events are recorded
+without HOLD, and grippers are excluded because the class-C pinch latch governs object contact.
+After the reviewer-kept pilot and Task 7.39, freeze tracking from both the sealed Task 7.40 hold
+capture and the kept pilot. The bound per arm motor is the maximum of 1.5 times static holding
+error, 1.5 times pilot p99.9 previous-goal error and one encoder step (360/4095 degrees,
+Table 1.11; owner decision D-F). Static error below one encoder step refuses freeze. TELEOP
+and SHADOW allow the log-only period; AUTONOMOUS requires the measured bound. Ready for the
+owner, not executed:
+
+```sh
+uv run python -m kedalion.bringup.speed_caps tracking --hold-evidence "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --evidence-dir "$ARCHIVE/tracking-error" --run-id block1-tracking-error-1 --frozen-by "$OPERATOR"
+```
+
+This produces RECORDED `block1-18-tracking-error` and a limits version bump. Task 7.50 then
+freezes speed caps; PARK/RECOVERY retain the shipped arm 1.0 degrees/tick and gripper 5 units/tick
+(Table 8b/8c). Caps above measured Goal_Velocity or a worst-case PARK duration above its timeout
+STOP for owner review, never silent clipping. Run the report-only clamp-warning dry run on the
+kept pilot immediately afterward. A capped result is D-G STOP before the admitted dataset:
+choose an AUTONOMOUS-envelope collection profile or raise AUTONOMOUS caps/Goal_Velocity toward
+TELEOP; neither is implemented. Full Task 7.49 follows the 100 PASS-episode dataset.
 
 ## Register manifest (appendix Table 2)
 
@@ -87,34 +101,39 @@ the class C pinch latch by Task 7.42 (`pinch`), each from its sealed exit record
 `Max_Torque_Limit` (Table 2 addr 48) that steps 3 and 4 read back after a power cycle (step 4
 follows the session's S2 e-stop test, whose power cut resets the SRAM caps of the last session).
 
-## Cage acceptance (appendix Table 9 kill criterion 1, Table 8d guard 6)
+## Passive joint-map identification and cage acceptance
 
-Before the poses (design 3.3: every computed URDF value is re-measured on the built arm before
-any cage threshold or payload rule is frozen; G6 cross-group notes): weigh each built follower and
-the Task-1 replica on the kitchen scale and write `model.mass_audit.scale_measured_kg` and
-`replay.payload_kg` in `configs/sim/cage.yaml` (a deviation above `max_relative_deviation` from
-the model's 0.644 kg re-runs every gravity number, appendix Table 9; the replica obeys S5);
-tape-measure the reach and the base-to-base transform into `model.right_base_offset_m` /
-`model.right_base_yaw_rad`; caliper the jaw opening; identify each unit's joint map in
-`configs/sim/joint_mapping.yaml` and set `status: identified` with `evidence:` the exit-record
-path (appendix Table 8a S9 precondition, Table 9). Seal the photos and readings with
-`kedalion exit seal` and commit the YAML edits with the record.
+Appendix Table 9 kill criterion 1 and Table 8d guard 6 require per-unit measured mappings.
+After calibration, use `block1_hw joint-map` on each follower with torque off and an owner
+measurement file. The operator places each supported reference pose by hand only while torque
+is confirmed off; the command reads calibrated `.pos` and sends no goal. At least three poses
+include full horizontal extension and wrist_flex near both +90 and -90 degrees. Measure the
+gripper-frame XYZ in the physical base-mark frame by tape/fiducial, with matching model axes.
+No particular jig is prescribed. A nominal affine jaw map is not identified by a fixed-jaw
+XYZ residual: retain the owner's independent jaw endpoint observations with the measurement.
+The command fits joint signs/offsets from the identity starting assumption, reports every
+pose's FK residual, seals the inputs and creates a per-unit PASS only when every residual is
+at most 15 mm. The mapping's evidence must name that existing PASS for the same physical unit;
+editing `status: identified` alone cannot unlock the limiter or cage. The exact command and
+measurement-file shape are in the handoff's calibration/passive-mapping step. Ready for the
+owner, not executed.
 
-At three or more poses, including full horizontal extension and wrist_flex near +/-90 deg,
-record the follower's joint positions (degrees, from the teleop sidecar) and tape-measure the
-gripper-frame point in the base-mark frame from outside the envelope (for example against a grid
-photographed from beyond 0.55 m; no hand inside a torque-on follower envelope, S4), one row per
-pose in `poses_<arm>.csv` with the header
-`shoulder_pan.pos,shoulder_lift.pos,elbow_flex.pos,wrist_flex.pos,wrist_roll.pos,gripper.pos,x_m,y_m,z_m`.
-Compute the largest residual for each arm (`left`, then `right`):
-`uv run python -c "import csv, sys; from kedalion.bringup.fk_check import gripper_points, max_residual_mm; from kedalion.sim.model import JointMapping, lerobot_to_model, load_arm, load_unit_maps; rows = list(csv.DictReader(open(sys.argv[1], encoding='utf-8'))); mapping = JointMapping.single(load_unit_maps('configs/sim/joint_mapping.yaml')[sys.argv[2]]); fk = gripper_points(load_arm('third_party/menagerie/robotstudio_so101/so101.xml'), [lerobot_to_model(r, mapping) for r in rows]); res = max_residual_mm(fk, [[float(r[a]) for a in ('x_m', 'y_m', 'z_m')] for r in rows]); print(f'poses={len(rows)} max_residual_mm={res:.1f}')" poses_left.csv left`.
-Seal both CSV files with the larger value
-(`uv run kedalion exit seal --evidence-dir $ARCHIVE/block1/cage-1 --value max_residual_mm=<mm>
---attach poses_left.csv --attach poses_right.csv`) and record it: `uv run kedalion exit record
---criterion block1-06-cage-acceptance --threshold 15 --comparator "<=" --unit mm --label
-"doc-stated appendix Table 9 kill criterion 1" --measured <mm> --run-id block1-cage-1
---evidence-dir $ARCHIVE/block1/cage-1`. Two days without reaching 15 mm drops FK from the cage
-(joint-space limits only), per Table 9.
+Before cage acceptance, weigh each built follower and the Task-1 replica on the kitchen scale
+and write `model.mass_audit.scale_measured_kg` and `replay.payload_kg` in `configs/sim/cage.yaml`.
+A mass deviation above `max_relative_deviation` from model mass 0.644 kg reopens every gravity
+number (Table 9); the replica obeys S5. Measure reach and base-to-base transform into
+`model.right_base_offset_m` / `model.right_base_yaw_rad`; caliper jaw opening. Seal these photos
+and readings with both passive joint-map PASS records and their measured residual reports.
+Take the larger per-unit maximum residual as `MAX_RESIDUAL_MM`:
+
+```sh
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach "$LEFT_MAP_RECORD" --attach "$RIGHT_MAP_RECORD" --attach "$LEFT_MAP_REPORT" --attach "$RIGHT_MAP_REPORT" --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT"
+uv run kedalion exit record --criterion block1-06-cage-acceptance --threshold 15 --comparator '<=' --unit mm --label 'doc-stated appendix Table 9 kill criterion 1' --measured "$MAX_RESIDUAL_MM" --run-id block1-cage-1 --evidence-dir "$ARCHIVE/block1/cage"
+```
+
+The producer is torque-off read-only; it does not depend on a teleop sidecar or the FK limiter
+that it enables. Two days without reaching 15 mm invokes Table 9's owner-reviewed
+joint-space-only fallback; do not manufacture an FK PASS or bypass a runtime refusal.
 
 ## Safety-function verification (appendix Table 8e) and the Table 8a evidence rows
 
@@ -263,6 +282,12 @@ human holding the e-stop, establish S4, arm the MCU and press ARM. Use a new wor
 uv run python -m kedalion.lerobot_adapters.selftest hold --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/row6/$SESSION"
 ```
 
+With S14 injection at servo 4, motors 3–6 stay powered and uncommandable after the motor 2–3
+data lead opens; the forearm settles only after the e-stop. The appendix phrase
+"links 3–6 lose power" is inconsistent with S14. Support the links before power and preserve
+the existing no-goal-write requirement after the failed read; do not expect the data break
+itself to remove the downstream 12 V supply.
+
 This command holds the supported followers and continues observation after HOLD. The
 supervising human operates the external disconnect. In a second terminal, observe the
 accepted transitions in the work directory's `transitions_hold_*.jsonl`. Keep the log
@@ -386,3 +411,18 @@ profile needs 20 trials; the record also needs 20 natural over-cap ticks. Both w
 register reports, transitions, raw sidecars and the applicable limits are sealed into
 `8e-row2-01-slew-limiter`. A changed limits file requires new synthetic trials. Procedures
 are ready for the owner, not executed.
+
+
+### Passive per-unit joint-map observation file (Run 4 P0-2)
+
+Ready for the owner, not executed. `block1_hw joint-map` uses the pre-EEM prerequisites
+only for read-only capture, checks Torque_Enable before placement and capture, and sends
+no writes. Support the torque-off arm for each owner-placed reference. Supply a JSON file
+with `unit` (`follower_left` or `follower_right`), `frame: "arm_base"`, `method: "tape"` or
+`"fiducial"`, and `poses`, each containing `name` and `gripper_position_m` (three measured
+coordinates). Required names are `horizontal`, `wrist_positive_90`, `wrist_negative_90`;
+additional distinct poses can resolve insufficient excitation. Also supply
+`gripper_endpoints_rad` with measured `model_rad_at_0` and `model_rad_at_100`. The owner
+approved separate jaw endpoint measurements: the upstream gripperframe XYZ cannot observe
+the moving jaw. No jig or endpoint value is assumed. Follow handoff step 16 for exact commands.
+Both fitting and consumer checks retain the Table 9 <=15 mm criterion on every pose.

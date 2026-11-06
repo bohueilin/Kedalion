@@ -6,10 +6,12 @@
 # to coincide with the calibrated 0..100. Every value is TBD-measure per physical unit: replace it
 # with the identified value, set status: identified and evidence: <exit record path>.
 schema_version: 1
+config_version: joint-map-v0.1.0  # Table 9 per-unit identification evidence freeze
 units:
   left:
     status: identity-assumption
     evidence: null
+    evidence_dir: null  # sealed owner observations bound by the PASS exit record
     shoulder_pan: {scale: 1.0, offset_rad: 0.0}
     shoulder_lift: {scale: 1.0, offset_rad: 0.0}
     elbow_flex: {scale: 1.0, offset_rad: 0.0}
@@ -19,6 +21,7 @@ units:
   right:
     status: identity-assumption
     evidence: null
+    evidence_dir: null  # sealed owner observations bound by the PASS exit record
     shoulder_pan: {scale: 1.0, offset_rad: 0.0}
     shoulder_lift: {scale: 1.0, offset_rad: 0.0}
     elbow_flex: {scale: 1.0, offset_rad: 0.0}

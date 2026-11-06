@@ -1,0 +1,154 @@
+"""Seal per-unit read-only joint-map observations and bind accepted maps (Table 9)."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from dataclasses import asdict
+from pathlib import Path
+
+from kedalion.bringup.calibration import arm_ids
+from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.freeze import FreezeRefused, bound_record, freeze
+from kedalion.bringup.rig import RigConfig, load_port_identities
+from kedalion.safety.config import load_yaml
+from kedalion.sim.hygiene import ModelSettings
+from kedalion.sim.identification import fit_body_map
+from kedalion.sim.model import MOTORS, UnitMap, file_sha256, load_arm, load_unit_maps
+
+MAPPING = "configs/sim/joint_mapping.yaml"
+RULES = "configs/bringup/joint_map.yaml"
+MODEL = "configs/sim/cage.yaml"
+
+
+def criterion(side):
+    if side not in ("left", "right"):
+        raise ValueError("joint-map needs follower_left or follower_right")
+    return f"block1-17-joint-map-{side}"
+
+
+def unit_binding(root, side):
+    """Physical adapter identity, mirrored calibration and pinned model, without opening a port."""
+    bus = "follower_" + side
+    _, arm_id = arm_ids(RigConfig.from_yaml(root / "configs/robots/rig.yaml", allow_tbd=True))[bus]
+    settings = ModelSettings.from_yaml(root / MODEL)
+    identity = load_port_identities(root / "configs/robots/ports.yaml")[bus]
+    return {
+        "unit": bus,
+        "arm_id": arm_id,
+        "port_identity": asdict(identity),
+        "calibration_sha256": file_sha256(root / "calibration" / (arm_id + ".json")),
+        "xml_sha256": file_sha256(root / settings.xml),
+        "menagerie_commit": settings.menagerie_commit,
+    }
+
+
+def owner_measurements(root, bus, source):
+    """Validate the observation file before device access; jaw endpoints are never inferred."""
+    side = bus.removeprefix("follower_")
+    criterion(side)
+    data = json.loads(Path(source).read_bytes())
+    rules = load_yaml(root / RULES)
+    if data["unit"] != bus or data["frame"] != "arm_base":
+        raise ValueError("joint-map observations must identify this follower in its arm_base frame")
+    if data["method"] not in ("tape", "fiducial"):
+        raise ValueError("joint-map method must identify owner tape or fiducial measurements")
+    poses = data["poses"]
+    names = [p["name"] for p in poses]
+    if len(poses) < rules["min_poses"] or len(set(names)) != len(names):
+        raise ValueError("joint-map needs distinct reference poses, at least three")
+    if not set(rules["required_references"]) <= set(names):
+        raise ValueError("joint-map needs horizontal and both wrist +/-90 reference poses")
+    for pose in poses:
+        xyz = pose["gripper_position_m"]
+        if len(xyz) != 3 or not all(math.isfinite(v) for v in xyz):
+            raise ValueError("joint-map measured gripper positions must be finite triples")
+    endpoints = data.get("gripper_endpoints_rad", {})
+    if set(endpoints) != {"model_rad_at_0", "model_rad_at_100"} or not all(
+        isinstance(v, (float, int)) and math.isfinite(v) for v in endpoints.values()
+    ):
+        raise ValueError(
+            "joint-map needs separately measured gripper endpoint angles; "
+            "XYZ cannot identify the jaw"
+        )
+    if endpoints["model_rad_at_0"] == endpoints["model_rad_at_100"]:
+        raise ValueError("joint-map gripper endpoints must be distinct measured angles")
+    return data, rules
+
+
+def record_map(root, bus, source, positions, evidence, run_id, human):
+    root, evidence = Path(root), Path(evidence)
+    data, rules = owner_measurements(root, bus, source)
+    side = bus.removeprefix("follower_")
+    if len(positions) != len(data["poses"]):
+        raise ValueError("joint-map needs a calibrated sample for every measured pose")
+    samples = [pose | {"q": q} for pose, q in zip(data["poses"], positions, strict=True)]
+    binding = unit_binding(root, side)
+    settings = ModelSettings.from_yaml(root / MODEL)
+    initial = load_unit_maps(root / MAPPING)[side]
+    # The jaw endpoints are supplied by a separate owner observation, not the XYZ fit.
+    initial = initial.model_copy(
+        update={"gripper": type(initial.gripper)(**data["gripper_endpoints_rad"])}
+    )
+    report = fit_body_map(load_arm(root / settings.xml), samples, initial)
+    values = report["body_map"] | {"gripper": data["gripper_endpoints_rad"]}
+    report |= {"binding": binding, "samples": samples, "map": values}
+    seal_measurement(
+        evidence,
+        {"joint_map.json": report},
+        {
+            "owner_measurements.json": Path(source),
+            "joint_map_rules.yaml": root / RULES,
+            "calibration.json": root / "calibration" / (binding["arm_id"] + ".json"),
+        },
+    )
+    record, path = record_measurement(
+        root,
+        evidence,
+        criterion=criterion(side),
+        threshold=float(rules["max_residual_mm"]),
+        unit="mm",
+        comparator="<=",
+        run_id=run_id,
+        measured_value=max(report["residuals_mm"]),
+        supervising_human=human,
+        label="doc-stated appendix Table 9 kill criterion 1; Table 8d guard 6",
+    )
+    if record.outcome == "PASS":
+        edits = {("units", side, key): value for key, value in values.items()}
+        edits |= {
+            ("units", side, "status"): "identified",
+            ("units", side, "evidence"): path.relative_to(root).as_posix(),
+            ("units", side, "evidence_dir"): Path(os.path.relpath(evidence, root)).as_posix(),
+        }
+        freeze(
+            root,
+            MAPPING,
+            "config_version",
+            edits,
+            {criterion(side): record},
+            check=load_unit_maps,
+            frozen_by=human,
+        )
+    return record, path, report
+
+
+def require_identified_unit(root, side, unit: UnitMap):
+    """Require a PASS bound to this unit, calibration, model and exact accepted map."""
+    root = Path(root)
+    try:
+        name = criterion(side)
+        expected_path = f"exit/{name}.json"
+        if unit.status != "identified" or unit.evidence != expected_path or not unit.evidence_dir:
+            raise ValueError("requires a matching PASS exit record and sealed observations")
+        evidence = root / unit.evidence_dir
+        bound_record(root, name, evidence, accept=("PASS",))
+        report = json.loads((evidence / "joint_map.json").read_bytes())
+        if report["binding"] != unit_binding(root, side):
+            raise ValueError("unit, calibration or pinned model changed")
+        actual = {m: getattr(unit, m).model_dump() for m in MOTORS}
+        if report["map"] != actual:
+            raise ValueError("configured map differs from the accepted observations")
+    except (OSError, ValueError, KeyError, FreezeRefused) as error:
+        raise ValueError(f"joint-map {side}: {error}") from error

@@ -29,6 +29,7 @@ from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.lerobot_adapters.feetech_bus import LeRobotMotorBus, open_feetech_bus
 from kedalion.lerobot_adapters.torque_hw import beating
+from kedalion.lerobot_adapters.torque_hw import follower as _joint_map_follower
 from kedalion.safety.registers import RegisterManifest, load_write_policy
 
 
@@ -153,6 +154,55 @@ def readback(args) -> int:
     return 0 if record.outcome == "PASS" else 1
 
 
+def joint_map(args) -> int:
+    """Read-only, torque-off reference capture before EEM; no register writes or goal sends."""
+    from kedalion.bringup.joint_map import owner_measurements, record_map
+    from kedalion.sim.model import MOTORS
+
+    root = Path(args.root)
+    owner, _ = owner_measurements(root, args.bus, args.measurements)
+    # Same prerequisites as pre-EEM acceptance, without permission to enable torque.
+    require_energize(
+        root,
+        args.supervising_human,
+        session_dir=Path(args.session_dir),
+        session_id=args.session_id,
+        tier="acceptance",
+    )
+    positions = []
+    with beating(root) as link:
+        raw, bus, codec = _joint_map_follower(root, args.bus)
+        try:
+            for pose in owner["poses"]:
+                for phase in ("before placement", "before capture"):
+                    torque = bus.sync_read("Torque_Enable", MOTORS)
+                    if set(torque) != set(MOTORS) or any(torque.values()):
+                        raise ValueError("joint-map requires every motor torque off; no write sent")
+                    if phase == "before placement":
+                        with link.paused():
+                            input(
+                                f"{args.bus}: torque is off. Support and place {pose['name']} "
+                                "at its measured reference, then remove hands and press Enter: "
+                            )
+                values = codec.decode(bus.sync_read("Present_Position", MOTORS))
+                positions.append({name + ".pos": value for name, value in values.items()})
+        finally:
+            raw.disconnect(disable_torque=False)
+    record, path, report = record_map(
+        root,
+        args.bus,
+        args.measurements,
+        positions,
+        Path(args.evidence_dir),
+        args.run_id,
+        args.supervising_human,
+    )
+    for pose, error in zip(owner["poses"], report["residuals_mm"], strict=True):
+        print(f"{pose['name']}: FK residual {error:.6f} mm")
+    print(f"{record.outcome} {path.as_posix()}")
+    return 0 if record.outcome == "PASS" else 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="block1_hw")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -161,6 +211,7 @@ def main(argv=None) -> int:
         ("snapshot", snapshot),
         ("commission-write", commission_write),
         ("readback", readback),
+        ("joint-map", joint_map),
     ):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".")
@@ -169,9 +220,13 @@ def main(argv=None) -> int:
             p.add_argument("--supervising-human", required=True)
             p.add_argument("--session-dir", required=True)
             p.add_argument("--session-id", required=True)
-        if name in ("snapshot", "readback"):
+        if name in ("snapshot", "readback", "joint-map"):
             p.add_argument("--evidence-dir", required=True)
             p.add_argument("--run-id", required=True)
+    sub.choices["joint-map"].add_argument(
+        "--bus", choices=("follower_left", "follower_right"), required=True
+    )
+    sub.choices["joint-map"].add_argument("--measurements", required=True)
     sub.choices["calibrate"].add_argument("--bus", required=True)
     sub.choices["commission-write"].add_argument("--bus", required=True)
     sub.choices["commission-write"].add_argument("--manifest", required=True)

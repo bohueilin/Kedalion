@@ -1,4 +1,4 @@
-Next: Run 4 P0-2; owner STOPs: joint-map jaw measurements, D-G if pilot dry run capped, cap above Goal_Velocity, PARK duration above timeout, static error below encoder step; EEM sign-off, Table 2 choices and all physical evidence remain owner-run.
+Next: Run 4 P1-2; owner STOPs: D-G if pilot dry run capped, cap above Goal_Velocity, PARK duration above timeout, static error below encoder step, joint-map missing measurements/unidentifiable fit; EEM sign-off, Table 2 choices and physical evidence.
 
 # Implementation notes
 
@@ -1567,9 +1567,23 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     keeps the armed D-08 heartbeat running during the interactive calibration pause. Snapshot
     produces `block1-01-calibration` and the four calibration JSONs plus manifest. Any later
     recalibration opens a new dataset epoch. Identify each unit's joint map passively, with
-    torque off, fill `configs/sim/joint_mapping.yaml` and seal the readings; the S6 FK limiter
-    needs identified maps before payload motion. Do not require completed powered cage
-    acceptance here: that would recreate the pre-EEM dependency cycle.
+    torque off and the owner measurement file described in `commissioning.md`. Include at
+    least three distinct references: full horizontal extension, wrist_flex near +90 degrees
+    and near -90 degrees; add poses if the fit reports insufficient excitation. Measure XYZ
+    in the arm-base frame and separately measure the model-space jaw angles at calibrated
+    0 and 100. XYZ at gripperframe cannot identify the moving jaw; the owner authorized these
+    additional endpoint observations in Run 4. Rearm before each read-only command:
+
+    ```sh
+    uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_left --measurements "$ARCHIVE/joint-map-left-measurements.json" --evidence-dir "$ARCHIVE/joint-map-left" --run-id map-left-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+    uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_right --measurements "$ARCHIVE/joint-map-right-measurements.json" --evidence-dir "$ARCHIVE/joint-map-right" --run-id map-right-1 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+    ```
+
+    Produces `block1-17-joint-map-left/right`: PASS only at <=15 mm on every reference,
+    then freezes each map with its evidence reference/version. A missing measurement or
+    unidentifiable map is a STOP. The S6 limiter and cage require the matching PASS for each
+    physical unit, calibration and model. Powered cage acceptance is later; it is not a
+    prerequisite for these read-only observations.
 
 17. **D-06 pose-source bench — EEM acceptance record.** Compare rigid iPhone/ARKit and the
     multi-face ArUco solid against ChArUco ground truth, ten demonstrations of 45–60 s per
@@ -1864,14 +1878,15 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     refuses the tracking freeze; investigate the measurement, never freeze zero.
 
     ```sh
-    uv run python -m kedalion.bringup.speed_caps tracking --evidence-dir "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --frozen-by "$OPERATOR"
+    uv run python -m kedalion.bringup.speed_caps tracking --hold-evidence "$ARCHIVE/block1/hold-load" --pilot-evidence "$ARCHIVE/block1/gate1-pilot" --evidence-dir "$ARCHIVE/tracking-error" --run-id block1-tracking-error-1 --frozen-by "$OPERATOR"
     uv run python -m kedalion.bringup.commissioned_peak measure --session-dir "$ARCHIVE/sessions/$PILOT_SESSION" --review "$ARCHIVE/sessions/$PILOT_SESSION/review.json" --evidence-dir "$ARCHIVE/commissioned-peak" --run-id block1-commissioned-peak-1
     uv run python -m kedalion.bringup.commissioned_peak freeze --evidence-dir "$ARCHIVE/commissioned-peak" --frozen-by "$OPERATOR"
     ```
 
     Tracking uses the maximum of 1.5 times static holding error, 1.5 times pilot p99.9
     in-motion previous-goal error, and one encoder step (360/4095 degrees, Table 1.11; D-F).
-    Its versioned freeze enables class-A HOLD for arm joints. TELEOP/SHADOW allow log-only
+    RECORDED `block1-18-tracking-error` binds its source evidence; its versioned freeze
+    enables class-A HOLD for arm joints. TELEOP/SHADOW allow log-only
     tracking beforehand; AUTONOMOUS refuses until frozen. The peak measurement produces
     RECORDED `block1-17-commissioned-peak`, freezes `follower_commissioned_peak_deg_s` to
     1.25 times the observed peak abs(Δq)/Δt and bumps the Gate-1 version (Table 6; D-H).
@@ -2732,3 +2747,59 @@ Freeze/preflight set -> 5 failed, 11 passed (new inputs, arm-only map and pilot 
 Green: tracking, speed-caps, guarded-device and guarded-supervision set -> 46 passed in 1.37s.
 Scoped ruff check passed; scoped format check: 7 files already formatted. The handoff freeze
 moves after Task 7.39, before the 100-episode dataset. Physical tracking remains unverified.
+
+
+### P0-2 — passive joint-map producer and accepted evidence
+
+Added `block1_hw joint-map --bus follower_left|follower_right --measurements FILE
+--evidence-dir E --run-id R` with the existing human/session arguments. It reads calibration
+and torque state without register writes, prompts for each owner-placed reference, fits the
+five body-joint signs (+/-1) and offsets from measured XYZ, and reports every FK residual.
+At least three distinct references include horizontal and both wrist-flex +/-90 poses;
+rank-deficient excitation refuses. A PASS requires <=15 mm on every pose, binds the physical
+adapter/unit, calibration, model and fitted map, then versions the mapping config.
+Both the commissioning limiter and cage require the matching PASS and unchanged sealed bytes.
+The pre-EEM prerequisite set is used only for this read-only command: no energizing permission
+was added. Torque is checked before each placement and capture, and disconnect sends no write.
+
+New owner decision: measured model-space jaw endpoints at calibrated 0 and 100 are accepted
+as additional owner observations. The fixed-body gripperframe XYZ cannot observe the moving
+jaw, so missing endpoints refuse identification; nominal endpoints are never inferred.
+
+Red confirmed against the previous consumers: hand-edited identified status did not refuse
+(1 failed). Green producer/fitter/consumer set: 18 passed in 45.18s, including quantized
+positions, tampered/missing/wrong-unit evidence, enabled torque and >15 mm failure. Numerical
+least-squares iteration budget is computation only; the physical acceptance threshold remains
+Table 9's 15 mm. Scoped formatting/import fixes and full lint passed.
+
+P0 checkpoint (including the concurrently completed P1-1/P1-5 and documentation patches):
+`uv run --locked pytest -m "not hardware and not mps and not slow"`
+-> 1153 passed, 2 deselected in 63.17s.
+`uv run ruff check` -> All checks passed!
+`uv run ruff format --check` -> 327 files already formatted.
+`uv run python -m kedalion.public_text` -> public text: 0 problem(s).
+
+### P1-1 — PARK/RECOVERY caps and velocity/duration refusals
+
+Task 7.50 retains shipped PARK and RECOVERY caps (arm 1 degree/tick, gripper 5), citing
+Table 8b/8c, while only TELEOP and AUTONOMOUS use the demonstrated-step derivation. It binds
+the Task 7.40-frozen Goal_Velocity configuration and refuses a derived arm cap above its
+step/s ceiling converted at 360/4095 degrees/step and the configured loop rate. No clipping.
+Per-motor worst-case PARK duration uses the largest kept-pilot distance from the measured
+rest pose, whole cap ticks and configured still time; exceeding park.timeout_s is an owner
+STOP. Rest pose and velocity units must already be measured. Historical ratio assertions
+were corrected: 0.3 PARK/1.5 gripper RECOVERY were wrong; their replacements assert 1 and 5.
+Red speed set: 3 failed, 5 passed. Green: 8 passed in 1.53s; full checkpoint above passes.
+The false attribution of mode ratios to S6 is superseded by this correction.
+
+### P1-5 — e-stop timeout and partial-response margin
+
+Both follower captures apply the Table 5 timeout: 10 ms floor before row 15 exists, derived
+per-bus value afterward; an invalid existing record refuses. Release uses a threading.Event
+and timestamp instead of repeatedly scanning the events list. estop_result.json records
+per-bus allowance_ms, healthy_read_p999_ms and serial_timeout_ms. The partial-read rule remains;
+partial replies consume the packet timeout before the next silent request. The row-13
+procedure describes staggered brown-out margin. Agent-observed red: 5 failed, 8 passed for
+missing timeouts/release signal/allowance fields. Root-verified green: 24 passed in 0.09s.
+A fake partial reply waits its packet timeout: dark at press+10 ms passes (21 ms bound),
+dark at press+95 ms fails (106 ms bound). Hardware timing remains unverified.

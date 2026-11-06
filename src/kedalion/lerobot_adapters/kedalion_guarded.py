@@ -59,6 +59,7 @@ def build_cage_check(root: Path):
     (configs/sim/joint_mapping.yaml), bimanual_model(xml, offset, yaw), CageChecker(model,
     config).check(qpos).response, lerobot_to_model over LeRobot `<arm>_<motor>.pos` keys.
     Refuses while the base transform is TBD-measure."""
+    from kedalion.bringup.joint_map import require_identified_unit
     from kedalion.sim.cage import CageChecker, CageConfig
     from kedalion.sim.hygiene import ModelSettings
     from kedalion.sim.model import JointMapping, bimanual_model, lerobot_to_model, load_unit_maps
@@ -69,8 +70,8 @@ def build_cage_check(root: Path):
         raise ValueError(f"{sim_config}: model.right_base_offset_m / right_base_yaw_rad are TBD")
     units = load_unit_maps(root / "configs/sim/joint_mapping.yaml")
     mapping = JointMapping.bimanual(units["left"], units["right"])
-    if set(mapping.status().values()) != {"identified"}:  # Table 8a S9 precondition (Table 9)
-        raise ValueError(f"configs/sim/joint_mapping.yaml: per-unit mapping {mapping.status()}")
+    for side in ("left", "right"):
+        require_identified_unit(root, side, units[side])
     model = bimanual_model(
         root / settings.xml, settings.right_base_offset_m, settings.right_base_yaw_rad
     )

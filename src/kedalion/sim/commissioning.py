@@ -10,6 +10,7 @@ from pathlib import Path
 
 import mujoco
 
+from kedalion.bringup.joint_map import require_identified_unit
 from kedalion.safety.limiter import LimitsConfig, commissioning_step
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import JointMapping, lerobot_to_model, load_arm, load_unit_maps
@@ -32,8 +33,7 @@ def build_commissioning_limiter(root: Path, arm: str | None = None):
     names = (arm.removeprefix("follower_"),) if arm else ("left", "right")
     setups = {}
     for name in names:
-        if units[name].status != "identified":
-            raise ValueError(f"commissioning speed requires the identified {name} joint map")
+        require_identified_unit(root, name, units[name])
         model = load_arm(root / settings.xml)
         setups[name] = (model, mujoco.MjData(model), JointMapping.single(units[name]))
 
