@@ -6,8 +6,10 @@ right_arm_config, cameras, id), SOLeaderConfig(port, use_degrees, id), BiSOLeade
 left_arm_config, right_arm_config, id), OpenCVCameraConfig(index_or_path, fps, width, height).
 fourcc is not passed: on macOS the AVFoundation backend applies no FOURCC (appendix Table 3),
 and lerobot would only log a warning and continue with the default format if a requested fourcc
-did not stick (cameras/opencv/camera_opencv.py:262-282); the negotiated format is checked by the
-Week-0 camera receipt test instead. max_relative_target stays None:
+did not stick (cameras/opencv/camera_opencv.py:262-282). On macOS the Week-0 receipt records
+fourcc_reported=false when AVFoundation returns zero and cannot check the negotiated format.
+D-05 needs a separate observer, such as the active-format media subtype; this is unverified.
+max_relative_target stays None:
 Kedalion's GuardedRobot clamps against the last applied target (appendix Table 8a S6).
 num_read_retries is 1 (appendix Table 5 liveness: "num_read_retries=1 so an absent motor costs
 <= ~40 ms"; lerobot's default is 2, config_so_follower.py:53). sync_read reports each failed try
