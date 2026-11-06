@@ -156,3 +156,15 @@ def test_unverified_list_and_owner_stops_remain_explicit():
     assert "no additional design questions remain" not in notes.lower()
     assert "zero measured error remains zero" not in notes.lower()
     assert "5:3:1:1; gripper ratios remain equal, as Table 8a S6 specifies" not in notes
+
+
+def test_promotion_uses_separate_stub_bench_and_explicit_sources():
+    notes = (ROOT / "docs/plans/IMPLEMENTATION_NOTES.md").read_text()
+    evaluation = (ROOT / "docs/protocols/evaluation.md").read_text()
+    assert "selftest loop-bench" in notes
+    assert '--loop-bench "$ARCHIVE/sessions/$BENCH_SESSION/loop-bench"' in notes
+    assert "block1-19-autonomous-loop-bench" in notes
+    assert "separate session" in notes
+    assert "AUTONOMOUS_LOOP_BENCH" in evaluation and "SHADOW" in evaluation
+    assert "owner tick-source schema decision pending" not in notes.splitlines()[0]
+    assert "loop-bench/promotion integration is pending" not in notes

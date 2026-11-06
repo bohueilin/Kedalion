@@ -19,8 +19,8 @@ its `calibration_hash` is `kedalion.bringup.eval_bundle.rig_calibration_hash` of
 
 **Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
 (Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
-on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session, bound to
-the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
+on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session and a separate AUTONOMOUS stub
+loop-bench, bound to the plan's checkpoint), a complete HW_SESSION authorization (issued by a human for this session),
 `S2-01-estop-session`, `S7-01-register-readback`, `8e-row4-01-deadline-watchdog` (the
 `selftest stall` and `selftest record --row 4` commands of the commissioning page, run at the
 start of this session) and `8e-row5-01-camera-freeze` (20 `selftest camera-freeze`
@@ -106,3 +106,13 @@ jog and the out-of-cage chunk trials (plan Task 7.47).
    --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --bundle-dir
    $ARCHIVE/eval/<run-id>-bundle` prints G3's post-session verdict and seals the bundle; only
    PROVEN moves the evidence ladder (`uv run kedalion gate post-session <bundle>` re-derives it).
+
+Promotion timing source (D-I): `selftest loop-bench` captures the hold-still stub through
+PolicyFeed using AUTONOMOUS registers/caps, the nominal limiter, cage, pedal, cameras and
+1 Hz Status/telemetry, with no leader reads. It is a bounded commissioning stub in
+TELEOP_RECORD, not permission to run a learned policy before promotion. Handoff step 41
+lists its current-session preconditions and commands. The required sealed `--loop-bench`
+input supplies AUTONOMOUS_LOOP_BENCH ticks to Gate 2 latency; SHADOW ticks supply only
+divergence, and SHADOW chunks supply envelope replay. Each source keeps its own tick count.
+The promotion bundle binds both execution packets and refuses mismatched configs, USB map,
+calibration, task or checkpoint. The bench is ready for the owner, not executed.

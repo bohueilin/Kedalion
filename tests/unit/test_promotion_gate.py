@@ -151,3 +151,109 @@ def test_p99_uses_nearest_rank(tmp_path: Path, thresholds: Gate2Thresholds) -> N
         Gate2Verdict.NOT_PROVEN,
         "latency.p99",
     )
+
+
+def _sourced_content(thresholds: Gate2Thresholds) -> PromotionContent:
+    content = promotion_content(thresholds)
+    assert content.ticks is not None
+    content.ticks = [dict(row, source="AUTONOMOUS_LOOP_BENCH") for row in content.ticks] + [
+        {
+            "source": "SHADOW",
+            "tick": i,
+            "l_loop_ms": thresholds.promotion.latency.p99_max_ms * 2,
+            "shadow_divergence": i < 2,
+        }
+        for i in range(3)
+    ]
+    return content
+
+
+def _evaluate_content(tmp_path, content, thresholds):
+    bundle = write_promotion(tmp_path, content)
+    write_manifest(bundle)
+    write_sha256sums(bundle)
+    return evaluate_promotion(bundle, thresholds)
+
+
+def test_explicit_sources_keep_unequal_denominators(tmp_path, thresholds):
+    # A test-only divergence cap exposes dilution by the much longer loop-bench run.
+    thresholds = thresholds.model_copy(
+        update={
+            "promotion": thresholds.promotion.model_copy(
+                update={
+                    "shadow": thresholds.promotion.shadow.model_copy(
+                        update={"max_divergence_tick_fraction": 0.5}
+                    )
+                }
+            )
+        }
+    )
+    result = _evaluate_content(tmp_path, _sourced_content(thresholds), thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.CONDITIONAL,
+        "shadow.divergence",
+    )
+    assert result.measurements["ticks"] == thresholds.promotion.latency.min_ticks
+    assert result.measurements["shadow_ticks"] == 3
+    assert result.measurements["shadow_divergence_ticks"] == 2
+    assert result.measurements["l_loop_p99_ms"] == thresholds.promotion.latency.p50_max_ms / 2
+    assert "0.6666666666666666" in result.findings[0].message
+
+
+def test_shadow_cannot_pad_loop_bench_sample_size(tmp_path, thresholds):
+    content = _sourced_content(thresholds)
+    del content.ticks[thresholds.promotion.latency.min_ticks - 1]
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.NOT_PROVEN,
+        "latency.sample_size",
+    )
+    assert result.measurements["ticks"] == thresholds.promotion.latency.min_ticks - 1
+
+
+@pytest.mark.parametrize("source", ["SHADOW", "AUTONOMOUS_LOOP_BENCH"])
+def test_tick_sequence_is_checked_within_each_source(tmp_path, thresholds, source):
+    content = _sourced_content(thresholds)
+    next(row for row in content.ticks if row["source"] == source)["tick"] = 1
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.INVALID_EVIDENCE,
+        "ticks.sequence",
+    )
+
+
+def test_legacy_and_explicit_sources_cannot_mix(tmp_path, thresholds):
+    content = _sourced_content(thresholds)
+    del content.ticks[0]["source"]
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.INVALID_EVIDENCE,
+        "ticks.sources",
+    )
+
+
+def test_loop_bench_requires_shadow_evidence(tmp_path, thresholds):
+    content = _sourced_content(thresholds)
+    content.ticks = [row for row in content.ticks if row["source"] != "SHADOW"]
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.NOT_PROVEN,
+        "shadow.sample_size",
+    )
+
+
+def test_loop_bench_cannot_claim_shadow_divergence(tmp_path, thresholds):
+    content = _sourced_content(thresholds)
+    content.ticks[0]["shadow_divergence"] = True
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert (result.verdict, result.driving_finding) == (
+        Gate2Verdict.INVALID_EVIDENCE,
+        "ticks.sources",
+    )
+
+
+def test_legacy_tick_gap_keeps_archived_finding_text(tmp_path, thresholds):
+    content = promotion_content(thresholds)
+    content.ticks[0]["tick"] = 1
+    result = _evaluate_content(tmp_path, content, thresholds)
+    assert result.findings[0].message == "ticks.jsonl tick indices are not 0..n-1 in order"

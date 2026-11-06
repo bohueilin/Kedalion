@@ -52,8 +52,13 @@ class PromotionHeader(_Record):
 
 
 class TickRecord(_Record):
-    """One supervisor tick of a SHADOW or loop-bench run; l_loop_ms is Table 7d L_loop."""
+    """A tick in one source's clock; l_loop_ms is Table 7d L_loop.
 
+    LEGACY preserves re-gating of archived source-less bundles. New hardware bundles use
+    explicit sources, and may never mix those rows with the archived representation.
+    """
+
+    source: Literal["LEGACY", "SHADOW", "AUTONOMOUS_LOOP_BENCH"] = "LEGACY"
     tick: Annotated[int, Field(ge=0)]
     l_loop_ms: Annotated[float, Field(ge=0.0)]
     shadow_divergence: bool
@@ -203,6 +208,24 @@ def evaluate_promotion(bundle_dir: Path, thresholds: Gate2Thresholds) -> Gate2Re
     )
 
 
+def _tick_sources(ticks: list[TickRecord]) -> tuple[list[TickRecord], list[TickRecord], bool]:
+    sources = {row.source for row in ticks}
+    if "LEGACY" in sources and len(sources) > 1:
+        raise InvalidEvidence("ticks.sources", "legacy and explicit tick sources are mixed")
+    for source in sorted(sources):
+        mine = [row for row in ticks if row.source == source]
+        if [row.tick for row in mine] != list(range(len(mine))):
+            name = "ticks.jsonl" if source == "LEGACY" else source
+            raise InvalidEvidence("ticks.sequence", f"{name} tick indices are not 0..n-1 in order")
+    explicit = bool(sources - {"LEGACY"})
+    if not explicit:
+        return ticks, ticks, False
+    bench = [row for row in ticks if row.source == "AUTONOMOUS_LOOP_BENCH"]
+    if any(row.shadow_divergence for row in bench):
+        raise InvalidEvidence("ticks.sources", "loop-bench ticks cannot claim SHADOW divergence")
+    return bench, [row for row in ticks if row.source == "SHADOW"], True
+
+
 def _evaluate(
     bundle_dir: Path, thresholds: Gate2Thresholds
 ) -> tuple[list[Finding], dict[str, Any]]:
@@ -217,8 +240,7 @@ def _evaluate(
     ticks = read_jsonl(bundle_dir, "ticks.jsonl", TickRecord)
     frames = read_jsonl(bundle_dir, "envelope.jsonl", EnvelopeFrame)
     injections = read_jsonl(bundle_dir, "injections.jsonl", InjectionRecord)
-    if [row.tick for row in ticks] != list(range(len(ticks))):
-        raise InvalidEvidence("ticks.sequence", "ticks.jsonl tick indices are not 0..n-1 in order")
+    latency_ticks, shadow_ticks, explicit = _tick_sources(ticks)
     unknown = sorted({row.injection_class for row in injections} - set(limits.injections.classes))
     if unknown:
         raise InvalidEvidence("injections.unknown_class", f"no thresholds for classes {unknown}")
@@ -234,10 +256,14 @@ def _evaluate(
         "gate_thresholds_version": thresholds.gate_thresholds_version,
         "percentile_method": "nearest-rank",
     }
+    if explicit:
+        measurements["shadow_ticks"] = len(shadow_ticks)
     findings = [
-        *_latency(ticks, limits.latency, measurements),
+        *_latency(latency_ticks, limits.latency, measurements),
         *_envelope(frames, limits.envelope, measurements),
         *_injections(injections, limits.injections, measurements),
-        *_shadow(ticks, limits.shadow, measurements),
+        *_shadow(shadow_ticks, limits.shadow, measurements),
     ]
+    if explicit and not shadow_ticks:
+        findings.append(_hard("shadow.sample_size", "ticks.jsonl holds no SHADOW ticks"))
     return findings, measurements

@@ -1,7 +1,7 @@
 """Commissioning self-tests of appendix Table 8e rows 3 (chunk), 4, 5, 7, 8 and 9 on the rig.
 
 `uv run python -m kedalion.lerobot_adapters.selftest stall|camera-freeze|policy-death|
- cage-chunk|hold|relay|thermal|record --session-dir S --session-id ID
+ cage-chunk|hold|relay|thermal|loop-bench|record --session-dir S --session-id ID
  --supervising-human NAME --work-dir W ...` from Terminal.app.
 Every powered command checks the energize preconditions, connects the followers through
 kedalion.lerobot_adapters.guarded_session (serial timeouts, Table 2 registers written back and
@@ -12,6 +12,9 @@ W/trials.jsonl; `record` seals W and writes the row's exit record (per session f
 3's record is written by kedalion.bringup.injection_logs). The loops run_stalls, run_deaths and
 run_cage_chunks import no lerobot and are tested over fakes; the rest needs the rig.
 
+- loop-bench (D-I): the fixed hold-still stub under the AUTONOMOUS profile, cage and pedal,
+  without leader reads or the commissioning FK limiter; sealed independent latency source.
+  Uses the commissioning TELEOP_RECORD state, without asserting learned-policy ARMED guards.
 - stall (row 4) and policy-death (row 7) run the decoupled loop of the rollout driver: the
   hold-still stub policy (kedalion.bringup.policy_link.hold_still, chunks of the policy_feed
   n_action_steps of configs/bringup/block1.yaml) in a policy process, PolicyFeed on the actuation
@@ -42,6 +45,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -365,12 +369,35 @@ def _append(work: Path, trials: Sequence[dict[str, Any]]) -> None:
     print(json.dumps([{k: t[k] for k in ("row", "missed")} for t in trials]))
 
 
+@contextmanager
+def _opening(sidecar, link, leader, *, prompt=input):
+    """Failed setup cannot establish READY/PARK; retain e-stop fallback before disconnect."""
+    try:
+        yield
+    except BaseException:
+        try:
+            while link.monitor_closed is not False and link.armed:
+                prompt(
+                    "Setup refused before READY: supervising human, press the e-stop, then Enter: "
+                )
+            try:
+                sidecar.disconnect()
+            except ConnectionError as error:
+                print(f"disconnect after the e-stop: {error}")
+        finally:
+            link.close()
+            if leader is not None:
+                leader.disconnect()
+        raise
+
+
 def _open(
     args: argparse.Namespace,
     teleop: bool = False,
     cfg=None,
     cage: bool = False,
     commissioning_profile: str | None = None,
+    autonomous_bench: bool = False,
 ):
     """Energize-checked follower session in TELEOP_RECORD; returns what the commands need."""
     from kedalion.bringup.gate import require_energize
@@ -408,11 +435,16 @@ def _open(
 
     init_logging()  # console at INFO: the retry counter's DEBUG records stay off the terminal
     root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
+    if autonomous_bench:
+        if teleop:
+            raise ValueError("loop-bench has no leader reads")
+        commissioning_profile, cage = "AUTONOMOUS", True
     profile = commissioning_profile or "TELEOP"
     preflight(root, profile)
+    from kedalion.safety.limiter import clamp_step
     from kedalion.sim.commissioning import build_commissioning_limiter
 
-    commissioning_clamp = build_commissioning_limiter(root)
+    commissioning_clamp = clamp_step if autonomous_bench else build_commissioning_limiter(root)
     cage_check = build_cage_check(root) if cage else None  # row 3 (S9): refused before energizing
     rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
     ports = bind_ports(
@@ -440,33 +472,35 @@ def _open(
         sys.exit("aborted by operator")
     link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
     leader = make_teleoperator_from_config(teleop_cfg) if teleop else None
-    if leader is not None:
-        leader.connect()
-    sidecar.connect(calibrate=False)
-    apply_timeouts(root, inner)
-    restore_registers(root, inner, profile, work / f"registers_{run}.json")
-    cfg = cfg or SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
-    guards = ready_guards(sidecar.read_telemetry(), cfg, calibration_matches(root))
-    supervisor = start_supervisor(root, work / f"transitions_{run}.jsonl", START, guards, cfg)
-    live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
-    robot = GuardedRobot(
-        sidecar,
-        caps_for_mode(root / "configs/safety/limits.yaml", profile, inner.action_features),
-        clamp=commissioning_clamp,
-        cage_check=cage_check,  # row 3 chunk trials (S9)
-        liveness=LivenessMonitor(live),  # Table 5, every tick
-        slot_ns=NS_PER_S // live.loop_hz,
-        supervisor=supervisor,
-        commissioning_profile=commissioning_profile,
-        release=releaser(inner),
-        on_mode=mode_writer(root, inner),
-        estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
-        on_tick=link.feed,
-    )
-    robot.ready_registers_match = lambda: registers_match(
-        root, inner, profile, work / f"registers_resume_{time.perf_counter_ns()}.json"
-    )
-    return robot, supervisor, guards | {"fault_condition_cleared": True}, link, inner, leader
+    with _opening(sidecar, link, leader):
+        if leader is not None:
+            leader.connect()
+        sidecar.connect(calibrate=False)
+        apply_timeouts(root, inner)
+        restore_registers(root, inner, profile, work / f"registers_{run}.json")
+        cfg = cfg or SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
+        guards = ready_guards(sidecar.read_telemetry(), cfg, calibration_matches(root))
+        supervisor = start_supervisor(root, work / f"transitions_{run}.jsonl", START, guards, cfg)
+        live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
+        robot = GuardedRobot(
+            sidecar,
+            caps_for_mode(root / "configs/safety/limits.yaml", profile, inner.action_features),
+            clamp=commissioning_clamp,
+            cage_check=cage_check,  # row 3 chunk trials (S9)
+            liveness=LivenessMonitor(live),  # Table 5, every tick
+            slot_ns=NS_PER_S // live.loop_hz,
+            supervisor=supervisor,
+            commissioning_profile=commissioning_profile,
+            enable_input=(lambda: link.pedal_held) if autonomous_bench else (lambda: True),
+            release=releaser(inner),
+            on_mode=mode_writer(root, inner),
+            estop_open=lambda: link.monitor_closed is False,  # Table 8a S1 monitoring contact
+            on_tick=link.feed,
+        )
+        robot.ready_registers_match = lambda: registers_match(
+            root, inner, profile, work / f"registers_resume_{time.perf_counter_ns()}.json"
+        )
+        return robot, supervisor, guards | {"fault_condition_cleared": True}, link, inner, leader
 
 
 def _close(robot: Any, supervisor: Supervisor, link: Any, leader: Any) -> None:
@@ -545,6 +579,136 @@ def _on_clock(fn: Callable, block1, loop_hz: int) -> list[dict[str, Any]]:
         switch_interval_s=rt.switch_interval_s,
     )
     return [t | {"time_constraint": granted, "missed": t["missed"] or not granted} for t in trials]
+
+
+def run_loop_bench(robot, supervisor, feed, ticks: int, *, wait) -> list[dict]:
+    """D-I: all ticks of the no-leader stub feed, including startup and telemetry polls."""
+    from copy import deepcopy
+
+    rows = []
+    for _ in range(ticks):
+        feed.step(robot)
+        if supervisor.state is not START:
+            raise ValueError(f"loop-bench ended in {supervisor.state}; no ticks discarded/resumed")
+        rows.append(deepcopy(robot.inner.last_tick))
+        wait()
+    return rows
+
+
+def loop_bench(args: argparse.Namespace) -> int:
+    """AUTONOMOUS profile with the fixed hold-still stub, never a learned rollout."""
+    from kedalion.bringup.evidence import record_measurement, seal_measurement
+    from kedalion.bringup.loop_bench import POLICY, latency_rows, load_bench
+    from kedalion.evidence.canonical import canonical_json_line, sha256_hex
+    from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
+    from kedalion.lerobot_adapters.provenance import (
+        validate_authorization,
+        write_session_provenance,
+    )
+
+    root, session, work = Path(args.root), Path(args.session_dir), Path(args.work_dir)
+    authorization = json.loads(Path(args.hw_session).read_bytes())
+    checkpoint = authorization["checkpoint_digest"]
+    validate_authorization(authorization, args.supervising_human, checkpoint)
+    if (session / "provenance.json").exists():
+        raise ValueError("loop-bench needs a new session; preserve prior execution provenance")
+    if work.exists() and any(work.iterdir()):
+        raise ValueError("loop-bench needs a new work directory")
+    if Path(args.evidence_dir).exists():
+        raise ValueError("loop-bench needs a new evidence directory")
+    work.mkdir(parents=True, exist_ok=True)
+    block1, _ = _limits(args)
+    minimum = Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH).promotion.latency.min_ticks
+    robot, supervisor, _, link, _, _ = _open(args, autonomous_bench=True)
+    feed = None
+    try:
+        with link.paused():
+            import shutil
+
+            import yaml
+
+            from kedalion.lerobot_adapters.record_driver import _thermal_baseline
+
+            # Retain the actual read-back in the execution packet, before timing starts.
+            (session / "registers").mkdir(parents=True, exist_ok=True)
+            for path in work.glob("registers_*.json"):
+                shutil.copyfile(path, session / "registers" / path.name)
+            side = yaml.safe_load((root / "configs/data/sidecar.yaml").read_bytes())
+            _thermal_baseline(
+                robot.inner, side["telemetry_every_ticks"] / supervisor.liveness.loop_hz
+            )
+            packet = write_session_provenance(
+                root, session, args.session_id, authorization, args.supervising_human, checkpoint
+            )
+            feed = _stub_feed(root, supervisor, _still(robot), block1)
+        robot.idle()
+        loop_hz = supervisor.liveness.loop_hz
+        pacer = Pacer(NS_PER_S // loop_hz)
+
+        def body(stop):
+            def wait():
+                if stop.is_set():
+                    raise KeyboardInterrupt
+                pacer.wait()
+
+            return run_loop_bench(robot, supervisor, feed, minimum, wait=wait)
+
+        rt = block1.policy_feed
+        rows, granted = clocked(
+            body,
+            period_s=1.0 / loop_hz,
+            computation_s=rt.computation_s,
+            constraint_s=rt.constraint_s,
+            switch_interval_s=rt.switch_interval_s,
+        )
+        if not granted:
+            raise ValueError("loop-bench lacks the Mach time-constraint policy")
+        validate_authorization(authorization, args.supervising_human, checkpoint)
+        ticks = latency_rows(rows)
+    finally:
+        try:
+            if feed is not None:
+                feed.link.close()
+        finally:
+            _close(robot, supervisor, link, None)
+    sidecar = work / "bench_sidecar.jsonl"
+    sidecar.write_bytes(b"".join(canonical_json_line(row) for row in rows))
+    record_ = dict(
+        schema_version=1,
+        profile="AUTONOMOUS",
+        supervisor_state=START.value,
+        policy=POLICY,
+        time_constraint=granted,
+        sidecar_sha256=sha256_hex(sidecar.read_bytes()),
+        execution=dict(
+            session_id=args.session_id,
+            task=authorization["task"],
+            captured_at_utc=packet["captured_at_utc"],
+            provenance_sha256=sha256_hex(canonical_json_line(packet)),
+        ),
+        ticks=ticks,
+    )
+    evidence = Path(args.evidence_dir)
+    attachments = {"sidecar.jsonl": sidecar}
+    attachments.update({p.name: p for p in work.glob("transitions_*.jsonl")})
+    attachments.update({p.name: p for p in work.glob("registers_*.json")})
+    seal_measurement(evidence, {"loop_bench.json": record_, "provenance.json": packet}, attachments)
+    load_bench(evidence)
+    result, path = record_measurement(
+        root,
+        evidence,
+        write_to=session,
+        criterion="block1-19-autonomous-loop-bench",
+        comparator="record",
+        threshold=float(minimum),
+        unit="ticks",
+        label="doc-stated Table 7d L_loop; D-I AUTONOMOUS stub source",
+        measured_value=float(len(ticks)),
+        run_id=args.session_id,
+        supervising_human=args.supervising_human,
+    )
+    print(f"{result.outcome} {path.as_posix()}")
+    return 0
 
 
 def stall(args: argparse.Namespace) -> int:
@@ -910,6 +1074,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="selftest")
     sub = parser.add_subparsers(dest="cmd", required=True)
     commands = {
+        "loop-bench": loop_bench,
         "stall": stall,
         "slew": slew,
         "camera-freeze": camera_freeze,
@@ -927,9 +1092,11 @@ def main(argv=None) -> int:
         p.add_argument("--session-id", required=True)
         p.add_argument("--supervising-human", required=True)
         p.add_argument("--work-dir", required=True)
-        if name not in ("hold", "record"):
+        if name not in ("hold", "record", "loop-bench"):
             p.add_argument("--seed", type=int, required=True)
         p.set_defaults(func=fn)
+    sub.choices["loop-bench"].add_argument("--evidence-dir", required=True)
+    sub.choices["loop-bench"].add_argument("--hw-session", required=True)
     sub.choices["slew"].add_argument("--profile", choices=("TELEOP", "AUTONOMOUS"), required=True)
     sub.choices["camera-freeze"].add_argument("--camera", required=True)
     sub.choices["relay"].add_argument("--pid", type=int, required=True)

@@ -1,4 +1,4 @@
-Next: Run 4 P1-4 loop-bench evidence source (owner tick-source schema decision pending); owner STOPs: D-G if capped, cap above Goal_Velocity, PARK above timeout, sub-encoder static error, unidentifiable/missing joint-map measurements, EEM sign-off, Table 2 choices and physical evidence.
+Next: owner evidence and conditional STOPs — D-G if capped; cap above Goal_Velocity; PARK above timeout; sub-encoder static error; unidentifiable/missing joint-map measurements; EEM sign-off; Table 2 choices; physical acceptance procedures (ready for the owner, not executed).
 
 # Implementation notes
 
@@ -2069,22 +2069,43 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     It does not replace the required in-process session-start row 5.
 
-41. **Promotion bundle from final SHADOW and commissioning evidence — no robot.** **STOP:
-    Run 4 P1-4 loop-bench/promotion integration is pending the owner decision on separate
-    TickRecord sources.** The current command below still takes latency from SHADOW and must
-    not be used to close the revised promotion gate. The required AUTONOMOUS stub loop-bench
-    producer and its explicit source join remain to implement; no benchmark has been run.
-    After that correction, use the same final calibration and configs; freezes after this
-    capture require new final evidence:
+41. **AUTONOMOUS stub loop-bench, then promotion from both sources.** **Hardware for the
+    bench; no robot for bundle assembly.** Use a separate session from SHADOW to preserve its
+    execution packet. Export a new SESSION/BENCH_SESSION, create its directory, repeat current
+    S2/S7 and the row-4/row-5 self-test sequences from step 40, and issue its own hw_session.json
+    with the same task and selected checkpoint (step 40's exact skeleton). Retain SHADOW_SESSION.
+    Use the same final calibration, USB map and every configs file for both captures; any freeze
+    between them requires new evidence. Rearm as in the global precondition block, then hold
+    the enabling pedal throughout this fixed-pose bench:
 
     ```sh
-    uv run python -m kedalion.bringup.promotion_bundle --shadow "$ARCHIVE/sessions/$SHADOW_SESSION/shadow.json" --session-dir "$ARCHIVE/sessions/$SHADOW_SESSION" --injections "$ARCHIVE/row2" --injections "$ARCHIVE/row3" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row4" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row5" --bundle-dir "$ARCHIVE/promotion/$SHADOW_SESSION" --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json
+    export BENCH_SESSION="$SESSION"
+    uv run python -m kedalion.lerobot_adapters.selftest loop-bench --session-dir "$ARCHIVE/sessions/$BENCH_SESSION" --session-id "$BENCH_SESSION" --supervising-human "$SUPERVISOR" --work-dir "$ARCHIVE/sessions/$BENCH_SESSION/loop-bench-work" --evidence-dir "$ARCHIVE/sessions/$BENCH_SESSION/loop-bench" --hw-session "$ARCHIVE/sessions/$BENCH_SESSION/hw_session.json"
+    ```
+
+    Produces RECORDED `block1-19-autonomous-loop-bench`, sealed sidecar, register read-back,
+    transitions and execution provenance. Runs the configured 10000 ticks through PolicyFeed
+    and the hold-still stub on the Mach clock, using AUTONOMOUS registers/caps, cage, pedal,
+    cameras, liveness, and 1 Hz Status/telemetry; there are no leader reads. This is the bounded
+    commissioning stub in TELEOP_RECORD with the AUTONOMOUS profile, like the row-2 stub.
+    It does not manufacture an ARMED promotion verdict or run a learned policy before promotion.
+    The commissioning FK limiter is absent, so the measured loop matches the autonomous
+    nominal-clamp/cage path. Any HOLD/refusal ends through the existing PARK/e-stop cleanup;
+    no failed ticks are discarded or resumed into a passing capture.
+
+    Assemble offline, with SHADOW for envelope/divergence and the explicit
+    AUTONOMOUS_LOOP_BENCH source for latency; independent lengths keep their own denominators:
+
+    ```sh
+    uv run python -m kedalion.bringup.promotion_bundle --shadow "$ARCHIVE/sessions/$SHADOW_SESSION/shadow.json" --loop-bench "$ARCHIVE/sessions/$BENCH_SESSION/loop-bench" --session-dir "$ARCHIVE/sessions/$SHADOW_SESSION" --injections "$ARCHIVE/row2" --injections "$ARCHIVE/row3" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row4" --injections "$ARCHIVE/sessions/$SHADOW_SESSION/row5" --bundle-dir "$ARCHIVE/promotion/$SHADOW_SESSION" --calibration left=calibration/kd_follower_left.json --calibration right=calibration/kd_follower_right.json
     uv run kedalion gate promotion "$ARCHIVE/promotion/$SHADOW_SESSION"
     ```
 
-    Produces the sealed promotion verdict, `env.json`, `hardware_snapshot.json` and `trust.json`.
-    The launcher requires PROVEN or CONDITIONAL, current session authority and all independent
-    guards; a promotion verdict alone is not execution permission.
+    Produces the sealed promotion verdict, env.json, hardware_snapshot.json and trust.json for
+    both captures. Source bytes and permissions are bound; mismatched configs, calibration,
+    USB identity, task or checkpoint refuse assembly. The launcher still needs PROVEN or
+    CONDITIONAL, current session authority and all independent guards; promotion is not
+    execution permission. Neither bench nor promotion procedure has been executed.
 
 42. **Freeze the ExperimentSpec and schedules before any A/A rollout.** Choose and retain the
     A/A floor id now; it names the subsequent A/A measurement. Prepare the task's frozen IC
@@ -2867,7 +2888,7 @@ record/rollout set: 28 passed in 0.21s. The 90-unit jaw jump and -12-degree arm 
 fixture values, not claimed measurements.
 
 
-### P1-4 — Status cadence/retry complete; promotion source STOP
+### P1-4 — Status cadence/retry and independent promotion sources
 
 Status now follows the telemetry cadence (30 ticks at the configured 30 Hz, Table 2
 62/63/65/69), and each Status/telemetry sync_read requests one retry (D-K/design 3.5).
@@ -2877,13 +2898,37 @@ failed attempts latch it. Red: 3 failed, 8 passed. Green Status/tier set: 37 pas
 including separate Status and Present_Temperature late replies. Collection/evaluation text
 states the actual one-retry behavior.
 
-STOP: the existing TickRecord requires both l_loop_ms and shadow_divergence on every row.
-Independent AUTONOMOUS bench and SHADOW runs can have different tick counts. Reusing one
-series' length would change the other denominator. The owner has been asked to authorize
-an explicit source field so Gate 2 measures latency on AUTONOMOUS loop-bench rows and
-divergence on SHADOW rows, preserving thresholds and both denominators. No answer yet;
-loop-bench capture and promotion source integration are not implemented. Handoff step 41
-is explicitly stopped, so the old SHADOW latency command is not represented as compliant.
+The owner approved explicit tick sources after the denominator question. TickRecord now
+labels SHADOW and AUTONOMOUS_LOOP_BENCH. Latency uses only the latter; SHADOW divergence uses
+only the former, with contiguous indices checked independently. No thresholds changed.
+Archived source-less planted evidence retains its original LEGACY verdict projection;
+mixing legacy and explicit rows refuses. New hardware bundle assembly requires a sealed bench.
+The hold-still commissioning command uses the AUTONOMOUS cap/register profile, nominal
+limiter, cage and pedal through the existing PolicyFeed/clock, without leader reads. Its
+TELEOP_RECORD state is explicit in the evidence: a fixed commissioning stub does not assert
+ARMED permission for a learned policy before the promotion it produces. The command requires
+frozen AUTONOMOUS preflight values, current Block-1 permission and a human-issued HW_SESSION;
+it preserves the distinct SHADOW session, thermal preflight and PARK/e-stop teardown.
+
+Bench timing is re-derived from the sealed sidecar; wrong profile/policy/clock, discontinuous
+or failed/held ticks, altered timings, provenance or permission refuse. Both execution packets,
+the bench digest, matching config/USB/calibration identity and task/checkpoint bindings enter
+promotion. Unequal-length regressions use 3 SHADOW ticks at 50 ms and 10000 bench ticks at
+2 ms (PASS) or 25 ms (latency failure); SHADOW divergence keeps its own denominator.
+
+Red: Gate source tests 7 failed, 7 passed; legacy finding compatibility 1 failed; bench source
+and CLI tests 16 failed; setup-corrected orchestration regressions 2 failed, 19 passed (prior
+packet overwrite and the ExitRecord threshold type); bundle source/API 2 failed, hardware
+identity 2 failed and authorization 2 failed; handoff contract 1 failed, 8 passed. Green:
+Gate/planted/CLI 39 passed in 1.09s; bundle 29 passed in 2.97s; combined bench/bundle/Gate set
+65 passed in 3.72s. Existing step-chain assertions were retained with their indices shifted
+for the added bench step. Ruff check passed and 329 files were formatted at that checkpoint.
+Handoff step 41 now names the exact bench and assembly commands. Documentation tests:
+15 passed in 0.06s. A subsequent review found setup-before-READY and policy-process-close
+exceptions could skip cleanup. Added separate regressions (each 1 failed) and kept the
+pre-READY e-stop fallback/no goal writes, plus normal PARK cleanup even when
+policy shutdown raises. Green bench/self-test set: 55 passed in 0.57s. Hardware remains
+ready for the owner, not executed.
 
 ### P1-7 — corrected owner commands and PARK notice
 
@@ -2928,7 +2973,7 @@ for the owner, not executed. Covered by the red/green documentation contracts.
 
 Removed the assertion that no design questions remain, the incorrect S6 ratio attribution
 and the zero-error freeze claim. D-G and speed/PARK/static/mapping refusals appear in the
-handoff and first line, together with the pending P1-4 source-schema decision. Existing EEM,
+handoff and first line. The P1-4 source-schema decision was subsequently approved. Existing EEM,
 Table 2 and physical evidence STOPs remain. No D-G envelope choice has been implemented.
 Covered by the red/green documentation contracts; historical assertions were corrected
 because the owner review supersedes them, without changing the reference plan code blocks.
@@ -2953,12 +2998,12 @@ as exit 2 without creating evidence. Green speed set: 9 passed in 1.85s; lint pa
 327 files already formatted. No threshold or expectation was relaxed.
 
 
-### P1 checkpoint (one owner decision pending) and P2 final verification
+### P1/P2 checkpoint before the tick-source approval
 
-All independent Run 4 work is committed. P0-1/P0-2, P1-1/P1-2/P1-3/P1-5/P1-6/P1-7 and
+At this checkpoint, all independent Run 4 work was committed. P0-1/P0-2, P1-1/P1-2/P1-3/P1-5/P1-6/P1-7 and
 P2-1 through P2-8 are complete in local code/tests/docs. P1-4's Status cadence and one retry
-are complete; the AUTONOMOUS stub loop-bench and promotion integration remain STOPped for
-the pending explicit tick-source decision. Do not close promotion using SHADOW latency.
+were complete; the AUTONOMOUS stub loop-bench and promotion integration were STOPped for
+the then-pending explicit tick-source decision, subsequently approved and completed above.
 
 `uv run --locked pytest -m "not hardware and not mps and not slow"`
 -> 1186 passed, 2 deselected in 65.14s.
@@ -2972,6 +3017,32 @@ The working tree and `git remote -v` were empty before this verification-note co
 Every protected path is unchanged from Run 3 (`10726fa`). No hardware procedure, capture,
 calibration, flashing, device enumeration, outward action or upload was executed; no other
 repository was modified. Current physical procedures are ready for the owner, not executed;
-step 41 remains a code/design STOP. Future Tasks 7.51/7.52 are documented implementation tasks.
+step 41 was then a code/design STOP, resolved after the approval below. Future Tasks 7.51/7.52
+are documented implementation tasks.
 The measured-jaw-endpoint decision is accepted; D-G remains evidence-dependent and unresolved.
-The first line names the next actual blocker for continuation.
+The first line now names the remaining owner evidence and conditional STOPs.
+
+
+### Run 4 final P1/P2 checkpoint after source approval
+
+The first complete-suite attempt found one banned claim in the new notes: 1 failed,
+1228 passed, 2 deselected in 68.09s. Corrected that wording; the public-text scanner
+returned 0 problems. No code or assertion changed for this correction.
+
+Final P1/P2 checks after the owner-approved source integration:
+
+- `uv run --locked pytest -m "not hardware and not mps and not slow"`:
+  1229 passed, 2 deselected in 68.86s (0:01:08).
+- `uv run ruff check`: All checks passed!
+- `uv run ruff format --check`: 329 files already formatted.
+- `uv run python -m kedalion.public_text`: public text: 0 problem(s).
+- `uv run python -m kedalion.public_text --history` through the prior checkpoint commit:
+  public text: 0 problem(s); the new tree was scanned separately before committing.
+
+All 17 Run 4 items are implemented or documented as requested, with red/green records above.
+The two additional owner decisions (measured jaw endpoints; explicit tick sources) are
+applied. D-G remains deferred until pilot evidence; none of its envelope alternatives was
+implemented. Conditional speed/PARK/static-error/mapping refusals and the EEM, Table 2 and
+physical acceptance STOPs remain in the first line and handoff. No hardware operation,
+outward action, upload or other-repository modification occurred. Protected paths are
+unchanged from Run 3. The repository has no remote.

@@ -7,6 +7,8 @@ competence). Inputs, all stored bytes:
   per supervisor tick with t_loop_start and t_send_end (perf_counter_ns; Table 7d L_loop = tick
   start to the return of the Goal_Position sync-write), the predicted chunks, the human actions
   and the checkpoint's SHA-256;
+- a sealed AUTONOMOUS loop-bench session with the hold-still stub and no leader reads: its
+  L_loop supplies the latency denominator; SHADOW supplies the divergence denominator;
 - an envelope check of every predicted action frame: G6's replay gate (joint ranges, contacts,
   cage, gravity torque; appendix Table 9 Deliverable 1), see envelope_check;
 - Table 8e injection logs: the injections.jsonl attachment (one G3 InjectionRecord per line) of
@@ -23,6 +25,7 @@ from the human action by more than shadow.divergence_limit of configs/bringup/bl
 that limit is TBD-measure (null) any difference counts, and G3 caps the verdict at CONDITIONAL.
 
 `uv run python -m kedalion.bringup.promotion_bundle --shadow S/shadow.json --session-dir S
+ --loop-bench E
  --injections E [--injections E ...] --bundle-dir B --calibration left=P --calibration right=P
  [--base-offset-m X Y Z --right-yaw-rad R --payload-kg M]`
 """
@@ -112,6 +115,7 @@ def tick_rows(record: ShadowRecord, limit: float | None) -> list[dict[str, Any]]
     return [
         {
             "tick": t.tick,
+            "source": "SHADOW",
             "l_loop_ms": (t.t_send_end - t.t_loop_start) / NS_PER_MS,
             "shadow_divergence": flags[i] if i < len(flags) else False,
         }
@@ -202,6 +206,7 @@ def write_promotion_bundle(
     check: FrameCheck,
     injection_evidence: Sequence[Path],
     *,
+    loop_bench: Path,
     root: Path,
     session_dir: Path,
     thresholds: Gate2Thresholds,
@@ -209,9 +214,18 @@ def write_promotion_bundle(
     envelope_inputs: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Write and seal the bundle; returns the stored verdict (G3's evaluate_promotion)."""
+    from kedalion.bringup.loop_bench import load_bench
+
     shadow_bytes = Path(shadow_path).read_bytes()
     record = ShadowRecord.model_validate_json(shadow_bytes)
     packet = _shadow_packet(record, session_dir)
+    bench, bench_packet = load_bench(loop_bench)
+    for field in ("configs", "usb_map", "calibration_manifest"):
+        if bench_packet["hardware_snapshot"].get(field) != packet["hardware_snapshot"].get(field):
+            raise ValueError(f"loop-bench and SHADOW {field} snapshots differ")
+    for field in ("task", "checkpoint_digest"):
+        if bench_packet["authorization"][field] != packet["authorization"][field]:
+            raise ValueError(f"loop-bench and SHADOW authorized {field} differ")
     injections, injection_steps = injection_rows(root, session_dir, injection_evidence)
     frames = envelope_rows(record, check)
     bundle_dir = Path(bundle_dir)
@@ -222,7 +236,9 @@ def write_promotion_bundle(
         "gate_thresholds_digest": thresholds.digest(),
     }
     (bundle_dir / "promotion.json").write_bytes(canonical_json_bytes(header) + b"\n")
-    _write_jsonl(bundle_dir / "ticks.jsonl", tick_rows(record, divergence_limit))
+    _write_jsonl(
+        bundle_dir / "ticks.jsonl", [*tick_rows(record, divergence_limit), *bench["ticks"]]
+    )
     _write_jsonl(bundle_dir / "envelope.jsonl", frames)
     _write_jsonl(bundle_dir / "injections.jsonl", injections)
     shadow_step = {
@@ -238,11 +254,17 @@ def write_promotion_bundle(
         "frames": len(frames),
         "inputs": dict(envelope_inputs),
     }
+    bench_step = {
+        "step": "loop_bench_record",
+        "sha256sums_digest": sha256sums_digest(loop_bench),
+        "ticks": len(bench["ticks"]),
+        "execution": bench["execution"],
+    }
     return seal_hardware_bundle(
         bundle_dir,
         lambda d: evaluate_promotion(d, thresholds).to_json_dict(),
-        [shadow_step, envelope_step, *injection_steps],
-        {"shadow": packet},
+        [shadow_step, bench_step, envelope_step, *injection_steps],
+        {"shadow": packet, "loop_bench": bench_packet},
     )
 
 
@@ -270,6 +292,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="promotion_bundle")
     parser.add_argument("--shadow", required=True, type=Path)
+    parser.add_argument("--loop-bench", required=True, type=Path)
     parser.add_argument("--session-dir", required=True, type=Path)
     parser.add_argument("--injections", action="append", default=[], type=Path)
     parser.add_argument("--bundle-dir", required=True, type=Path)
@@ -289,6 +312,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.shadow,
             check,
             args.injections,
+            loop_bench=args.loop_bench,
             root=args.root,
             session_dir=args.session_dir,
             thresholds=Gate2Thresholds.from_yaml(args.root / DEFAULT_THRESHOLDS_PATH),

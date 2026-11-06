@@ -34,6 +34,59 @@ ACTION = {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0}
 CAPTURED = "2026-01-01T12:00:00Z"
 
 
+def loop_bench_file(root, *, n=None, latency_ms=2.0, packet=None, name="loop-bench"):
+    packet = packet or json.loads((root / "provenance_fixture.json").read_bytes())
+    packet["session_id"] = "bench-1"
+    raw_packet = canonical_json_bytes(packet) + b"\n"
+    n = THRESHOLDS.promotion.latency.min_ticks if n is None else n
+    sidecar = root / f"{name}-sidecar.jsonl"
+    sidecar.write_bytes(
+        b"".join(
+            canonical_json_bytes(
+                {
+                    "tick": i,
+                    "t_loop_start": i * 33_333_333,
+                    "t_send_end": i * 33_333_333 + round(latency_ms * 1_000_000),
+                    "flags": [],
+                    "read_error": None,
+                }
+            )
+            + b"\n"
+            for i in range(n)
+        )
+    )
+    record = {
+        "schema_version": 1,
+        "profile": "AUTONOMOUS",
+        "supervisor_state": "TELEOP_RECORD",  # bounded stub; no learned-policy authorization
+        "policy": "kedalion.bringup.policy_link:hold_still",
+        "time_constraint": True,
+        "execution": {
+            "session_id": packet["session_id"],
+            "task": packet["authorization"]["task"],
+            "captured_at_utc": CAPTURED,
+            "provenance_sha256": hashlib.sha256(raw_packet).hexdigest(),
+        },
+        "sidecar_sha256": hashlib.sha256(sidecar.read_bytes()).hexdigest(),
+        "ticks": [
+            {
+                "tick": i,
+                "source": "AUTONOMOUS_LOOP_BENCH",
+                "l_loop_ms": latency_ms,
+                "shadow_divergence": False,
+            }
+            for i in range(n)
+        ],
+    }
+    evidence = root / name
+    seal_measurement(
+        evidence,
+        {"loop_bench.json": record, "provenance.json": packet},
+        {"sidecar.jsonl": sidecar},
+    )
+    return evidence
+
+
 def small_record():
     """Three tap ticks (tick 2 missing) and one two-step chunk predicted at tick 0."""
     return ShadowRecord(
@@ -53,6 +106,7 @@ def small_record():
 
 def test_tick_rows_keep_the_tap_ticks_and_flag_divergence():
     rows = tick_rows(small_record(), None)
+    assert {row["source"] for row in rows} == {"SHADOW"}
     assert [row["tick"] for row in rows] == [0, 1, 3]  # a gap stays visible to the gate
     assert {row["l_loop_ms"] for row in rows} == {2.0}  # Table 7d L_loop
     assert [row["shadow_divergence"] for row in rows] == [False, True, False]
@@ -66,6 +120,7 @@ def root(tmp_path, hw_packet):
         shutil.copy(REPO / rel, tmp_path / rel)
     hw_packet["captured_at_utc"] = CAPTURED
     (tmp_path / "provenance_fixture.json").write_text(json.dumps(hw_packet))
+    loop_bench_file(tmp_path)
     return tmp_path
 
 
@@ -186,6 +241,7 @@ def build(root, tmp_path, fake_bimanual, step_clock, predicted=ACTION):
         shadow,
         lambda frame: [],
         evidence,
+        loop_bench=root / "loop-bench",
         root=root,
         session_dir=session,
         thresholds=THRESHOLDS,
@@ -193,6 +249,131 @@ def build(root, tmp_path, fake_bimanual, step_clock, predicted=ACTION):
         envelope_inputs=INPUTS,
     )
     return root / "bundle", verdict
+
+
+def test_promotion_requires_a_sealed_loop_bench_before_mkdir(
+    root, tmp_path, fake_bimanual, step_clock
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    with pytest.raises((OSError, ValueError), match="loop|bench|evidence|No such"):
+        write_promotion_bundle(
+            root / "refused",
+            shadow,
+            lambda frame: [],
+            [],
+            loop_bench=root / "missing-loop-bench",
+            root=root,
+            session_dir=shadow.parent,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "refused").exists()
+
+
+@pytest.mark.parametrize("bench_ms", [2.0, 25.0])
+def test_promotion_latency_uses_only_bench_with_unequal_run_lengths(
+    root, tmp_path, fake_bimanual, step_clock, bench_ms
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    record = json.loads(shadow.read_bytes())
+    # A small SHADOW run has long leader reads; the separate follower-only run supplies L_loop.
+    record["ticks"] = record["ticks"][:3]
+    record["human"] = record["human"][:3]
+    for tick in record["ticks"]:
+        tick["t_send_end"] = tick["t_loop_start"] + 50_000_000
+    shadow.write_bytes(canonical_json_bytes(record) + b"\n")
+    bench = loop_bench_file(root, latency_ms=bench_ms, name="unequal-bench")
+    verdict = write_promotion_bundle(
+        root / "unequal",
+        shadow,
+        lambda frame: [],
+        [],
+        loop_bench=bench,
+        root=root,
+        session_dir=shadow.parent,
+        thresholds=THRESHOLDS,
+        divergence_limit=None,
+        envelope_inputs=INPUTS,
+    )
+    result = evaluate_promotion(root / "unequal", THRESHOLDS)
+    assert result.to_json_dict() == verdict
+    assert result.measurements["ticks"] == THRESHOLDS.promotion.latency.min_ticks
+    assert result.measurements["shadow_ticks"] == 3
+    assert result.measurements["l_loop_p50_ms"] == bench_ms
+    assert result.measurements["l_loop_p99_ms"] == bench_ms
+    assert any(f.id.startswith("latency.") for f in result.findings) is (bench_ms == 25.0)
+
+
+@pytest.mark.parametrize("field", ["configs", "usb_map", "calibration_manifest"])
+def test_promotion_refuses_different_bench_hardware_before_mkdir(
+    root, tmp_path, fake_bimanual, step_clock, field
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    packet = json.loads((root / "provenance_fixture.json").read_bytes())
+    packet["hardware_snapshot"][field] = {"sha256": "a" * 64}
+    bench = loop_bench_file(root, packet=packet, n=3, name="different-bench")
+    with pytest.raises(ValueError, match="loop-bench.*SHADOW.*differ"):
+        write_promotion_bundle(
+            root / "refused",
+            shadow,
+            lambda frame: [],
+            [],
+            loop_bench=bench,
+            root=root,
+            session_dir=shadow.parent,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "refused").exists()
+
+
+@pytest.mark.parametrize("field,value", [("task", "another-task"), ("checkpoint_digest", "b" * 64)])
+def test_promotion_refuses_bench_for_another_authorized_task_or_checkpoint(
+    root, tmp_path, fake_bimanual, step_clock, field, value
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    packet = json.loads((root / "provenance_fixture.json").read_bytes())
+    packet["authorization"][field] = value
+    bench = loop_bench_file(root, packet=packet, n=3, name="different-bench")
+    with pytest.raises(ValueError, match="loop-bench.*SHADOW.*differ"):
+        write_promotion_bundle(
+            root / "refused",
+            shadow,
+            lambda frame: [],
+            [],
+            loop_bench=bench,
+            root=root,
+            session_dir=shadow.parent,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "refused").exists()
+
+
+@pytest.mark.parametrize("file", ["loop_bench.json", "provenance.json", "sidecar.jsonl"])
+def test_promotion_refuses_tampered_bench_before_mkdir(
+    root, tmp_path, fake_bimanual, step_clock, file
+):
+    shadow = shadow_file(tmp_path, fake_bimanual, step_clock)
+    path = root / "loop-bench" / file
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="loop|bench|integrity|verify|digest"):
+        write_promotion_bundle(
+            root / "refused",
+            shadow,
+            lambda frame: [],
+            [],
+            loop_bench=root / "loop-bench",
+            root=root,
+            session_dir=shadow.parent,
+            thresholds=THRESHOLDS,
+            divergence_limit=None,
+            envelope_inputs=INPUTS,
+        )
+    assert not (root / "refused").exists()
 
 
 def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
@@ -205,10 +386,12 @@ def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
     assert fresh.measurements["ticks"] == THRESHOLDS.promotion.latency.min_ticks
     trust = json.loads((bundle / "trust.json").read_bytes())
     assert trust["shadow"]["trust"]["authorization"]["kind"] == "HW_SESSION"
+    assert trust["loop_bench"]["session_id"] == "bench-1"
     assert json.loads((bundle / "promotion.json").read_bytes())["checkpoint_digest"] == CKPT
     steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
     assert [s["step"] for s in steps] == [
         "shadow_record",
+        "loop_bench_record",
         "envelope_check",
         "injection_log",
         "injection_log",
@@ -216,7 +399,11 @@ def test_clean_shadow_session_gives_a_proven_bundle_bound_to_its_checkpoint(
         "provenance",
         "provenance",
     ]
-    assert steps[1]["inputs"] == INPUTS  # the envelope check's inputs are chained
+    assert steps[2]["inputs"] == INPUTS  # the envelope check's inputs are chained
+    from kedalion.exit_criteria import sha256sums_digest
+
+    assert steps[1]["sha256sums_digest"] == sha256sums_digest(root / "loop-bench")
+    assert steps[1]["execution"]["session_id"] == "bench-1"
     assert steps[0]["execution"]["session_id"] == "sess-1"
     assert (
         steps[0]["execution"]["provenance_sha256"]
@@ -270,6 +457,7 @@ def test_promotion_refuses_unbound_or_mixed_shadow_before_mkdir(root, change):
             shadow,
             lambda frame: [],
             [],
+            loop_bench=root / "loop-bench",
             root=root,
             session_dir=session,
             thresholds=THRESHOLDS,
@@ -333,6 +521,7 @@ def test_an_injection_log_without_its_exit_record_is_refused(
             shadow,
             lambda frame: [],
             [stray],
+            loop_bench=root / "loop-bench",
             root=root,
             session_dir=shadow.parent,
             thresholds=THRESHOLDS,
