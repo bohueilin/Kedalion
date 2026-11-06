@@ -205,3 +205,76 @@ def test_payload_acceptance_uses_configured_ram_ceiling_before_eem(args, monkeyp
     assert target.payload_gate(args) == 0
     assert (Path(args.root) / "exit/block1-00b-payload-gate.json").is_file()
     assert all(not bus.writes("Max_Torque_Limit") for bus in buses)
+
+
+@pytest.mark.parametrize(
+    "module,fn",
+    [
+        ("block1_hw", "commission_write"),
+        ("block1_hw", "readback"),
+        ("torque_hw", "hold_load"),
+        ("torque_hw", "tip_force"),
+        ("selftest", "_open"),
+        ("selftest", "relay"),
+    ],
+)
+def test_block1_eem_tier_cannot_be_masked_by_missing_zone(args, module, fn):
+    write_exit_record(
+        Path(args.root), record("S4-01-exclusion-zone", 0.0, supervising_human="R. Roe")
+    )
+    target = importlib.import_module(f"kedalion.lerobot_adapters.{module}")
+    with pytest.raises(EnergizeRefused, match="block1-00-eem-freeze"):
+        getattr(target, fn)(args)
+
+
+@pytest.mark.parametrize("module", ["rest_hw", "grasp_hw", "record_driver"])
+def test_block1_cli_eem_tier_with_zone_and_session_estop(args, module):
+    write_exit_record(
+        Path(args.root), record("S4-01-exclusion-zone", 0.0, supervising_human="R. Roe")
+    )
+    target = importlib.import_module(f"kedalion.lerobot_adapters.{module}")
+    argv = [
+        flag
+        for k in ("root", "session_dir", "session_id", "supervising_human")
+        for flag in ("--" + k.replace("_", "-"), getattr(args, k))
+    ]
+    if module == "record_driver":
+        argv = [
+            "record",
+            *argv,
+            "--repo-id",
+            "local/test",
+            "--dataset-root",
+            "data/test",
+            "--task",
+            "fixture",
+            "--episodes",
+            "1",
+        ]
+    else:
+        argv += ["--evidence-dir", "unused", "--run-id", "unused"]
+        if module == "grasp_hw":
+            argv += ["--object", "fixture", "--trials", "1"]
+    with pytest.raises(EnergizeRefused, match="block1-00-eem-freeze"):
+        target.main(argv)
+
+
+@pytest.mark.parametrize("module,fn", [("block1_hw", "calibrate"), ("torque_hw", "payload_gate")])
+def test_only_powered_acceptance_commands_pass_pre_eem_gate(args, monkeypatch, module, fn):
+    from kedalion.bringup.gate import require_energize
+
+    write_exit_record(
+        Path(args.root), record("S4-01-exclusion-zone", 0.0, supervising_human="R. Roe")
+    )
+    target = importlib.import_module(f"kedalion.lerobot_adapters.{module}")
+
+    class GatePassed(Exception):
+        pass
+
+    def gate(*a, **kw):
+        require_energize(*a, **kw)
+        raise GatePassed
+
+    monkeypatch.setattr(target, "require_energize", gate)
+    with pytest.raises(GatePassed):
+        getattr(target, fn)(args)

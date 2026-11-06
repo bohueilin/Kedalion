@@ -124,7 +124,7 @@ def test_storage_failure_does_not_bypass_shutdown_park(
             raise OSError("disk full while opening shutdown log")
 
     sidecar = SimpleNamespace(open_sidecar=open_log, close_sidecar=lambda: calls.append("close"))
-    monkeypatch.setattr(session_end, "_park_at_end", lambda *args: calls.append("park"))
+    monkeypatch.setattr(session_end, "_park_at_end", lambda *args, **kwargs: calls.append("park"))
 
     def finalize():
         with session_end._park_on_exit(
@@ -266,3 +266,35 @@ def test_shadow_authorization_refuses_another_task_before_capture(tmp_path, monk
             tmp_path, tmp_path, "sess-1", auth, "R. Roe", "c" * 64, task="other-task"
         )
     assert not (tmp_path / "provenance.json").exists()
+
+
+def test_session_start_alignment_reports_signed_errors_and_caps(
+    driver, monkeypatch, tmp_path, fake_bimanual
+):
+    from contextlib import nullcontext
+
+    from tests.unit.bringup.test_guarded_supervision import session
+
+    robot, _, _ = session(tmp_path, fake_bimanual)
+    actions = iter(
+        [
+            dict(fake_bimanual.positions)
+            | {"left_gripper.pos": 100.0, "left_shoulder_pan.pos": -12.0},
+            dict(fake_bimanual.positions),
+        ]
+    )
+    prompts = []
+
+    def answer(prompt):
+        assert fake_bimanual.sent == []
+        prompts.append(prompt)
+
+    monkeypatch.setattr("builtins.input", answer)
+    driver._align_leader(
+        robot,
+        SimpleNamespace(get_action=lambda: next(actions)),
+        SimpleNamespace(paused=nullcontext),
+    )
+    assert fake_bimanual.sent == []
+    assert "left_gripper.pos: +90.0 (cap 5.0)" in prompts[0]
+    assert "left_shoulder_pan.pos: -12.0 (cap 5.0)" in prompts[0]

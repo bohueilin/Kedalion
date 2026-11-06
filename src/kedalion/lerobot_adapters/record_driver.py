@@ -170,7 +170,11 @@ def _align_leader(robot, teleop, link) -> None:
                 break
             input(
                 "Followers hold; align the leader within one TELEOP cap step for "
-                f"{', '.join(distant)}. Keep outside the follower zone; press Enter: "
+                + ", ".join(
+                    f"{k}: {float(action[k]) - held[k]:+.1f} (cap {robot.caps[k]:.1f})"
+                    for k in distant
+                )
+                + ". Keep outside the follower zone; press Enter: "
             )
     robot.idle()
 

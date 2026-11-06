@@ -83,6 +83,12 @@ def _dataset(args: argparse.Namespace, inner: Any, recording: Any):
     )
 
 
+def _operator_notice(message):
+    with open("/dev/tty", "a", encoding="utf-8") as out:
+        out.write(message + "\n")
+        out.flush()
+
+
 def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, loop_hz: int):
     """The clocked loop: the slot's ticks, then the PARK move of a normal session end."""
     from lerobot.utils.constants import ACTION, OBS_STR
@@ -92,7 +98,12 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
         pacer = Pacer(NS_PER_S // loop_hz)
         k, folder = robot.rollout_index, Path(args.session_dir) / "sidecar"
         with _park_on_exit(
-            robot, robot.inner, robot.supervisor, folder / f"park_{k:06d}.jsonl", 1.0 / loop_hz
+            robot,
+            robot.inner,
+            robot.supervisor,
+            folder / f"park_{k:06d}.jsonl",
+            1.0 / loop_hz,
+            notice=_operator_notice,
         ):
             for _ in range(round(args.episode_time_s * args.fps)):
                 if stop.is_set() or robot.state not in STREAMING:
@@ -112,7 +123,11 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
         if policy is not None:
             policy.close()
     finally:
-        if robot.is_connected and robot.state not in TORQUE_OFF:
+        if (
+            robot.is_connected
+            and robot.state not in TORQUE_OFF
+            and not getattr(robot, "session_end_park_attempted", False)
+        ):
             supervisor = robot.supervisor
             period = 1.0 / supervisor.liveness.loop_hz if supervisor is not None else 0.0
             path = (
@@ -120,7 +135,9 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
                 / "sidecar"
                 / (f"shutdown_{robot.rollout_index:06d}.jsonl")
             )
-            with _park_on_exit(robot, robot.inner, supervisor, path, period):
+            with _park_on_exit(
+                robot, robot.inner, supervisor, path, period, notice=_operator_notice
+            ):
                 pass
     if robot.is_connected and robot.state not in TORQUE_OFF:  # None: never armed
         # Outside link.paused(): if nobody presses the e-stop, the beat stops hold.max_s after the

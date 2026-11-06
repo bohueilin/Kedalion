@@ -70,6 +70,7 @@ def parked_robot(driver, monkeypatch, tmp_path, fake_bimanual):
         release=lambda state: released.append((state, len(fake_bimanual.sent))),
     )
     robot.rollout_index = 0
+    monkeypatch.setattr(driver, "_operator_notice", lambda message: None)
     monkeypatch.setattr(driver, "Pacer", lambda *args: SimpleNamespace(wait=lambda: None))
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     return robot, machine, released, live
@@ -218,3 +219,67 @@ def test_selftest_close_parks_a_held_session(driver, monkeypatch, tmp_path, fake
     assert machine.state is State.PARKED
     assert released == [(State.PARKED, len(fake_bimanual.sent))]
     assert calls == ["disconnect", "relay stop"]
+
+
+def test_timed_out_slot_park_is_not_attempted_again_at_finish(
+    driver, monkeypatch, tmp_path, fake_bimanual
+):
+    from contextlib import nullcontext
+
+    robot, machine, released, live = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    robot.supervisor.limits = robot.supervisor.limits.model_copy(
+        update={
+            "park": robot.supervisor.limits.park.model_copy(
+                update={"rest_pose": {"follower_left": {"shoulder_pan": 1000.0, "gripper": 10.0}}}
+            )
+        }
+    )
+    robot.config = SimpleNamespace(session_dir=str(tmp_path))
+    robot.link = SimpleNamespace(paused=nullcontext, monitor_closed=False, armed=False)
+    fake_bimanual.disconnect = lambda: None
+    dataset = SimpleNamespace(has_pending_frames=lambda: False, finalize=lambda: None)
+    args = SimpleNamespace(episode_time_s=0.0, fps=live.loop_hz, session_dir=str(tmp_path))
+    driver._slot(robot, None, None, args, live.loop_hz)(threading.Event())
+    assert machine.state is State.HOLD and released == []
+    writes = len(fake_bimanual.sent)
+    import builtins
+    import io
+
+    original = builtins.open
+    monkeypatch.setattr(
+        builtins,
+        "open",
+        lambda path, *a, **kw: (
+            io.StringIO() if str(path) == "/dev/tty" else original(path, *a, **kw)
+        ),
+    )
+    driver._finish(robot, None, dataset)
+    assert len(fake_bimanual.sent) == writes
+    events = (tmp_path / "transitions.jsonl").read_text()
+    assert events.count('"event":"TIMEOUT_10s"') == 1
+
+
+def test_held_park_uses_pacer_and_announces_once(driver, monkeypatch, tmp_path, fake_bimanual):
+    from kedalion.bringup.supervision import Level
+    from kedalion.lerobot_adapters import session_end
+
+    robot, _, _, live = parked_robot(driver, monkeypatch, tmp_path, fake_bimanual)
+    robot.supervisor.react(Level.HOLD, "ENABLE_RELEASED", 0)
+    elapsed, notices = [0.0], []
+
+    def sleep(seconds):
+        elapsed[0] += seconds
+
+    def observe():
+        elapsed[0] += 0.01  # 10 ms work, so fixed sleep would add 18 s to the HOLD bound
+        return dict(fake_bimanual.positions)
+
+    fake_bimanual.get_observation = observe
+    monkeypatch.setattr(session_end.time, "perf_counter_ns", lambda: round(elapsed[0] * 1e9))
+    monkeypatch.setattr(session_end.time, "sleep", sleep)
+    session_end._park_at_end(robot, robot.supervisor, 1 / live.loop_hz, notice=notices.append)
+    assert 60 <= elapsed[0] < 61
+    assert notices == [
+        "HOLD: PARK motion starts after the Table 8b HOLD bound; "
+        "stay outside 0.55 m; e-stop to abort"
+    ]
