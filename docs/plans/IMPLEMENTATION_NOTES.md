@@ -2951,3 +2951,27 @@ A missing Goal_Velocity freeze already stopped derivation, but NotMeasuredError 
 CLI's refusal handler. Added a regression (1 failed in 1.05s), then handled that typed refusal
 as exit 2 without creating evidence. Green speed set: 9 passed in 1.85s; lint passed and
 327 files already formatted. No threshold or expectation was relaxed.
+
+
+### P1 checkpoint (one owner decision pending) and P2 final verification
+
+All independent Run 4 work is committed. P0-1/P0-2, P1-1/P1-2/P1-3/P1-5/P1-6/P1-7 and
+P2-1 through P2-8 are complete in local code/tests/docs. P1-4's Status cadence and one retry
+are complete; the AUTONOMOUS stub loop-bench and promotion integration remain STOPped for
+the pending explicit tick-source decision. Do not close promotion using SHADOW latency.
+
+`uv run --locked pytest -m "not hardware and not mps and not slow"`
+-> 1186 passed, 2 deselected in 65.14s.
+`uv run ruff check` -> All checks passed!
+`uv run ruff format --check` -> 327 files already formatted.
+`uv run python -m kedalion.public_text` -> public text: 0 problem(s).
+`uv run python -m kedalion.public_text --history` at `8af9669`
+-> public text: 0 problem(s).
+
+The working tree and `git remote -v` were empty before this verification-note commit.
+Every protected path is unchanged from Run 3 (`10726fa`). No hardware procedure, capture,
+calibration, flashing, device enumeration, outward action or upload was executed; no other
+repository was modified. Current physical procedures are ready for the owner, not executed;
+step 41 remains a code/design STOP. Future Tasks 7.51/7.52 are documented implementation tasks.
+The measured-jaw-endpoint decision is accepted; D-G remains evidence-dependent and unresolved.
+The first line names the next actual blocker for continuation.
