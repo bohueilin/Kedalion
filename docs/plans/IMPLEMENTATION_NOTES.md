@@ -1,4 +1,4 @@
-Next: Run 7 P1 documentation items (joint-map wording in step 16 and commissioning, ADR-0005 engine pin, step 2 and step 13 notes); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; next are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -1261,6 +1261,10 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
    Produces `week0-04-env-lock`. Resolve a nonzero result before continuing.
 
+   Engine: `mujoco==3.17.0` for steps 1–44 (D-R, ADR-0005). Prefer holding macOS updates
+   until step 44: Table 5 timing is anchored on macOS 26.5.2, and the engine record names
+   the OS.
+
 3. **macOS prerequisites — row 05, USB camera only.** In Terminal.app, with servo supplies
    off, run the prerequisite capture using the observed camera index:
 
@@ -1549,8 +1553,8 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     ```sh
     system_profiler SPUSBHostDataType > ssd_link.txt
-   ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
-   test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; false; }
+    ioreg -p IOUSB -l -w0 > ssd_ioreg.txt
+    test -s ssd_link.txt && test -s ssd_ioreg.txt || { echo "STOP: empty USB report"; false; }
     uv run kedalion exit seal --evidence-dir "$ARCHIVE/week0/inventory" --value missing_parts="$MISSING_PARTS" --attach "$BOM_CHECKLIST" --attach "$WIRING_CHECKLIST" --attach ssd_link.txt --attach ssd_ioreg.txt --attach backup.txt
     uv run kedalion exit record --criterion week0-01-procurement-inventory --threshold 0 --comparator '==' --unit 'missing parts' --label 'doc-stated design 3.15' --measured "$MISSING_PARTS" --run-id week0-inventory-1 --evidence-dir "$ARCHIVE/week0/inventory"
     uv run kedalion exit status
@@ -1608,15 +1612,35 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     produces `block1-01-calibration` and the four calibration JSONs plus manifest. Any later
     recalibration opens a new dataset epoch. Identify each unit passively with torque off.
     Measure the owner-file XYZ first, then reproduce each supported pose when prompted;
-    every support must be reproducible. Plan 8 fit + 8 held-out poses (D-P): three full
+    every support must be reproducible. Use at least 8 fit + 8 held-out poses (D-Q owner
+    minimum from sim-only trials; pose content per D-P): three full
     horizontal extensions at about -30, 0 and +30 degrees pan; the wrist_flex +90 and -90
     references; and three other poses, at least two varying shoulder_lift, elbow_flex and
     wrist_flex. Label the fitted extensions `extension: true` and use pairwise different pan
     readings. All four fitted joints, including shoulder_pan, must vary across the held-out
-    poses; include at least one held-out extension labelled `extension: true`. Flag the eight
-    held-out poses `validation: true`; they are excluded from fitting. No two captured
-    postures may agree within one encoder step on every joint. Use a method with about
+    poses; include at least one held-out extension labelled `extension: true`. Flag every
+    held-out pose `validation: true`; they are excluded from fitting. No two captured
+    postures may agree within one encoder step on all five arm joints; the jaw is not
+    compared. Use a method with about
     3 mm per-axis error or better; 5 mm does not reliably pass the reviewed sim-only trials.
+    The roughly 3 mm per-axis figure covers everything between the true gripperframe and the
+    number in the owner file: reading error, pose-reproduction error between measurement and
+    capture, and base-datum (origin and axes) transfer error. A datum origin offset shifts
+    every target equally, and the gate has no check for it. In the owner's sim-only run-6
+    review (8 fit + 8 held-out), 3 mm per-axis error at each pose plus a 5 mm origin offset
+    gave accepted maps up to about 16–17 mm at unseen keypoints; datum rotation error was not
+    modelled. Establish the datum once per follower, photograph it, and measure every pose
+    from that same datum.
+    After capture, `validate_captured_postures` refuses for diversity in three cases only:
+    (a) one of the four fitted joints reads exactly the same at every held-out pose; (b) no
+    three fit extensions have pairwise different `shoulder_pan` readings; (c) two captured
+    postures agree within one encoder step (Table 1.11) on all five arm joints. The jaw is
+    not compared. None of these checks measures geometric spread. That comes from the planned
+    fit extensions at about −30°, 0° and +30° pan and from the sign and residual checks.
+    Apart from the pan check in (b), the code checks only that `extension` labels are
+    booleans and that there are enough of them (at least three fit, at least one held-out).
+    It never checks that a labelled pose is a full horizontal extension, so label each pose
+    truthfully.
     On refusal, add the listed poses rather than remeasure more precisely. Wrist-flex references
     must read on opposite sides of zero. Read `wrist_roll_marks_deg.neutral` and `.positive_90`
     at the physical neutral and marked +90-degree roll (D-M); XYZ never identifies roll.
@@ -1651,10 +1675,40 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     A larger measurement error can still move an observation toward a biased fitted map;
     the owner accepted this non-monotone limitation. This validates the sampled positions,
     not few-degree offsets or all unmeasured poses.
+    A sign refusal can happen even when every fit and held-out residual of the best candidate
+    is within 15 mm. Either of two alternatives triggers it: one whose refitted predictions
+    lie within 2 × 15 mm of the best candidate's predictions at every fit pose, or one whose
+    held-out residuals are all within 15 mm. This happens when the poses barely move a joint
+    the refusal names. Any of the four fitted joints can be named, including `shoulder_pan`
+    when the fit pan readings differ by only a few encoder steps. Adding only held-out poses
+    does not clear the first kind, because it depends only on the fit poses. The remedy is to
+    add the listed poses: fit poses that move the named joints, plus held-out poses that move
+    them too. Held-out poses must stay at least as many as fit poses, so each added fit pose
+    also needs an added held-out pose.
+
+    A refusal after capture seals the captures and diagnostics and writes no exit record.
+    The re-run needs a new `--evidence-dir` (the command refuses an existing one) and
+    captures every pose again. Also give it a new `--run-id` so each attempt can be traced;
+    this is advice only: the code does not check run-id reuse. Re-run command (left shown;
+    every other argument unchanged):
+
+    ```sh
+    uv run python -m kedalion.lerobot_adapters.block1_hw joint-map --bus follower_left --measurements "$ARCHIVE/joint-map-left-measurements.json" --evidence-dir "$ARCHIVE/joint-map-left-2" --run-id map-left-2 --supervising-human "$SUPERVISOR" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION"
+    ```
+
     PASS freezes the map with its evidence reference/version. Missing measurements or a
-    rejected map are a STOP. The S6 limiter and cage require the matching PASS for each
+    FAIL are a STOP. A refusal after capture is not a STOP: change the pose set as the
+    refusal message says (for a sign or excitation refusal, add the listed poses), then
+    re-run with a new `--evidence-dir` and `--run-id` using the re-run command in this step.
+    The S6 limiter and cage require the matching PASS for each
     physical unit, calibration and model. Powered cage acceptance uses fresh poses later;
     it is not a prerequisite for these read-only observations.
+    In the owner's sim-only run-6 review (8 fit + 8 held-out, 3 mm per-axis error), 1/1,395
+    passing maps (Wilson 95% 0.01–0.40%) exceeded 15 mm at an unseen keypoint, reaching
+    17.5 mm at a jaw tip. Step 25 later measures only the gripperframe, at three or more fresh
+    poses per follower, with the frozen map and no refit. Like this gate, step 25 samples
+    poses: neither bounds unsampled poses, and neither measures the jaw-tip or camera
+    keypoints. Supervision stays in force.
 
 17. **D-06 pose-source bench — EEM acceptance record.** Compare rigid iPhone/ARKit and the
     multi-face ArUco solid against ChArUco ground truth, ten demonstrations of 45–60 s per
@@ -3798,3 +3852,51 @@ passed!; format check: 343 files already formatted; fast suite: 1401 passed, 2 d
 103.58s; public text: 0 problem(s); diff check clean. Sim-only fixtures on the
 locked engine; no physical joint-map measurement exists. Next blocker: Run 7 P1 items, then
 the physical joint-map measurement, an owner procedure at handoff step 16.
+
+### P1 — Joint-map documentation, ADR-0005 and steps 2 and 13
+
+Why (owner Run 7 plan, P1): step 16 and `commissioning.md` still said "Plan 8 fit + 8
+held-out poses (D-P)", described a jaw-inclusive duplicate rule, called a rejected map a STOP
+without separating FAIL from post-capture refusal, and did not state the error budget, the
+datum origin hazard, the after-PASS residual risk or what the diversity and sign refusals do
+and do not check. D-R had no decision record.
+
+Change:
+
+- Step 16 and the "Passive joint-map identification and cage acceptance" section of
+  `commissioning.md`: D-Q wording ("Use at least 8 fit + 8 held-out poses (D-Q owner minimum
+  from sim-only trials; pose content per D-P)"), "Flag every held-out pose", the five-arm-joint
+  duplicate rule ("the jaw is not compared"), the error budget and datum paragraph, the
+  after-PASS paragraph (1/1,395 passing maps, Wilson 95% 0.01–0.40%, attributed to the owner's
+  sim-only run-6 review; step 25 measures only the gripperframe), the diversity rules (a)–(c)
+  with what they do not check, the sign-refusal explanation and the refusal record.
+- Step 16 only: the re-run command (left follower, `--evidence-dir "$ARCHIVE/joint-map-left-2"
+  --run-id map-left-2`, other arguments unchanged) and "Missing measurements or a FAIL are a
+  STOP. A refusal after capture is not a STOP: …". No run-id reuse check was added.
+- `commissioning.md` only: the observation-file subsection names the `validation` and
+  `extension` booleans and the D-Q minimum; "every pose name, fit or validation, must be
+  distinct"; "change FAIL to PASS" (the monotonicity regression goes from 15.085336 mm FAIL to
+  14.914175 mm PASS; it is not a refusal). No commands were added to `commissioning.md`.
+- New `docs/decisions/ADR-0005-engine-pin.md` (D-R): `mujoco==3.17.0` for handoff steps 1–44,
+  one distribution provides `import mujoco`, version read from `mujoco.__version__`, engine
+  recorded beside the binding (`engine` field of `joint_map.json` and
+  `joint_map_refusal.json`), never inside it; any move to an exact `mujoco-core==4.0.x` pin
+  only after step 44 in its own owner-approved hardware-free run with an engine witness, and
+  the venv rebuild order. Every MuJoCo 4.0 fact is attributed to the owner's sim-only MuJoCo
+  4.0 review; none was verified here (only 3.17.0 is installed).
+  `tests/boundary/test_decisions.py` is unchanged (protected).
+- Step 2: engine paragraph (D-R, ADR-0005; hold macOS updates until step 44). Step 13: the
+  `ioreg` and `test -s` lines re-indented to 4 spaces (whitespace only); step 1 unchanged.
+
+Tests: new `tests/unit/bringup/test_run7_handoff.py` asserts each new phrase, whitespace
+collapsed, in every text its bullet places it in, and ADR-0005's first line, `Status:
+accepted`, a `Date: YYYY-MM-DD` line, `mujoco.__version__` and `never inside it`. The run-5,
+run-6 and block-1 tier handoff tests are unchanged and still pass.
+
+Red: `5 failed in 0.04s` (phrases and ADR absent). Green: `5 passed in 0.02s`;
+`test_run5_handoff.py` 6 passed; `test_run6_handoff.py` 4 passed; `ruff check`: All checks
+passed!; format check: 345 files already formatted; fast suite: 1406 passed, 2 deselected in 103.16s; public text: 0
+problem(s); history scan clean; diff check clean. Documentation only; no physical
+measurement, owner decision or engine comparison was produced. Next blocker: the owner-only
+procedures from handoff step 1 (ready for the owner, not executed); the physical joint-map
+measurement is step 16.

@@ -117,17 +117,54 @@ After calibration, use `block1_hw joint-map` on each follower with torque off. M
 before running the command, then reproduce each pose when prompted for calibrated `.pos`.
 Each pose's support must be reproducible; do not measure a free-hand pose and approximate it
 later. Keep photographs/marks and the measurement method. No particular jig is prescribed.
-Plan 8 fit + 8 held-out poses (D-P): three full horizontal extensions at about -30, 0
+Use at least 8 fit + 8 held-out poses (D-Q owner minimum from sim-only trials; pose
+content per D-P): three full horizontal extensions at about -30, 0
 and +30 degrees pan, wrist_flex near +90 and -90 references, and three other poses with
 at least two varying shoulder_lift, elbow_flex and wrist_flex. The held-out poses must also
 vary all four fitted joints (including shoulder_pan) and include an extension. Owner-label
 the three fitted extensions and at least one held-out extension `extension: true`; the
 code never infers extension from distance. Supply all held-out poses as `validation: true`;
 they are excluded from fitting. No pair may share a captured posture within one encoder
-step on all joints, and the three fitted extension pan readings must be pairwise different.
+step on all five arm joints (the jaw is not compared), and the three fitted extension pan
+readings must be pairwise different.
 Captured wrist-flex values at the named +/- references must be on opposite sides of zero.
 Use a method with about 3 mm per-axis error or better; 5 mm does not reliably pass the
 reviewed sim-only trials. On refusal, add the listed poses rather than remeasure more precisely.
+
+The roughly 3 mm per-axis figure covers everything between the true gripperframe and the
+number in the owner file: reading error, pose-reproduction error between measurement and
+capture, and base-datum (origin and axes) transfer error. A datum origin offset shifts every
+target equally, and the gate has no check for it. In the owner's sim-only run-6 review
+(8 fit + 8 held-out), 3 mm per-axis error at each pose plus a 5 mm origin offset gave
+accepted maps up to about 16–17 mm at unseen keypoints; datum rotation error was not
+modelled. Establish the datum once per follower, photograph it, and measure every pose from
+that same datum.
+
+After capture, `validate_captured_postures` refuses for diversity in three cases only:
+(a) one of the four fitted joints reads exactly the same at every held-out pose; (b) no
+three fit extensions have pairwise different `shoulder_pan` readings; (c) two captured
+postures agree within one encoder step (Table 1.11) on all five arm joints. The jaw is not
+compared. None of these checks measures geometric spread. That comes from the planned fit
+extensions at about −30°, 0° and +30° pan and from the sign and residual checks. Apart from
+the pan check in (b), the code checks only that `extension` labels are booleans and that
+there are enough of them (at least three fit, at least one held-out). It never checks that a
+labelled pose is a full horizontal extension, so label each pose truthfully.
+
+A sign refusal can happen even when every fit and held-out residual of the best candidate is
+within 15 mm. Either of two alternatives triggers it: one whose refitted predictions lie
+within 2 × 15 mm of the best candidate's predictions at every fit pose, or one whose held-out
+residuals are all within 15 mm. This happens when the poses barely move a joint the refusal
+names. Any of the four fitted joints can be named, including `shoulder_pan` when the fit pan
+readings differ by only a few encoder steps. Adding only held-out poses does not clear the
+first kind, because it depends only on the fit poses. The remedy is to add the listed poses:
+fit poses that move the named joints, plus held-out poses that move them too. Held-out poses
+must stay at least as many as fit poses, so each added fit pose also needs an added held-out
+pose.
+
+A refusal after capture seals the captures and diagnostics and writes no exit record. The
+re-run needs a new `--evidence-dir` (the command refuses an existing one) and captures every
+pose again. Also give it a new `--run-id` so each attempt can be traced; this is advice only:
+the code does not check run-id reuse. Handoff step 16 shows the re-run command.
 
 D-P supersedes D-O. Acceptance validates gripperframe position: every fitted and held-out
 residual must be <=15 mm. Refit alternative signs are compared with the best predictions
@@ -138,8 +175,10 @@ offset uncertainty. The exit/report label names position-validated fit and held-
 (Table 9), with cage keypoints reported. The report includes gripperframe, both jaw tips
 and camera mount corners at each held-out pose; only the gripperframe residual is gated.
 Measurement-error monotonicity is not a property of this gate: a larger true error can
-move a held-out observation toward a biased fit and change REFUSE to PASS. The owner
-accepted this limitation while retaining D-P; the counterexample is tested. Diverse held-out
+move a held-out observation toward a biased fit and change FAIL to PASS. The owner
+accepted this limitation while retaining D-P; the counterexample is tested. The
+monotonicity regression goes from a 15.085336 mm residual (FAIL) to 14.914175 mm (PASS);
+it is not a refusal. Diverse held-out
 position evidence does not establish a universal accuracy claim at unmeasured poses.
 
 Physical datums come from the pinned `third_party/menagerie/robotstudio_so101/so101.xml`:
@@ -167,12 +206,19 @@ The owner JSON contains unit (`follower_left` or `follower_right`), frame (`arm_
 (`tape` or `fiducial`), gripper_endpoints_rad, wrist_roll_marks_deg and poses. Each pose has
 name, gripper_position_m (three measured numbers), extension (owner-supplied boolean)
 and validation (boolean). Required
-fitting names are horizontal, wrist_positive_90 and wrist_negative_90; validation names must
-be distinct. The measurement file is read once and the parsed snapshot is sealed alongside
+fitting names are horizontal, wrist_positive_90 and wrist_negative_90; every pose name, fit
+or validation, must be distinct. The measurement file is read once and the parsed snapshot is sealed alongside
 captured q, reference values, separate fit/validation residuals and the second-best sign
 candidate. A per-unit PASS binds this unit, calibration, model and exact frozen mapping;
 status-only edits cannot unlock the limiter, cage or gripper-gap producer. Ready for the
 owner, not executed.
+
+In the owner's sim-only run-6 review (8 fit + 8 held-out, 3 mm per-axis error), 1/1,395
+passing maps (Wilson 95% 0.01–0.40%) exceeded 15 mm at an unseen keypoint, reaching 17.5 mm
+at a jaw tip. Step 25 later measures only the gripperframe, at three or more fresh poses per
+follower, with the frozen map and no refit. Like this gate, step 25 samples poses: neither
+bounds unsampled poses, and neither measures the jaw-tip or camera keypoints. Supervision
+stays in force.
 
 Cage acceptance uses **fresh poses with the frozen map and no refit**, as in handoff step 25.
 Never reuse joint-map fitting or validation residuals as block1-06 acceptance. Weigh each
@@ -477,9 +523,11 @@ Ready for the owner, not executed. `block1_hw joint-map` uses the pre-EEM prereq
 only for read-only capture, checks Torque_Enable before placement and capture, and sends
 no writes. Support the torque-off arm for each owner-placed reference. Supply a JSON file
 with `unit` (`follower_left` or `follower_right`), `frame: "arm_base"`, `method: "tape"` or
-`"fiducial"`, and `poses`, each containing `name` and `gripper_position_m` (three measured
-coordinates). Required names are `horizontal`, `wrist_positive_90`, `wrist_negative_90`;
-additional distinct poses can resolve insufficient excitation. Also supply
+`"fiducial"`, and `poses`, each containing `name`, `gripper_position_m` (three measured
+coordinates) and the explicit booleans `validation` (true for every held-out pose) and
+`extension` (owner label). Required names are `horizontal`, `wrist_positive_90`,
+`wrist_negative_90`; supply at least 8 fit + 8 held-out poses (D-Q owner minimum from
+sim-only trials; pose content per D-P). Also supply
 `gripper_endpoints_rad` with measured `model_rad_at_0` and `model_rad_at_100`. The owner
 approved separate jaw endpoint measurements: the upstream gripperframe XYZ cannot observe
 the moving jaw. No jig or endpoint value is assumed. Follow handoff step 16 for exact commands.
