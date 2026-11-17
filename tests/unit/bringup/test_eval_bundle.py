@@ -396,6 +396,31 @@ def test_missing_grade_and_inconsistent_timeout_are_refused(root):
     assert not (root / "b1").exists() and not (root / "b2").exists()
 
 
+def test_grade_seals_are_hashed_in_and_a_post_unblinding_seal_is_refused(root):
+    # F-06: per-grader seals and the unblinding record become bundle inputs; a seal planted
+    # after unblinding (not bound by it) refuses the bundle before its directory exists.
+    from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, record_unblinding, seal_grades
+
+    blocks, ics = evaluated_blocks(root)
+    spec = frozen_spec(root, ics)
+    stage = blocks["evidence_dir"]
+    rows = [json.loads(line) for line in blocks["grades_path"].read_text().splitlines()]
+    seal_grades(stage, "grader-a", rows, sealed_at_utc="2026-11-17T10:00:00Z")
+    record_unblinding(stage, at_utc="2026-11-17T11:00:00Z")
+    write_eval_bundle(root / "b1", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks)
+    steps = (root / "b1" / "steps.jsonl").read_text()
+    assert f"{GRADES_DIR}/grader-a.json" in steps and UNBLINDING in steps
+    late = json.loads((stage / GRADES_DIR / "grader-a.json").read_bytes()) | {
+        "grader_id": "grader-b"
+    }
+    (stage / GRADES_DIR / "grader-b.json").write_text(json.dumps(late))
+    with pytest.raises(ValueError, match="grade seals"):
+        write_eval_bundle(
+            root / "b2", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks
+        )
+    assert not (root / "b2").exists()
+
+
 def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
     from kedalion.bringup.eval_bundle import rollout_record
 

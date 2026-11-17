@@ -2,6 +2,7 @@
 
   schedule  --plan P --evidence-dir E      seal the alias assignment, print the alias schedule
   run       --evidence-dir E --slot K ...  launch one supervised rollout, output to a log only
+  seal-grades --evidence-dir E --grader-id ID --grades G   one grader's grades, before unblinding
   summarize --evidence-dir E --grades G    unblind after grading, k/n + Wilson, exit record
 
 The launch plan (JSON, written at preregistration next to the frozen ExperimentSpec) holds:
@@ -36,6 +37,7 @@ from kedalion.bringup.evaluation import (
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.grade_seal import GradeSealError, record_unblinding, seal_grades
 from kedalion.bringup.shadow import checkpoint_sha256
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
@@ -180,8 +182,21 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     return code
 
 
+def seal_grader(args: argparse.Namespace) -> int:
+    """F-06: one grader's own per-slot grades, sealed before unblinding (grade_seal)."""
+    rows = [json.loads(line) for line in Path(args.grades).read_text(encoding="utf-8").splitlines()]
+    try:
+        path = seal_grades(Path(args.evidence_dir), args.grader_id, rows)
+    except (OSError, GradeSealError) as error:
+        print(f"NOT SEALED {error}")
+        return 2
+    print(f"sealed {path.parent.name}/{path.name} ({len(rows)} slots)")
+    return 0
+
+
 def summarize(args: argparse.Namespace) -> int:
     root, evidence = Path(args.root), Path(args.evidence_dir)
+    record_unblinding(evidence)  # F-06: binds the grade seals present before the assignment opens
     cfg = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").stage_a
     plan = json.loads((evidence / "plan.json").read_bytes())
     grades = [
@@ -259,6 +274,11 @@ def main(argv=None) -> int:
     r.add_argument("--hw-session", required=True, help="HW_SESSION authorization JSON (Table 8f)")
     r.add_argument("--root", default=".")
     r.set_defaults(func=run_slot)
+    g = sub.add_parser("seal-grades")
+    g.add_argument("--evidence-dir", required=True)
+    g.add_argument("--grader-id", required=True, help="the grader's label, not a real name")
+    g.add_argument("--grades", required=True, help="this grader's own JSONL, one row per slot")
+    g.set_defaults(func=seal_grader)
     m = sub.add_parser("summarize")
     m.add_argument("--evidence-dir", required=True)
     m.add_argument("--grades", required=True)

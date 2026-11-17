@@ -34,6 +34,7 @@ from typing import Any
 
 from kedalion.bringup.evaluation import hw_session_failure
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
+from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, verify_grade_seals
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
 from kedalion.evidence.provenance import seal_hardware_bundle
 from kedalion.experiments.decision import build_decision_record, claim_sentence
@@ -230,6 +231,9 @@ def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str,
     paths += sorted((Path(evidence_dir) / ROLLOUTS).glob("slot_*.json"))
     for suffix in ("armed", "provenance"):
         paths += sorted((Path(evidence_dir) / "logs").glob(f"slot_*.{suffix}.json"))
+    # F-06: per-grader grade seals and the unblinding record, when the block has them.
+    paths += sorted((Path(evidence_dir) / GRADES_DIR).glob("*.json"))
+    paths += [p for p in (Path(evidence_dir) / UNBLINDING,) if p.is_file()]
     steps = [
         {"step": "input", "block": block, "file": f"{path.parent.name}/{path.name}"}
         | {"sha256": sha256_hex(path.read_bytes())}
@@ -304,6 +308,10 @@ def write_eval_bundle(
     """Write and seal the EVAL_ROLLOUT bundle; returns the stored post-session verdict."""
     spec = load_spec(spec_path)
     check_frozen(spec, spec_path)  # the frozen file holds exactly this spec's canonical bytes
+    for folder, grades in ((evidence_dir, grades_path), (aa_evidence_dir, aa_grades_path)):
+        report = verify_grade_seals(folder, grades)  # F-06; LEGACY_UNSEALED reads as before
+        if report.status == "INVALID":
+            raise ValueError(f"{folder}: grade seals invalid: {'; '.join(report.failures)}")
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)

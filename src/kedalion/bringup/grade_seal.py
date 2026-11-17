@@ -1,0 +1,209 @@
+"""F-06 grades: per-grader, per-slot grades sealed before unblinding, verified offline.
+
+Each grader seals their own grades, one row per scheduled slot, with `eval_cli seal-grades`
+before `eval_cli summarize` unblinds. The seal is `grades/<grader_id>.json` (grader id, UTC
+seal time, schedule digest, rows), written once and never overwritten, and refused once
+`unblinding.json` exists. `summarize` writes `unblinding.json` first: its UTC time and the
+SHA-256 of every grade seal present at that moment. verify_grade_seals then shows, offline:
+
+- every seal is bound by digest in the unblinding record (a seal written later, or altered
+  after unblinding, is INVALID);
+- no seal is stamped after the unblinding time;
+- each seal covers every scheduled slot once with the slot's alias;
+- each field of the reconciled grades.jsonl (success, intervened, fault, timed_out) equals
+  that slot's value in at least one sealed grade.
+
+What this does NOT show: that two grader ids are two people, that a grader did not see the
+assignment file, or that the clock was right. Those are human facts the procedure discloses.
+One sealed grader is the design's disclosed solo-lab fallback (`solo_fallback`). An evidence
+directory with no seal is read as before and reported LEGACY_UNSEALED, not INVALID; whether a
+bundle must carry seals is the owner's choice, not decided here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+
+GRADES_DIR = "grades"
+UNBLINDING = "unblinding.json"
+OUTCOME_FIELDS = ("success", "intervened", "fault", "timed_out")
+INDEPENDENCE = (
+    "local ordering and digests only; grader independence and blinding of the graders are "
+    "not established by software"
+)
+_GRADER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+class GradeSealError(ValueError):
+    """A grade seal that cannot be written."""
+
+
+@dataclass
+class GradeSealReport:
+    status: str  # SEALED, LEGACY_UNSEALED or INVALID
+    failures: list[str] = field(default_factory=list)
+    graders: list[str] = field(default_factory=list)
+    solo_fallback: bool = False
+    independence: str = INDEPENDENCE
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _schedule(evidence_dir: Path) -> list[dict[str, Any]]:
+    return json.loads((Path(evidence_dir) / "schedule.json").read_bytes())
+
+
+def _coverage_failures(schedule: Sequence[Mapping], rows: Sequence[Mapping]) -> list[str]:
+    failures = []
+    by_order: dict[Any, Mapping] = {}
+    for row in rows:
+        if row.get("order") in by_order:
+            failures.append(f"slot {row.get('order')}: graded more than once")
+        by_order[row.get("order")] = row
+    for slot in schedule:
+        row = by_order.pop(slot["order"], None)
+        if row is None:
+            failures.append(f"slot {slot['order']:03d}: no grade")
+        elif row.get("alias") != slot["alias"]:
+            failures.append(f"slot {slot['order']:03d}: alias differs from the schedule")
+        elif not all(isinstance(row.get(name), bool) for name in OUTCOME_FIELDS):
+            failures.append(f"slot {slot['order']:03d}: {', '.join(OUTCOME_FIELDS)} not boolean")
+    failures += [f"slot {order}: not in the schedule" for order in by_order]
+    return failures
+
+
+def seal_grades(
+    evidence_dir: Path,
+    grader_id: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    sealed_at_utc: str | None = None,
+) -> Path:
+    """Write one grader's sealed grades; refused after unblinding or on an incomplete set."""
+    evidence_dir = Path(evidence_dir)
+    if not _GRADER_ID.fullmatch(grader_id):
+        raise GradeSealError(f"grader id {grader_id!r}: use a short label of [A-Za-z0-9._-]")
+    if (evidence_dir / UNBLINDING).exists():
+        raise GradeSealError("grades cannot be sealed after unblinding")
+    schedule = _schedule(evidence_dir)
+    failures = _coverage_failures(schedule, rows)
+    if failures:
+        raise GradeSealError("; ".join(failures))
+    payload = {
+        "grader_id": grader_id,
+        "sealed_at_utc": sealed_at_utc or _utc_now(),
+        "schedule_sha256": sha256_hex((evidence_dir / "schedule.json").read_bytes()),
+        "rows": [dict(row) for row in rows],
+    }
+    path = evidence_dir / GRADES_DIR / f"{grader_id}.json"
+    path.parent.mkdir(exist_ok=True)
+    with path.open("xb") as handle:  # one seal per grader, never overwritten
+        handle.write(canonical_json_bytes(payload) + b"\n")
+    return path
+
+
+def record_unblinding(evidence_dir: Path, *, at_utc: str | None = None) -> Path:
+    """Write the unblinding record, binding the digest of every grade seal present now."""
+    evidence_dir = Path(evidence_dir)
+    seals = sorted((evidence_dir / GRADES_DIR).glob("*.json"))
+    payload = {
+        "unblinded_at_utc": at_utc or _utc_now(),
+        "grade_seals": {p.name: sha256_hex(p.read_bytes()) for p in seals},
+    }
+    path = evidence_dir / UNBLINDING
+    with path.open("xb") as handle:  # unblinding happens once
+        handle.write(canonical_json_bytes(payload) + b"\n")
+    return path
+
+
+def verify_grade_seals(
+    evidence_dir: Path, reconciled_grades: Path | None = None
+) -> GradeSealReport:
+    """Offline check of seal digests, seal-before-unblinding order and reconciled grades."""
+    evidence_dir = Path(evidence_dir)
+    seals = sorted((evidence_dir / GRADES_DIR).glob("*.json"))
+    unblinding_path = evidence_dir / UNBLINDING
+    unblinding = json.loads(unblinding_path.read_bytes()) if unblinding_path.is_file() else None
+    bound = (unblinding or {}).get("grade_seals", {})
+    if not seals and not bound:
+        return GradeSealReport(status="LEGACY_UNSEALED")
+    failures: list[str] = []
+    if unblinding is None:
+        failures.append(f"grade seals present but no {UNBLINDING}")
+    schedule = _schedule(evidence_dir)
+    schedule_sha256 = sha256_hex((evidence_dir / "schedule.json").read_bytes())
+    graders: list[str] = []
+    sealed_rows: list[dict[Any, Mapping]] = []
+    for path in seals:
+        content = path.read_bytes()
+        if path.name not in bound:
+            failures.append(f"{path.name}: not bound by the {UNBLINDING} record (sealed later)")
+        elif bound[path.name] != sha256_hex(content):
+            failures.append(f"{path.name}: digest differs from the one bound at unblinding")
+        try:
+            seal = json.loads(content)
+            grader, rows = seal["grader_id"], seal["rows"]
+        except (ValueError, KeyError, TypeError):
+            failures.append(f"{path.name}: unreadable grade seal")
+            continue
+        if path.stem != grader:
+            failures.append(f"{path.name}: grader id {grader!r} differs from its file name")
+        if unblinding is not None and seal.get("sealed_at_utc", "") > unblinding.get(
+            "unblinded_at_utc", ""
+        ):
+            failures.append(f"{path.name}: sealed after the unblinding time")
+        if seal.get("schedule_sha256") != schedule_sha256:
+            failures.append(f"{path.name}: sealed against another schedule")
+        failures += [f"{path.name}: {f}" for f in _coverage_failures(schedule, rows)]
+        graders.append(grader)
+        sealed_rows.append({row.get("order"): row for row in rows})
+    failures += [
+        f"{name}: bound at unblinding but missing"
+        for name in sorted(bound)
+        if not (evidence_dir / GRADES_DIR / name).is_file()
+    ]
+    if reconciled_grades is not None:
+        for line in Path(reconciled_grades).read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            for name in OUTCOME_FIELDS:
+                values = {
+                    seal[row["order"]].get(name) for seal in sealed_rows if row["order"] in seal
+                }
+                if row.get(name) not in values:
+                    failures.append(
+                        f"slot {row['order']:03d}: reconciled {name} is in no sealed grade"
+                    )
+    return GradeSealReport(
+        status="INVALID" if failures else "SEALED",
+        failures=failures,
+        graders=sorted(graders),
+        solo_fallback=len(graders) == 1,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="grade_seal")
+    parser.add_argument("--evidence-dir", required=True)
+    parser.add_argument("--grades", help="reconciled grades.jsonl to check against the seals")
+    args = parser.parse_args(argv)
+    report = verify_grade_seals(Path(args.evidence_dir), args.grades and Path(args.grades))
+    print(f"{report.status} graders={len(report.graders)} solo_fallback={report.solo_fallback}")
+    for failure in report.failures:
+        print(f"  {failure}")
+    print(f"  ({report.independence})")
+    return 1 if report.status == "INVALID" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

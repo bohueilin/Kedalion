@@ -3936,3 +3936,50 @@ size", the G3 fixture uses 20 ICs); the software only enforces whatever `aa_sche
 owner freezes. Blinding and grader independence (also in F-06) are not addressed here.
 Next blocker: the owner writes `aa_schedule` into the preregistered spec; physical evaluation
 remains unexecuted.
+
+### F-06 (grades) — per-grader grade seals before unblinding
+
+Why (design review F-06, owner Run 7 plan): only the reconciled `grades.jsonl` existed, hashed
+into the bundle at assembly. Nothing showed that grades existed before `eval_cli summarize`
+opened the assignment, or which grader gave which value. The review's acceptance check asks that
+a bundle with grades sealed after the unblinding record fail.
+
+Change:
+
+- New `kedalion.bringup.grade_seal`. `seal_grades` writes `grades/<label>.json` once (label,
+  UTC time, schedule SHA-256, one row per slot) and refuses after unblinding or when a slot or
+  alias is wrong. `record_unblinding` writes `unblinding.json` once, binding the SHA-256 of every
+  seal present. `verify_grade_seals` checks offline (also as a module CLI): the binding, the digest,
+  the seal time against the unblinding time, slot coverage, and that each reconciled outcome field
+  appears in at least one sealed grade. It returns SEALED, LEGACY_UNSEALED (no seals, so legacy
+  evidence reads as before) or INVALID.
+- `eval_cli seal-grades`. `eval_cli summarize` first writes the unblinding record.
+- `eval_bundle` refuses an INVALID block before creating the bundle directory, and hashes the
+  seals and the unblinding record into `steps.jsonl` when present. Post-session gate thresholds,
+  findings and verdicts are unchanged.
+- `docs/protocols/evaluation.md`: the "Grade seals (F-06)" paragraph.
+
+Tests: 7 new in `tests/unit/bringup/test_grade_seal.py`: two graders verify; a seal after
+unblinding is refused and a hand-planted one is INVALID; a seal stamped after the unblinding time
+is INVALID; an altered sealed grade fails its digest; a reconciled value in no seal is INVALID;
+one grader gives `solo_fallback` and no seals gives LEGACY_UNSEALED; coverage and label
+validation. 1 new in `tests/unit/bringup/test_eval_bundle.py`: seals reach `steps.jsonl`, and a
+post-unblinding seal refuses the bundle. Red: `test_grade_seal.py` failed at collection with
+ModuleNotFoundError `kedalion.bringup.grade_seal`. The bundle test failed because
+`grades/grader-a.json` was absent from `steps.jsonl`. Green: grade seal 7 passed in 0.12s; eval
+bundle 25 passed in 5.15s; eval CLI 5 passed in 0.16s (unchanged); `ruff check`: All checks
+passed!. No existing assertion was changed.
+
+What this proves and what it does not: local file order and digests within the evidence
+directory, against self-reported clocks. Someone with write access can still forge the whole
+directory before unblinding. Nothing here shows that two labels are two people, that graders
+did not see `assignment.sealed.json` or the launcher records (which carry the checkpoint digest),
+or that grading was blind to alias. Those remain procedural and disclosed facts.
+
+Open choices (owner, not decided here): who grades, and whether a second person exists (D-15);
+the verbatim solo-lab fallback disclosure text, which the design requires but this checkout does
+not contain; whether a bundle without seals (LEGACY_UNSEALED) remains acceptable for Stage A or
+must become INVALID (a gate-policy change); and whether agreement statistics (percent agreement,
+Cohen's κ, per the design) are computed from the seals. No such statistic or threshold was added.
+Next blocker: the owner's D-15 staffing decision and disclosure text before the step-40 spec
+freeze; physical evaluation remains unexecuted.

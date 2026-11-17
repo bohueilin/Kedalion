@@ -28,6 +28,21 @@ is INVALID_EVIDENCE (`aa.schedule`). The software sets no A/A size: the owner wr
 `aa_schedule` at preregistration. Specs without it keep their bytes and digests, and for them
 only the existing `aa.block_shape` check applies.
 
+Grade seals (F-06). Before unblinding, each grader runs `eval_cli seal-grades --evidence-dir
+<dir> --grader-id <label> --grades <own grades JSONL>` (one row per slot: `order, alias,
+success, intervened, fault, timed_out`, plus any other fields). The label is the owner's choice
+and need not be a name. The seal is `grades/<label>.json`, written once, and refused after
+unblinding. `eval_cli summarize` writes `unblinding.json` before it opens the assignment: its UTC
+time and the SHA-256 of each seal present. `uv run python -m kedalion.bringup.grade_seal
+--evidence-dir <dir> --grades grades.jsonl` re-checks offline, and `eval_bundle` refuses an
+INVALID block. A block is INVALID when a seal is missing from the unblinding record (sealed
+later), its bytes differ from the bound digest, it is stamped after the unblinding time, it misses
+a slot or alias, or a reconciled `success`/`intervened`/`fault`/`timed_out` value appears in no
+sealed grade. This shows local file order and digests only. Clocks are self-reported. It does not
+show that two labels are two people or that a grader never saw the assignment. One seal is
+reported as `solo_fallback`, the design's disclosed solo-lab fallback; its disclosure text and who
+grades (D-15) are the owner's. A block with no seals reads as before (`LEGACY_UNSEALED`).
+
 **Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
 (Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
 on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session and a separate AUTONOMOUS stub
