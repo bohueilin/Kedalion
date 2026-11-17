@@ -4275,3 +4275,52 @@ suite 1496 passed, 2 deselected. No existing assertion changed.
 What this does not show: a structured refusal is not an authenticity claim; stamps are
 self-reported. The post-session bundle reader keeps its own layout refusal for an unreadable
 retained unblinding record. Next blocker: none for N4 in software.
+
+### N5 — Align the normal schedule producer and the frozen spec
+
+Why (source inspection of `eval_cli.schedule`/`run_slot`, `evaluation.draw_schedule`,
+`eval_bundle.write_eval_bundle` and `post_session`): `run` compared the plan's checkpoint and
+spec digest with the frozen spec but never its seeds, its realized IC order or its A/A ICs, and
+trusted the stored `schedule.json` as written, so a swapped or truncated slot list launched and
+was bundled (the post-session gate caught a condition's reordering only after all rollouts, and
+a truncated A/A block with no `aa_schedule` not at all). An interrupted launch left an armed
+record and no launcher record, so the next `run` of that slot armed and launched again; two
+simultaneous `run`s of one slot both launched.
+
+Change:
+
+- `evaluation.derive_schedule` is the one seeded draw; `schedule` writes it and nothing else
+  produces an ordering. `schedule_failures` refuses a stored schedule or alias seal that differs
+  from that draw. `launch_binding_failures` refuses plan seeds that differ from the spec's
+  `ic_order_seed`/`alias_seed`, a single-checkpoint plan whose realized IC order differs from the
+  spec's `schedule` for the plan's `condition`, and an A/A plan whose ICs (once per alias)
+  differ from `aa_schedule` when the spec has one. A spec without `aa_schedule` sets no A/A n.
+- `eval_cli run` applies both before arming (`NOT ARMED`), then reserves
+  `logs/slot_<order>.attempt.json` with exclusive create (status `RESERVED`), and resolves it to
+  `RETURNED` (exit code) or `INTERRUPTED` (exception name, re-raised). Any existing attempt
+  record refuses; there is no replay authorization.
+- `write_eval_bundle` applies `schedule_failures` to both blocks and hashes attempt records
+  into its input steps. Spec bytes are unchanged when `aa_schedule` is absent (existing test).
+- `docs/protocols/evaluation.md` and the `eval_cli` docstring describe the A/A draft-draw
+  handoff, the binding and the attempt record.
+
+Proved order: the Stage A realized IC order equals the frozen condition schedule; the A/A ICs
+equal the frozen set once per alias, in the plan's seeded draw (the A/A bundle order is bound to
+the plan and seeds, not to the listed order of `aa_schedule`). Cross-condition: seeds are shared
+with the spec; the A/A-before-Stage A order is not checked here.
+
+Tests (`tests/unit/bringup/test_eval_bundle.py`, normal `schedule`/`run`/bundle path): a
+frozen spec with `aa_schedule` and a seeded ID order with repeated ICs gives a PROVEN bundle;
+`run` refuses a reversed IC list, a changed seed, a short A/A block and swapped slots in either
+block's stored schedule; the bundle refuses a truncated A/A block (spec without
+`aa_schedule`); an interrupted launch keeps its attempt and is not relaunched; a simultaneous
+attempt on the same slot is refused. Red: 8 failed, 38 passed (the five `run` refusal cases, the
+truncated A/A bundle, the missing attempt record and the second launcher launching). The
+PROVEN-workflow test already passed before the change and stays as a regression. Green: 46
+passed. `test_eval_cli.py` then had 1 failed, 4 passed: its fixture spec listed an unrelated
+3-IC schedule and other seeds than the plan; the fixture now preregisters the plan's seeds and
+drawn ID order (no assertion changed). Green: 5 passed; full suite 1505 passed, 2 deselected.
+
+Open owner choices: how an INTERRUPTED or RETURNED-but-unrecorded slot is resolved (replay,
+void, or block abort) and the A/A extent remain the owner's. Next blocker: none for N5 in
+software; the owner freezes `aa_schedule` in the preregistered spec.

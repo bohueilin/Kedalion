@@ -50,17 +50,21 @@ def root(tmp_path, monkeypatch, hw_packet):
     return tmp_path
 
 
-def schedule(root, name, checkpoints, n):
-    # Arming is stubbed; supply the selected task/digest scope consumed by the launcher.
-    scope = root / "experiments/launch-spec-fixture.json"
-    scope.parent.mkdir(exist_ok=True)
-    scope.write_text(
-        json.dumps(
-            {"task": "task1-portafilter-replica", "checkpoint_digest": checkpoints[0]["sha256"]}
-        )
-    )
-    plan = {
-        "experiment_spec": "experiments/launch-spec-fixture.json",
+def drafted_ics(root, n=30, checkpoints=None, name="draft"):
+    """The documented handoff: draw a draft plan into scratch evidence and copy its ICs."""
+    scratch = root / "scratch" / name
+    if not scratch.exists():
+        ckpt = {"path": CKPT_PATH, "sha256": CKPT}
+        draft = root / f"{name}-plan.json"
+        draft.write_text(json.dumps(base_plan(checkpoints or [ckpt], n)))
+        eval_cli.main(["schedule", "--plan", str(draft), "--evidence-dir", str(scratch)])
+    slots = json.loads((scratch / "schedule.json").read_bytes())
+    return [s["ic_id"] for s in slots if s["alias"] == "alias-a"]
+
+
+def base_plan(checkpoints, n):
+    return {
+        "experiment_spec": "experiments/draft-not-frozen.json",
         "experiment_spec_sha256": "0" * 64,
         "condition": "ID",
         "task": "hand over the replica",
@@ -75,7 +79,19 @@ def schedule(root, name, checkpoints, n):
         "episode_time_s": TIMEOUT_S,
         "criterion": "block1-08-stage-a-id" if len(checkpoints) == 1 else "block1-07-aa-floor",
     }
-    (root / f"{name}.json").write_text(json.dumps(plan))
+
+
+def schedule(root, name, checkpoints, n, spec=None, **changes):
+    # Arming is stubbed; the launcher reads the frozen ExperimentSpec the plan names (Run 8 N5).
+    if spec is None:
+        digest = checkpoints[0]["sha256"]
+        named = "stage-a-task1" if digest == CKPT else "stage-a-other"
+        spec = frozen_spec(root, drafted_ics(root), checkpoint=digest, name=named)
+    plan = base_plan(checkpoints, n) | {
+        "experiment_spec": spec.relative_to(root).as_posix(),
+        "experiment_spec_sha256": hashlib.sha256(spec.read_bytes()).hexdigest(),
+    }
+    (root / f"{name}.json").write_text(json.dumps(plan | changes))
     evidence = root / "archive" / name
     eval_cli.main(
         ["schedule", "--plan", str(root / f"{name}.json"), "--evidence-dir", str(evidence)]
@@ -200,7 +216,7 @@ def grades(root, name, slots, wins):
     return path
 
 
-def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1"):
+def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1", aa=None):
     draft = {
         "experiment_id": "stage-a-task1",
         "decision_owner": "AUTHOR_SELF_TEST",
@@ -223,20 +239,22 @@ def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1"):
         "gate_thresholds_digest": THRESHOLDS.digest(),
         "frozen_at_utc": "2026-01-01T00:00:00Z",
     }
+    if aa is not None:
+        draft["aa_schedule"] = aa
     path = root / "experiments" / f"{name}.json"
     freeze(ExperimentSpec.model_validate_json(canonical_json_bytes(draft)), path)
     return path
 
 
-def evaluated_blocks(root):
+def evaluated_blocks(root, spec=None):
     """A/A block (one checkpoint, two aliases, 20 ICs) and Stage A (30 ID slots), graded."""
     session = root / "sessions" / "sess-1"
     ckpt = {"path": "runs/a/checkpoints/last/pretrained_model", "sha256": CKPT}
-    aa, aa_slots = schedule(root, "aa-1", [ckpt, ckpt], 20)
+    aa, aa_slots = schedule(root, "aa-1", [ckpt, ckpt], 20, spec=spec)
     run_all(root, aa, aa_slots, session)
     aa_wins = [s["order"] for s in aa_slots if s["alias"] == "alias-a"][:16]
     aa_wins += [s["order"] for s in aa_slots if s["alias"] == "alias-b"][:15]
-    stage, slots = schedule(root, "stage-a-1", [ckpt], 30)
+    stage, slots = schedule(root, "stage-a-1", [ckpt], 30, spec=spec)
     run_all(root, stage, slots, session)
     return {
         "evidence_dir": stage,
@@ -689,3 +707,126 @@ def test_portable_bundle_refuses_tampered_grading_proof_after_rehashing(root, ta
     reseal(bundle)
     result = evaluate_post_session(bundle, THRESHOLDS)
     assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", finding)
+
+
+# Run 8 N5: the normal producer path against the spec an owner freezes, launch binding and
+# attempt reservation.
+
+
+def owner_spec(root):
+    """The documented handoff: draft draws give the ID order and the A/A ICs; then freeze."""
+    ckpt = {"path": CKPT_PATH, "sha256": CKPT}
+    aa = drafted_ics(root, 20, [ckpt, ckpt], name="aa-draft")
+    return frozen_spec(root, drafted_ics(root), aa=aa)
+
+
+def test_normal_workflow_with_a_frozen_aa_schedule_gives_a_proven_bundle(root):
+    spec = owner_spec(root)
+    blocks, ics = evaluated_blocks(root, spec=spec)
+    frozen = load_spec(spec)
+    assert tuple(ics) == frozen.condition("ID").schedule
+    assert len(set(ics)) < len(ics) and ics[:20] != sorted(ics[:20])  # repeats, seeded order
+    aa_slots = json.loads((blocks["aa_evidence_dir"] / "schedule.json").read_bytes())
+    assert tuple(s["ic_id"] for s in aa_slots if s["alias"] == "alias-a") == frozen.aa_schedule
+    verdict = write_eval_bundle(
+        root / "bundle", session_id="stage-a-1", spec_path=spec, thresholds=THRESHOLDS, **blocks
+    )
+    assert (verdict["verdict"], verdict["driving_finding"]) == ("PROVEN", "all_criteria_passed")
+
+
+def _swap_first_two_bundles(evidence):
+    path = evidence / "schedule.json"
+    slots = json.loads(path.read_bytes())
+    first = {s["bundle"]: s["ic_id"] for s in slots}
+    if first[0] == first[1]:
+        pytest.skip("fixture draw repeats the first IC")
+    for s in slots:
+        if s["bundle"] in (0, 1):
+            s["ic_id"] = first[1 - s["bundle"]]
+    path.write_bytes(canonical_json_bytes(slots) + b"\n")
+
+
+@pytest.mark.parametrize(
+    "change", ["ic_order", "seed", "aa_extent", "aa_schedule_tamper", "stage_schedule_tamper"]
+)
+def test_run_slot_refuses_a_schedule_that_leaves_the_frozen_spec(root, change, capsys):
+    spec = owner_spec(root)
+    ckpt = {"path": CKPT_PATH, "sha256": CKPT}
+    if change == "ic_order":
+        evidence, _ = schedule(root, "stage-a-1", [ckpt], 30, spec=spec, ic_ids=ICS[::-1])
+    elif change == "seed":
+        evidence, _ = schedule(root, "aa-1", [ckpt, ckpt], 20, spec=spec, schedule_seed=13)
+    elif change == "aa_extent":
+        evidence, _ = schedule(root, "aa-1", [ckpt, ckpt], 10, spec=spec)
+    elif change == "aa_schedule_tamper":
+        evidence, _ = schedule(root, "aa-1", [ckpt, ckpt], 20, spec=spec)
+        _swap_first_two_bundles(evidence)
+    else:
+        evidence, _ = schedule(root, "stage-a-1", [ckpt], 30, spec=spec)
+        _swap_first_two_bundles(evidence)
+    launched = []
+    args = slot_args(root, evidence, 0, root / "sessions" / "sess-1")
+    assert eval_cli.run_slot(args, launch=lambda c, log: launched.append(c) or 0) == 2
+    assert "NOT ARMED" in capsys.readouterr().out
+    assert launched == [] and not (evidence / "logs").exists()
+
+
+def test_bundle_refuses_a_truncated_aa_block(root):
+    blocks, ics = evaluated_blocks(root)  # a spec without aa_schedule: only the plan sets n
+    folder = blocks["aa_evidence_dir"]
+    slots = json.loads((folder / "schedule.json").read_bytes())
+    (folder / "schedule.json").write_bytes(canonical_json_bytes(slots[:-2]) + b"\n")
+    for s in slots[-2:]:
+        name = f"slot_{s['order']:03d}"
+        (folder / "rollouts" / f"{name}.json").unlink()
+        for path in (folder / "logs").glob(f"{name}.*"):
+            path.unlink()
+    lines = blocks["aa_grades_path"].read_text().splitlines()[:-2]
+    blocks["aa_grades_path"].write_text("".join(line + "\n" for line in lines))
+    with pytest.raises(ValueError, match="schedule"):
+        write_eval_bundle(
+            root / "truncated",
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not (root / "truncated").exists()
+
+
+def test_interrupted_launch_keeps_its_attempt_and_is_not_relaunched(root, capsys):
+    evidence, _ = schedule(root, "stage-a-1", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    session = root / "sessions" / "sess-1"
+    launched = []
+
+    def interrupted(command, log):
+        launched.append(command)
+        raise KeyboardInterrupt  # the operator or the host stops the driver mid-rollout
+
+    with pytest.raises(KeyboardInterrupt):
+        eval_cli.run_slot(slot_args(root, evidence, 0, session), launch=interrupted)
+    attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
+    assert (attempt["slot"], attempt["status"]) == (0, "INTERRUPTED")
+    assert eval_cli.run_slot(slot_args(root, evidence, 0, session), fake_rollout(session)) == 2
+    assert "unresolved" in capsys.readouterr().out
+    assert len(launched) == 1 and not (evidence / "rollouts").exists()
+    assert json.loads((evidence / "logs/slot_000.attempt.json").read_bytes()) == attempt
+
+
+def test_a_simultaneous_attempt_on_the_same_slot_is_refused(root):
+    evidence, _ = schedule(root, "stage-a-1", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    session = root / "sessions" / "sess-1"
+    driver, second = fake_rollout(session), []
+
+    def never(command, log):
+        pytest.fail("a second process launched the same slot")
+
+    def first(command, log):  # while slot 0 runs, a second launcher tries the same slot
+        second.append(eval_cli.run_slot(slot_args(root, evidence, 0, session), launch=never))
+        return driver(command, log)
+
+    assert eval_cli.run_slot(slot_args(root, evidence, 0, session), launch=first) == 0
+    assert second == [2]
+    attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
+    assert (attempt["status"], attempt["exit_code"]) == ("RETURNED", 0)
+    assert eval_cli.run_slot(slot_args(root, evidence, 1, session), fake_rollout(session)) == 0

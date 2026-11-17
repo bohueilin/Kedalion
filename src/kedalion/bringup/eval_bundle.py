@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from kedalion.bringup.evaluation import hw_session_failure
+from kedalion.bringup.evaluation import hw_session_failure, schedule_failures
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, verify_grade_seals
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
@@ -276,7 +276,7 @@ def aa_rows(evidence_dir: Path, grades_path: Path) -> list[dict[str, Any]]:
 def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str, Any]]:
     paths = [Path(evidence_dir) / name for name in ("plan.json", SEALED, "schedule.json")]
     paths += sorted((Path(evidence_dir) / ROLLOUTS).glob("slot_*.json"))
-    for suffix in ("armed", "provenance"):
+    for suffix in ("attempt", "armed", "provenance"):  # Run 8 N5: attempts, when recorded
         paths += sorted((Path(evidence_dir) / "logs").glob(f"slot_*.{suffix}.json"))
     # F-06: per-grader grade seals and the unblinding record, when the block has them.
     paths += sorted((Path(evidence_dir) / GRADES_DIR).glob("*.json"))
@@ -394,6 +394,12 @@ def write_eval_bundle(
         if report.status == "INVALID":
             raise ValueError(f"{folder}: grade seals invalid: {'; '.join(report.failures)}")
         statuses[block] = report.status
+        folder = Path(folder)  # Run 8 N5: a swapped, truncated or extended block is refused
+        failures = schedule_failures(
+            _read(folder / "plan.json"), _read(folder / SEALED), _read(folder / "schedule.json")
+        )
+        if failures:
+            raise ValueError(f"{block} block: {'; '.join(failures)}")
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)

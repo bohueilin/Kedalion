@@ -208,7 +208,14 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
     monkeypatch.chdir(root)
     launch_plan = plan(root, "block1-08-stage-a-id", [checkpoint], 30)
     data = json.loads(launch_plan.read_bytes())
-    spec = _spec(checkpoint_digest=checkpoint["sha256"])
+    # Run 8 N5: run binds the plan's draw to the frozen spec, so the fixture spec preregisters
+    # this plan's seeds and realized ID order (it previously listed an unrelated 3-IC schedule).
+    _, drawn = evaluation.derive_schedule(data)
+    spec = _spec(
+        checkpoint_digest=checkpoint["sha256"],
+        seeds={"ic_order_seed": 11, "alias_seed": 12, "training_seeds": [1000]},
+        conditions=[{"name": "ID", "schedule": [s.ic_id for s in drawn]}],
+    )
     spec_path = root / data["experiment_spec"]
     spec_path.parent.mkdir(parents=True)
     spec_path.write_text(spec.model_dump_json())

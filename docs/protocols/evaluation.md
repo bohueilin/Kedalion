@@ -28,6 +28,26 @@ is INVALID_EVIDENCE (`aa.schedule`). The software sets no A/A size: the owner wr
 `aa_schedule` at preregistration. Specs without it keep their bytes and digests, and for them
 only the existing `aa.block_shape` check applies.
 
+Launch binding (Run 8). To get `aa_schedule`, draw an A/A draft plan (one checkpoint listed
+twice, the spec's seeds) into a scratch evidence directory as above and copy the alias-a ICs
+in printed order. Before arming, `eval_cli run` refuses (`NOT ARMED`) when the stored
+`schedule.json` or alias seal differs from the plan's seeded draw (a swapped, truncated or
+extended slot list), when the plan's `schedule_seed`/`alias_seed` differ from the spec's
+`ic_order_seed`/`alias_seed`, when a single-checkpoint plan's realized IC order differs from the
+spec's `schedule` for the plan's `condition`, or when an A/A plan's ICs (once per alias) differ
+from `aa_schedule`, if the spec has one. `eval_bundle` applies the same schedule check to both
+blocks. What this proves: the Stage A IC order is the frozen one; the A/A block runs exactly the
+frozen A/A IC set once per alias, in the seeded draw of the plan's IC list (the A/A bundle order
+is checked against the plan, not against the order of `aa_schedule`). Nothing is invented when a
+spec has no `aa_schedule`.
+
+Launch attempts (Run 8). Before arming, `eval_cli run` creates
+`logs/slot_<order>.attempt.json` exclusively (status `RESERVED`). It records `RETURNED` with the
+exit code when the driver returns, or `INTERRUPTED` when the launch raises; the file is never
+removed and the bundle's input steps record its SHA-256. A slot with any prior attempt record, including one still
+running in another process, refuses with `NOT ARMED ... unresolved prior attempt`. Software
+offers no replay: how an interrupted slot is resolved is the owner's decision.
+
 Grade seals (F-06). Before unblinding, each grader runs `eval_cli seal-grades --evidence-dir
 <dir> --grader-id <label> --grades <own grades JSONL>` (one row per slot: `order, alias,
 success, intervened, fault, timed_out`, plus any other fields). The label is the owner's choice

@@ -8,6 +8,8 @@
 The launch plan (JSON, written at preregistration next to the frozen ExperimentSpec) holds:
 experiment_spec, experiment_spec_sha256, condition, task, ic_ids, n_per_alias, schedule_seed,
 alias_seed, checkpoints [{path, sha256}], repo_id, dataset_root, fps, episode_time_s, criterion.
+`run` refuses a plan whose seeds, realized IC order (condition schedule) or A/A ICs
+(aa_schedule, when frozen) differ from that spec, and reserves each slot's single attempt.
 """
 
 from __future__ import annotations
@@ -33,8 +35,9 @@ from kedalion.bringup.evaluation import (
     LAUNCHER_GUARDS,
     Outcome,
     arming_failures,
-    assign_aliases,
-    draw_schedule,
+    derive_schedule,
+    launch_binding_failures,
+    schedule_failures,
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
@@ -69,12 +72,8 @@ def schedule(args: argparse.Namespace) -> int:
     plan = json.loads(Path(args.plan).read_bytes())
     evidence = Path(args.evidence_dir)
     evidence.mkdir(parents=True, exist_ok=False)
-    digests = [c["sha256"] for c in plan["checkpoints"]]
-    aliases = assign_aliases(digests, plan["alias_seed"])
+    aliases, slots = derive_schedule(plan)
     paths = {c["sha256"]: c["path"] for c in plan["checkpoints"]}
-    slots = draw_schedule(
-        plan["ic_ids"], sorted(aliases), plan["n_per_alias"], plan["schedule_seed"]
-    )
     _write(evidence / "plan.json", plan)
     _write(evidence / SEALED, {a: {"sha256": d, "path": paths[d]} for a, d in aliases.items()})
     _write(evidence / "schedule.json", [dataclasses.asdict(s) for s in slots])
@@ -109,6 +108,44 @@ def _promotion_verdict(root: Path, bundle: Path, plan: dict, checkpoint_digest: 
     return str(result.verdict)
 
 
+def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Path | None:
+    """Run 8 N5: atomically reserve the slot's one launch attempt before arming. Any prior
+    attempt (interrupted, still running or concurrent) refuses; nothing authorizes a replay."""
+    path = evidence / "logs" / f"slot_{slot['order']:03d}.attempt.json"
+    path.parent.mkdir(exist_ok=True)
+    reservation = {
+        "slot": slot["order"],
+        "ic_id": slot["ic_id"],
+        "alias": slot["alias"],
+        "session_id": args.session_id,
+        "supervising_human": args.supervising_human,
+        "reserved_at_utc": utc_now(),
+        "status": "RESERVED",
+    }
+    try:
+        with path.open("xb") as handle:  # O_EXCL: one reservation per slot, across processes
+            handle.write(canonical_json_bytes(reservation) + b"\n")
+    except FileExistsError:
+        try:
+            status = json.loads(path.read_bytes()).get("status", "unreadable")
+        except (OSError, ValueError, AttributeError):
+            status = "unreadable"
+        print(
+            f"NOT ARMED slot {slot['order']:03d} has an unresolved prior attempt (status "
+            f"{status}); no automatic replay"
+        )
+        return None
+    return path
+
+
+def _resolve_attempt(path: Path, **outcome: object) -> None:
+    """Record how the reserved attempt ended; the file is replaced atomically, never removed."""
+    payload = json.loads(path.read_bytes()) | outcome | {"resolved_at_utc": utc_now()}
+    scratch = path.with_name(path.name + ".tmp")
+    scratch.write_bytes(canonical_json_bytes(payload) + b"\n")
+    os.replace(scratch, path)
+
+
 def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     root, evidence = Path(args.root), Path(args.evidence_dir)
     plan = json.loads((evidence / "plan.json").read_bytes())
@@ -138,6 +175,10 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     )
     if spec.get("checkpoint_digest") != checkpoint["sha256"]:
         failures.append("selected checkpoint differs from the frozen ExperimentSpec")
+    # Run 8 N5: the stored schedule is the plan's seeded draw and that draw is the frozen one.
+    stored = json.loads((evidence / "schedule.json").read_bytes())
+    failures += schedule_failures(plan, json.loads((evidence / SEALED).read_bytes()), stored)
+    failures += launch_binding_failures(plan, (root / plan["experiment_spec"]).read_bytes())
     if failures:
         for failure in failures:
             print(f"NOT ARMED {failure}")
@@ -150,8 +191,10 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     if weights != assigned["sha256"]:
         print("NOT ARMED the sealed checkpoint's model.safetensors differs from its sealed digest")
         return 2
+    attempt = _reserve_attempt(evidence, slot, args)
+    if attempt is None:
+        return 2
     armed = evidence / "logs" / f"slot_{slot['order']:03d}.armed.json"  # read by kedalion_guarded
-    armed.parent.mkdir(exist_ok=True)
     guards = dict.fromkeys(sorted(LAUNCHER_GUARDS), True)
     _write(
         armed,
@@ -186,7 +229,12 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     sidecar = next_rollout_sidecar(Path(args.session_dir))
     started = utc_now()
     print(f"slot {slot['order']:03d}: IC {slot['ic_id']} alias {slot['alias']} (log hidden)")
-    code = launch(command, evidence / "logs" / f"slot_{slot['order']:03d}.log")
+    try:
+        code = launch(command, evidence / "logs" / f"slot_{slot['order']:03d}.log")
+    except BaseException as error:  # the driver or operator stopped mid-launch: keep evidence
+        _resolve_attempt(attempt, status="INTERRUPTED", error=type(error).__name__)
+        raise
+    _resolve_attempt(attempt, status="RETURNED", exit_code=code)
     record = rollout_record(root, slot, assigned["sha256"], args.session_id, started, code, sidecar)
     packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
     if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
