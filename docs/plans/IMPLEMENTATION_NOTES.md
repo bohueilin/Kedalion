@@ -1,4 +1,4 @@
-Next: owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 P0 item 2 (R7.2, post-capture refusals); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3569,3 +3569,54 @@ owner decisions from the earlier runs. Physical procedures are ready for the own
 executed. Protected paths remain unchanged from Run 5; no hardware, network/outward action,
 upload or other-repository edit occurred. git remote -v remains empty. Final HEAD, commit
 count and clean worktree are verified after the P2 commit.
+
+
+## Run 7 (joint-map polish)
+
+Owner decisions for this run (owner Run 7 plan):
+
+- **D-Q, joint-map minimum:** at least 8 fit poses, and therefore at least 8 held-out poses,
+  because held-out >= fit is already enforced. This is an owner minimum from sim-only trials,
+  not a design row. Basis, from the owner's sim-only run-6 review (a Monte Carlo of the real
+  gate outside this repository, owner XYZ error drawn independently per axis): 8 fit + 8
+  held-out at 3 mm: 1,395/1,400 PASS over two harnesses (Wilson 95% 99.17–99.85%); 5 fit + 5
+  held-out at 3 mm: 381/400 PASS (Wilson 95% 92.70–96.94%), but 11/381 passing maps (Wilson
+  95% 1.62–5.10%) exceeded 15 mm at an unseen keypoint. D-Q stays above Table 9 kill
+  criterion 1's floor of >= 3 reference poses. It does not change Table 8d guard 6's step-25
+  cage-acceptance minimum of 3 (`cage_acceptance.min_poses` in `configs/bringup/block1.yaml`,
+  left unchanged); joint-map evidence never counts toward that minimum.
+- **D-R, MuJoCo engine for Block 1:** keep `mujoco==3.17.0` for handoff steps 1–44. Basis:
+  the owner's sim-only MuJoCo 4.0 review (outside this repository). Engines change only
+  between evidence epochs, never inside one. Not verified in this run; no other MuJoCo
+  version was installed.
+
+### P0-1 — D-Q fit and validation minimum
+
+Why: `configs/bringup/joint_map.yaml` required 3 fit poses and its comment cited Table 8d
+guard 6, conflating the step-25 cage-acceptance minimum with the joint-map floor (Table 9
+kill criterion 1). The fit-count refusal said "at least three" regardless of the config and
+did not name the duplicate-name condition caught by the same check.
+
+Change: `min_poses: 8` with the D-Q comment from the owner plan (other lines unchanged).
+The refusal now reads its number from `rules["min_poses"]`, names both conditions and cites
+D-Q: "joint-map needs distinct pose names and at least 8 fit poses (D-Q)". The D-P
+fit-extension refusal is unchanged. `configs/bringup/block1.yaml`, historical plan files and
+earlier run-log entries are unchanged.
+
+Tests (`tests/unit/bringup/test_joint_map_capture.py`), built from the `planted` fixture:
+
+- control: a 7 + 7 set split like `eight_plus_eight` passes `record_map` with a test-root
+  copy of `joint_map.yaml` set to `min_poses: 3`;
+- the `block1_hw joint-map` CLI, with the `root` fixture's unmodified copy of the repository
+  config, refuses the 7 + 7 set with a message naming 8 and D-Q, before `require_energize`,
+  before opening the follower and without creating `--evidence-dir`;
+- `eight_plus_eight` passes `record_map` with a label naming 8 fit and 8 held-out poses.
+
+Red: `1 failed, 38 passed in 14.33s`; the CLI test reached `require_energize` because the
+repository still had `min_poses: 3`. Green after the config and message change: `39 passed
+in 14.30s`. `ruff check`: All checks passed!; `ruff format --check`: 341 files already
+formatted. Fast suite (`not hardware and not mps and not slow`): 1381 passed, 2 deselected
+in 90.34s; public text: 0 problem(s); diff check clean. No existing fixture changed (the gate-path fixtures are 15 + 15) and the
+`fit_body_map`-level 8 + 8 test is unchanged. These are sim-only fixtures; no physical
+joint-map measurement exists. Next blocker: Run 7 P0 item 2 (post-capture refusals lose
+captures); the physical joint-map measurement remains an owner procedure at step 16.

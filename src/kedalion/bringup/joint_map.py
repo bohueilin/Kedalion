@@ -64,7 +64,9 @@ def owner_measurements(root, bus, source):
     if len(validation) < len(fitting):
         raise ValueError("joint-map needs at least as many held-out validation poses as fit poses")
     if len(fitting) < rules["min_poses"] or len(set(names)) != len(names):
-        raise ValueError("joint-map needs distinct reference poses, at least three")
+        raise ValueError(
+            f"joint-map needs distinct pose names and at least {rules['min_poses']} fit poses (D-Q)"
+        )
     if not set(rules["required_references"]) <= {p["name"] for p in fitting}:
         raise ValueError("joint-map needs horizontal and both wrist +/-90 reference poses")
     if any(type(p.get("extension", False)) is not bool for p in poses):

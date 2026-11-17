@@ -520,3 +520,84 @@ def test_duplicate_check_refuses_invalid_gripper_calibration_span(root, planted,
             "Supervisor",
         )
     assert not (root / "bad").exists()
+
+
+def seven_plus_seven(poses):
+    """The eight_plus_eight split with one fit and one held-out pose fewer (D-Q control)."""
+    fitting = [p for p in poses if not p["validation"]]
+    validation = [p for p in poses if p["validation"]]
+    return fitting[:4] + fitting[-3:] + validation[:4] + validation[-3:]
+
+
+def test_seven_plus_seven_passes_under_an_explicit_three_pose_minimum(root, planted):
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    poses = seven_plus_seven(poses)
+    rules = root / "configs/bringup/joint_map.yaml"
+    data = yaml.safe_load(rules.read_text())
+    data["min_poses"] = 3
+    rules.write_text(yaml.safe_dump(data))
+    record, _, report = record_map(
+        root,
+        "follower_left",
+        owner_input(unit, poses),
+        [p["q"] for p in poses],
+        root / "seven",
+        "seven",
+        "Supervisor",
+    )
+    assert record.outcome == "PASS"
+    assert "7 fit and 7 held-out poses" in report["label"]
+
+
+def test_cli_refuses_seven_fit_poses_under_d_q_before_any_device(root, planted, monkeypatch):
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=None))
+    monkeypatch.setitem(sys.modules, "serial.tools", SimpleNamespace(list_ports=None))
+    from kedalion.lerobot_adapters import block1_hw as target
+
+    _, _, unit, poses = planted
+    source = root / "owner.json"
+    source.write_text(json.dumps(owner_input(unit, seven_plus_seven(poses))))
+    args = SimpleNamespace(
+        root=str(root),
+        bus="follower_left",
+        measurements=str(source),
+        evidence_dir=str(root / "evidence"),
+        run_id="map-left",
+        session_dir=str(root / "session"),
+        session_id="s1",
+        supervising_human="Supervisor",
+    )
+
+    def energize(*a, **kw):
+        pytest.fail("D-Q refusal must come before require_energize")
+
+    def follower(*a):
+        pytest.fail("D-Q refusal must come before opening the follower")
+
+    monkeypatch.setattr(target, "require_energize", energize)
+    monkeypatch.setattr(target, "_joint_map_follower", follower, raising=False)
+    with pytest.raises(ValueError, match=r"pose names.*at least 8 fit poses \(D-Q\)"):
+        target.joint_map(args)
+    assert not (root / "evidence").exists()
+
+
+def test_eight_plus_eight_records_pass_through_record_map(root, planted):
+    from kedalion.bringup.joint_map import record_map
+    from tests.sim.test_joint_map_identification import eight_plus_eight
+
+    _, _, unit, poses = planted
+    poses = eight_plus_eight(poses)
+    record, _, report = record_map(
+        root,
+        "follower_left",
+        owner_input(unit, poses),
+        [p["q"] for p in poses],
+        root / "eight",
+        "eight",
+        "Supervisor",
+    )
+    assert record.outcome == "PASS"
+    assert "8 fit and 8 held-out poses" in report["label"]
+    assert record.label == report["label"]
