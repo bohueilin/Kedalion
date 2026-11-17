@@ -11,8 +11,10 @@ SHA-256 of every grade seal present at that moment. verify_grade_seals then show
 - no seal is stamped after the unblinding time;
 - each seal covers every scheduled slot once with the slot's alias;
 - the reconciled grades.jsonl covers every scheduled slot once (Run 8 N1: a duplicated row
-  is INVALID) and each field (success, intervened, fault, timed_out) equals that slot's
-  value in at least one sealed grade.
+  is INVALID) and (Run 8 N2) each row equals one whole sealed grade of that slot on alias,
+  success, intervened, fault, timed_out and duration_s; a row whose `grader` names a sealed
+  grader must equal that grader's row. A field-wise mixture of graders is INVALID. A
+  duration_s, where present, is a finite number >= 0.
 
 `summarize` runs the same content checks (unblinding_failures) before it writes
 `unblinding.json`, so a refused attempt leaves no record and can be retried once corrected.
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -40,6 +43,8 @@ from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 GRADES_DIR = "grades"
 UNBLINDING = "unblinding.json"
 OUTCOME_FIELDS = ("success", "intervened", "fault", "timed_out")
+# Run 8 N2: every graded value an outcome is computed from (order is the join key itself).
+RECORD_FIELDS = ("alias", *OUTCOME_FIELDS, "duration_s")
 INDEPENDENCE = (
     "local ordering and digests only; grader independence and blinding of the graders are "
     "not established by software"
@@ -83,8 +88,16 @@ def _coverage_failures(schedule: Sequence[Mapping], rows: Sequence[Mapping]) -> 
             failures.append(f"slot {slot['order']:03d}: alias differs from the schedule")
         elif not all(isinstance(row.get(name), bool) for name in OUTCOME_FIELDS):
             failures.append(f"slot {slot['order']:03d}: {', '.join(OUTCOME_FIELDS)} not boolean")
+        elif "duration_s" in row and not _valid_duration(row["duration_s"]):
+            failures.append(f"slot {slot['order']:03d}: duration_s not a finite number >= 0")
     failures += [f"slot {order}: not in the schedule" for order in by_order]
     return failures
+
+
+def _valid_duration(value: Any) -> bool:
+    """Run 8 N2: a duration is a finite, non-negative JSON number (a bool is not a number)."""
+    number = isinstance(value, int | float) and not isinstance(value, bool)
+    return number and math.isfinite(value) and value >= 0
 
 
 def seal_grades(
@@ -144,18 +157,31 @@ def _read_seals(
 
 
 def _reconciled_failures(
-    schedule: Sequence[Mapping], sealed_rows: Sequence[Mapping], rows: Sequence[Mapping]
+    schedule: Sequence[Mapping],
+    sealed: Sequence[tuple[str, Mapping]],
+    rows: Sequence[Mapping],
 ) -> list[str]:
-    """Reconciled rows cover the schedule once each (duplicates refused, sealed or legacy);
-    with seals, each outcome field equals that slot's value in at least one seal."""
+    """Reconciled rows cover the schedule once each (duplicates refused, sealed or legacy).
+
+    Run 8 N2: with seals, each reconciled row equals one whole sealed grade of its slot on
+    every RECORD_FIELDS value, so a field-wise mixture of graders (a record no grader sealed)
+    or a changed duration is refused. A row whose `grader` names a sealed grader must equal
+    that grader's row. No consensus is computed and no adjudication input is read here."""
     failures = [f"reconciled grades: {f}" for f in _coverage_failures(schedule, rows)]
-    if failures or not sealed_rows:
+    if failures or not sealed:
         return failures
     for row in rows:
-        for name in OUTCOME_FIELDS:
-            values = {seal[row["order"]].get(name) for seal in sealed_rows if row["order"] in seal}
-            if row.get(name) not in values:
-                failures.append(f"slot {row['order']:03d}: reconciled {name} is in no sealed grade")
+        named = [(g, seal) for g, seal in sealed if g == row.get("grader")]
+        differs = {
+            grader: [n for n in RECORD_FIELDS if seal.get(row["order"], {}).get(n) != row.get(n)]
+            for grader, seal in (named or sealed)
+        }
+        if all(differs.values()):
+            detail = "; ".join(f"{g}: {', '.join(names)}" for g, names in sorted(differs.items()))
+            whose = f"differs from {named[0][0]}'s" if named else "matches no single"
+            failures.append(
+                f"slot {row['order']:03d}: reconciled record {whose} sealed grade ({detail})"
+            )
     return failures
 
 
@@ -164,11 +190,13 @@ def unblinding_failures(evidence_dir: Path, rows: Sequence[Mapping[str, Any]]) -
 
     The reconciled rows must cover the schedule once each; every seal present must be
     readable, its grader's own, against this schedule and complete; and each reconciled
-    field must occur in a seal. Nothing is written, so a refused attempt can be retried."""
+    row must equal one whole sealed grade (Run 8 N2). Nothing is written, so a refused
+    attempt can be retried."""
     evidence_dir = Path(evidence_dir)
     schedule = _schedule(evidence_dir)
-    failures, _, sealed_rows = _read_seals(evidence_dir, schedule)
-    return failures + _reconciled_failures(schedule, sealed_rows, rows)
+    failures, graders, sealed_rows = _read_seals(evidence_dir, schedule)
+    sealed = list(zip(graders, sealed_rows, strict=True))
+    return failures + _reconciled_failures(schedule, sealed, rows)
 
 
 def record_unblinding(
@@ -232,7 +260,8 @@ def verify_grade_seals(
     ]
     if reconciled_grades is not None:
         lines = Path(reconciled_grades).read_text(encoding="utf-8").splitlines()
-        failures += _reconciled_failures(schedule, sealed_rows, [json.loads(x) for x in lines])
+        sealed = list(zip(graders, sealed_rows, strict=True))
+        failures += _reconciled_failures(schedule, sealed, [json.loads(x) for x in lines])
     return GradeSealReport(
         status="INVALID" if failures else "SEALED",
         failures=failures,

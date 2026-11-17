@@ -421,6 +421,36 @@ def test_grade_seals_are_hashed_in_and_a_post_unblinding_seal_is_refused(root):
     assert not (root / "b2").exists()
 
 
+@pytest.mark.parametrize("change", ["mixture", "duration"])
+def test_bundle_refuses_reconciled_grades_matching_no_single_seal(root, change):
+    # Run 8 N2: two disagreeing graders; the reconciled row takes success from one and
+    # intervened from the other (a record neither sealed), or alters the sealed duration.
+    from kedalion.bringup.grade_seal import record_unblinding, seal_grades
+
+    blocks, ics = evaluated_blocks(root)
+    spec = frozen_spec(root, ics)
+    stage = blocks["evidence_dir"]
+    rows = [json.loads(line) for line in blocks["grades_path"].read_text().splitlines()]
+    first = [dict(row) for row in rows]
+    first[0] |= {"success": True, "intervened": True}
+    second = [dict(row) for row in rows]
+    second[0] |= {"success": False, "intervened": False}
+    seal_grades(stage, "grader-a", first, sealed_at_utc="2026-11-17T10:00:00Z")
+    seal_grades(stage, "grader-b", second, sealed_at_utc="2026-11-17T10:00:00Z")
+    record_unblinding(stage, at_utc="2026-11-17T11:00:00Z")
+    reconciled = [dict(row) for row in second]
+    if change == "mixture":
+        reconciled[0] |= {"success": True}
+    else:
+        reconciled[0] |= {"duration_s": 20.0}  # within the timeout, so timed_out stays false
+    blocks["grades_path"].write_text("".join(json.dumps(row) + "\n" for row in reconciled))
+    with pytest.raises(ValueError, match="no single sealed grade"):
+        write_eval_bundle(
+            root / "b1", session_id="s", spec_path=spec, thresholds=THRESHOLDS, **blocks
+        )
+    assert not (root / "b1").exists()
+
+
 def test_rollout_timing_is_reported_per_tick_class_and_replayable_from_the_bundle(root):
     # F-05: report-only latency per tick class from the rollout's own sidecar; no gate reads it.
     from kedalion.bringup.eval_bundle import rollout_record

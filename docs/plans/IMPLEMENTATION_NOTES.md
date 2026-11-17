@@ -1,4 +1,4 @@
-Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding) is done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding) and N2 (reconciled grades bound to one whole sealed grade) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -4133,3 +4133,52 @@ What this does not show: who the graders are or that clocks were right (unchange
 limits). It does not decide whether historical unsealed grading should be prohibited; legacy
 unsealed blocks keep their LEGACY_UNSEALED status. Next blocker: none for N1 in software; real
 Stage A grading remains an owner procedure.
+
+### N2 — Match sealed grades to the evaluated outcome
+
+Why (source inspection of `grade_seal._reconciled_failures` and `eval_bundle.rollout_rows`):
+the verifier compared `success`, `intervened`, `fault` and `timed_out` one at a time against the
+set of values any seal gave that slot, and never compared `duration_s`, which `rollout_rows`
+copies into the RolloutRecord and checks against the timeout. Confirmed behavior before the
+change: with grader-a sealing slot 0 as success with an intervention and grader-b as failure
+without, a reconciled success without an intervention (a record neither grader sealed) was
+reported SEALED, `summarize` went on to unblind and record a result, and `write_eval_bundle`
+wrote a bundle; a reconciled `duration_s` changed from the sealed 50.0 was equally accepted.
+`seal_grades` accepted a duration of -1, `true` or `"50"` and failed on NaN/infinity with an
+untyped canonical-JSON `ValueError` rather than a seal refusal.
+
+Change (`src/kedalion/bringup/grade_seal.py`):
+
+- With seals, each reconciled row must equal one whole sealed grade of its slot on `alias`,
+  `success`, `intervened`, `fault`, `timed_out` and `duration_s` (`RECORD_FIELDS`; `order` is the
+  join key). The failure names, per seal, the differing fields. A row whose `grader` names a
+  sealed grader is compared with that grader's row only, so the attribution it states is
+  checked. A seal without `duration_s` cannot support a reconciled duration (missing is not
+  matched by a value).
+- A `duration_s`, where present, must be a finite JSON number >= 0 (not a bool), in seals and in
+  reconciled rows, sealed or legacy. This is a validity check, not a performance gate.
+- `summarize` (via `unblinding_failures`) and `write_eval_bundle` (via `verify_grade_seals`)
+  use the same check, so neither path unblinds, records or bundles a mixture.
+- Unchanged: the single-grader `solo_fallback` disclosure; LEGACY_UNSEALED blocks (no seals)
+  are not compared with anything. No consensus algorithm and no adjudication input exist.
+- `docs/protocols/evaluation.md` states the whole-record rule and the duration validity.
+
+Tests: `tests/unit/bringup/test_grade_seal.py` gains a summarize-path refusal of a two-grader
+mixture, offline INVALID for the mixture and for a changed duration (each whole sealed record
+still SEALED), a named-grader attribution check, and a parametrized NaN/inf/-1/true/"50"
+duration refusal at `seal_grades` and on the legacy `summarize` route.
+`tests/unit/bringup/test_eval_bundle.py` gains a bundle-producer refusal for the mixture and the
+changed duration with two disagreeing seals. Red: `test_grade_seal.py` 8 failed, 14 passed (the
+verifier reported SEALED for the mixture and named-grader cases; summarize recorded a result;
+NaN/inf raised the canonical-JSON error; -1, true and "50" were sealed). For
+`test_eval_bundle.py` the retained journal for this item holds only the green run; its red
+(the two new tests not raising before the change) is not cited as a journal count here.
+Green: 22 passed and 28 passed. No existing assertion changed.
+
+Open owner choices (not decided here): whether disagreeing graders may be resolved by an
+explicit adjudication record (who adjudicates, its format and how it is sealed before
+unblinding), and whether seals must carry `duration_s`. Until then a reconciled row that is no
+single sealed grade refuses. Residual: a seal and reconciled file that both omit `duration_s`
+pass the seal check and are then refused by `rollout_rows` with a `KeyError`, not a named
+refusal (N4 covers structured refusals). Next blocker: none for N2 in software; adjudication
+format is an owner decision.

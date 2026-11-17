@@ -280,3 +280,68 @@ def test_failure_midway_through_publication_leaves_a_coherent_retry(evidence, mo
     assert (evidence / UNBLINDING).read_bytes() == unblinding  # no second timestamp
     assert (evidence.parent.parent / "exit" / "block1-08-stage-a-id.json").is_file()
     assert summarize(evidence) == 0
+
+
+# Run 8 N2: a reconciled row must equal one whole sealed grade, not a field-wise mixture.
+
+
+def _disagreeing_seals(folder):
+    """grader-a: slot 0 a success with an intervention; grader-b: slot 0 a failure without."""
+    first = rows(folder, {0})
+    first[0]["intervened"] = True
+    seal_grades(folder, "grader-a", first, sealed_at_utc="2026-11-17T10:00:00Z")
+    seal_grades(folder, "grader-b", rows(folder, set()), sealed_at_utc="2026-11-17T10:00:00Z")
+    return rows(folder, {0})  # success from grader-a, intervened from grader-b
+
+
+def test_field_wise_mixture_of_two_graders_is_refused_at_summarize(evidence, capsys):
+    write_jsonl(evidence.parent / "grades.jsonl", _disagreeing_seals(evidence))
+    capsys.readouterr()
+    assert summarize(evidence) == 2
+    out = capsys.readouterr().out
+    assert "NOT UNBLINDED slot 000" in out and "no single sealed grade" in out
+    assert not (evidence / UNBLINDING).exists()
+
+
+def test_field_wise_mixture_and_changed_duration_are_invalid_offline(evidence):
+    mixed = _disagreeing_seals(evidence)
+    record_unblinding(evidence, at_utc="2026-11-17T11:00:00Z")
+    report = verify_grade_seals(evidence, write_jsonl(evidence.parent / "mixed.jsonl", mixed))
+    assert report.status == "INVALID"
+    assert any("slot 000" in f and "no single sealed grade" in f for f in report.failures)
+    shorter = rows(evidence, set())
+    shorter[1]["duration_s"] = 12.0  # sealed 50.0 by both graders
+    report = verify_grade_seals(evidence, write_jsonl(evidence.parent / "short.jsonl", shorter))
+    assert report.status == "INVALID"
+    assert any("slot 001" in f and "duration_s" in f for f in report.failures)
+    # Each whole sealed record, from either grader, is accepted.
+    for name, graded in (("a", _first_seal_rows(evidence)), ("b", rows(evidence, set()))):
+        path = write_jsonl(evidence.parent / f"{name}.jsonl", graded)
+        assert verify_grade_seals(evidence, path).status == "SEALED"
+
+
+def _first_seal_rows(folder):
+    return json.loads((folder / GRADES_DIR / "grader-a.json").read_bytes())["rows"]
+
+
+def test_reconciled_row_naming_a_sealed_grader_must_equal_that_graders_row(evidence):
+    _disagreeing_seals(evidence)
+    record_unblinding(evidence, at_utc="2026-11-17T11:00:00Z")
+    # grader-b's whole record, attributed to grader-a: matches a seal, but not the named one.
+    path = write_jsonl(evidence.parent / "named.jsonl", rows(evidence, set()), grader="grader-a")
+    report = verify_grade_seals(evidence, path)
+    assert report.status == "INVALID"
+    assert any("slot 000" in f and "grader-a" in f for f in report.failures)
+    path = write_jsonl(evidence.parent / "named.jsonl", rows(evidence, set()), grader="grader-b")
+    assert verify_grade_seals(evidence, path).status == "SEALED"
+
+
+@pytest.mark.parametrize("duration", [float("nan"), float("inf"), -1.0, True, "50"])
+def test_non_finite_or_non_numeric_duration_is_refused(evidence, duration):
+    graded = rows(evidence, set())
+    graded[2]["duration_s"] = duration
+    with pytest.raises(GradeSealError, match="duration_s"):
+        seal_grades(evidence, "grader-a", graded)
+    write_jsonl(evidence.parent / "grades.jsonl", graded)
+    assert summarize(evidence) == 2  # also on the legacy (unsealed) route
+    assert not (evidence / UNBLINDING).exists()

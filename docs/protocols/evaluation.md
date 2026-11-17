@@ -42,8 +42,13 @@ re-recorded result refuses. Records without that key were written before Run 8. 
 --evidence-dir <dir> --grades grades.jsonl` re-checks offline, and `eval_bundle` refuses an
 INVALID block. A block is INVALID when a seal is missing from the unblinding record (sealed
 later), its bytes differ from the bound digest, it is stamped after the unblinding time, it misses
-a slot or alias, or a reconciled `success`/`intervened`/`fault`/`timed_out` value appears in no
-sealed grade. This shows local file order and digests only. Clocks are self-reported. It does not
+a slot or alias, or (from Run 8) a reconciled row equals no single sealed grade of its slot on
+`alias`, `success`, `intervened`, `fault`, `timed_out` and `duration_s`. A field-wise mixture of
+two graders' rows is therefore INVALID, and a row whose `grader` names a sealed grader must equal
+that grader's row. Seal rows should carry `duration_s`: a seal without it cannot support a
+reconciled duration. A `duration_s` that is not a finite number >= 0 is refused, sealed or not.
+Disagreements are not resolved by software; no adjudication record format exists yet. This
+shows local file order and digests only. Clocks are self-reported. It does not
 show that two labels are two people or that a grader never saw the assignment. One seal is
 reported as `solo_fallback`, the design's disclosed solo-lab fallback; its disclosure text and who
 grades (D-15) are the owner's. A block with no seals reads as before (`LEGACY_UNSEALED`).
