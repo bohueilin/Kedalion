@@ -246,16 +246,16 @@ def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1", aa=None):
     return path
 
 
-def evaluated_blocks(root, spec=None):
+def evaluated_blocks(root, spec=None, rollout=fake_rollout):
     """A/A block (one checkpoint, two aliases, 20 ICs) and Stage A (30 ID slots), graded."""
     session = root / "sessions" / "sess-1"
     ckpt = {"path": "runs/a/checkpoints/last/pretrained_model", "sha256": CKPT}
     aa, aa_slots = schedule(root, "aa-1", [ckpt, ckpt], 20, spec=spec)
-    run_all(root, aa, aa_slots, session)
+    run_all(root, aa, aa_slots, session, rollout(session))
     aa_wins = [s["order"] for s in aa_slots if s["alias"] == "alias-a"][:16]
     aa_wins += [s["order"] for s in aa_slots if s["alias"] == "alias-b"][:15]
     stage, slots = schedule(root, "stage-a-1", [ckpt], 30, spec=spec)
-    run_all(root, stage, slots, session)
+    run_all(root, stage, slots, session, rollout(session))
     return {
         "evidence_dir": stage,
         "grades_path": grades(root, "stage-a-1", slots, wins=set(range(27))),
@@ -504,7 +504,10 @@ def test_rollout_timing_is_reported_per_tick_class_and_replayable_from_the_bundl
     blocks, ics = evaluated_blocks(root)
     path = blocks["evidence_dir"] / "rollouts/slot_000.json"
     saved = json.loads(path.read_bytes())
-    path.write_text(json.dumps(saved | {"timing": timing}))
+    # Run 8 N6: timing from another sidecar is accepted only as a legacy (pre-N6) cached
+    # report, i.e. a record without the retained observations that would expose it as stale.
+    legacy = {k: v for k, v in saved.items() if k not in ("timing_observations", "timing_source")}
+    path.write_text(json.dumps(legacy | {"timing": timing}))
     bundle = root / "timing-bundle"
     verdict = write_eval_bundle(
         bundle,
@@ -517,11 +520,119 @@ def test_rollout_timing_is_reported_per_tick_class_and_replayable_from_the_bundl
     rows = [json.loads(line) for line in (bundle / "rollout_timing.jsonl").read_text().splitlines()]
     first = next(r for r in rows if (r["block"], r["order"]) == ("evaluation", 0))
     assert first["sidecar_sha256"] == saved["sidecar_sha256"]
+    assert (first["timing_source"], first["timing_observations"]) == ("LEGACY_CACHED", None)
+    from kedalion.bringup.eval_bundle import verify_bundle_timing
+
+    assert verify_bundle_timing(bundle) | {"failures": []} == {
+        "rederived": 69,
+        "legacy_cached": 1,
+        "absent": 0,
+        "failures": [],
+    }
     for name, cls in first["timing"]["classes"].items():  # a verifier rederives the tails
         assert cls["p99_ms"] == percentile_nearest_rank(cls["latency_ns"], 0.99) / 1e6, name
     others = [r for r in rows if r is not first]
     assert others and all(r["timing"]["classes"]["both"]["p99_ms"] is None for r in others)
     assert "rollout_timing.jsonl" in (bundle / "SHA256SUMS").read_text()  # sealed with the rest
+
+
+def timed_rollout(session):
+    """fake_rollout whose sidecar carries the tick timing, refill marks and telemetry fields."""
+    base = fake_rollout(session)
+
+    def launch(command, log):
+        path = eval_cli.next_rollout_sidecar(session)
+        code = base(command, log)
+        temps = {"Present_Temperature": {"left/elbow_flex": 45}}
+        ticks = [  # classes: both, plain, telemetry
+            {"tick": 0, "t_loop_start": 0, "t_send_end": 9_000_000, "telemetry": temps},
+            {"tick": 1, "t_loop_start": 33_000_000, "t_send_end": 37_000_000, "telemetry": None},
+            {"tick": 2, "t_loop_start": 66_000_000, "t_send_end": 72_000_000, "telemetry": temps},
+        ]
+        for tick, refill in zip(ticks, (True, False, False), strict=True):
+            tick |= {"refill_requested": refill, "flags": []}
+        path.write_text("".join(json.dumps(t) + "\n" for t in ticks))
+        return code
+
+    return launch
+
+
+def timing_rows(bundle):
+    return [json.loads(line) for line in (bundle / "rollout_timing.jsonl").read_text().splitlines()]
+
+
+def test_cached_timing_is_rederived_from_its_retained_observations(root):
+    # Run 8 N6: the launcher retains the minimal per-tick observations it classified, so the
+    # bundle and a standalone verifier recompute classes, denominators and tails from them.
+    from kedalion.bringup.eval_bundle import rollout_timing, timing_failures, verify_bundle_timing
+
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    record = json.loads((blocks["evidence_dir"] / "rollouts/slot_000.json").read_bytes())
+    assert record["timing_source"] == "OBSERVED" and len(record["timing_observations"]) == 3
+    assert record["timing"] == rollout_timing(record["timing_observations"])
+    assert {c: v["n"] for c, v in record["timing"]["classes"].items()} == {
+        "plain": 1,
+        "refill": 0,
+        "telemetry": 1,
+        "both": 1,
+    }
+    sidecar = root / "sessions/sess-1/sidecar" / record["sidecar"]
+    assert timing_failures(record, sidecar.read_bytes()) == []
+    # The same session sidecar with one refill mark changed is not the sidecar the record names.
+    changed = sidecar.read_bytes().replace(
+        b'"refill_requested": false', b'"refill_requested": true'
+    )
+    assert any("sidecar" in failure for failure in timing_failures(record, changed))
+    # A record whose digest was copied from those bytes still keeps the old refill mark.
+    copied = record | {"sidecar_sha256": hashlib.sha256(changed).hexdigest()}
+    assert timing_failures(copied, changed) == [
+        "retained timing observations differ from the named sidecar"
+    ]
+    write_eval_bundle(
+        root / "staging",
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    bundle = shutil.move(root / "staging", root / "moved")
+    for folder in ("archive", "sessions"):
+        shutil.rmtree(root / folder)
+    report = verify_bundle_timing(bundle)
+    assert report == {"rederived": 70, "legacy_cached": 0, "absent": 0, "failures": []}
+    rows = timing_rows(bundle)
+    assert {row["timing_source"] for row in rows} == {"OBSERVED"}
+    rows[0]["timing"]["classes"]["plain"]["p99_ms"] = 1.0  # a cached tail no longer derived
+    (bundle / "rollout_timing.jsonl").write_bytes(
+        b"".join(canonical_json_bytes(row) + b"\n" for row in rows)
+    )
+    assert len(verify_bundle_timing(bundle)["failures"]) == 1
+
+
+@pytest.mark.parametrize("change", ["stale_timing", "refill_mark", "missing_telemetry_tick"])
+def test_bundle_refuses_cached_timing_its_observations_do_not_give(root, change):
+    # Run 8 N6: a launcher record whose cached timing differs from a recomputation over its
+    # own retained observations is refused before the bundle directory exists.
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    path = blocks["evidence_dir"] / "rollouts/slot_000.json"
+    record = json.loads(path.read_bytes())
+    if change == "stale_timing":  # the cached p99 of another stream
+        record["timing"]["classes"]["plain"]["p99_ms"] = 1.0
+    elif change == "refill_mark":
+        record["timing_observations"][1]["refill_requested"] = True
+    else:
+        del record["timing_observations"][2]
+    path.write_bytes(canonical_json_bytes(record) + b"\n")
+    bundle = root / "refused-timing"
+    with pytest.raises(ValueError, match="timing"):
+        write_eval_bundle(
+            bundle,
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not bundle.exists()
 
 
 def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):

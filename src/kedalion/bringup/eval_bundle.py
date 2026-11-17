@@ -114,6 +114,86 @@ def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+TIMING_SOURCES = ("OBSERVED", "LEGACY_CACHED")  # Run 8 N6; None when no sidecar was written
+
+
+def timing_observations(ticks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Run 8 N6: the minimal per-tick inputs rollout_timing classifies, one row per sidecar tick
+    in order. A field the tick lacks stays absent (telemetry) or None (timing, refill mark), and
+    a telemetry reading becomes True, so rollout_timing over these rows equals rollout_timing
+    over the ticks themselves while the latency report keeps no temperature or action values."""
+    rows = []
+    for tick in ticks:
+        row: dict[str, Any] = {
+            key: tick.get(key) if type(tick.get(key)) is int else None
+            for key in ("t_loop_start", "t_send_end")
+        }
+        refill = tick.get("refill_requested")
+        row["refill_requested"] = refill if isinstance(refill, bool) else None
+        if "telemetry" in tick:
+            row["telemetry"] = True if tick["telemetry"] is not None else None
+        rows.append(row)
+    return rows
+
+
+def _sidecar_ticks(data: bytes) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in data.decode("utf-8").splitlines()]
+
+
+def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = None) -> list[str]:
+    """Run 8 N6: does a launcher record's cached timing follow from its claimed observations?
+
+    A record (or rollout_timing.jsonl row) with `timing_source` OBSERVED must hold the retained
+    observations, and its cached timing must equal rollout_timing recomputed over them (classes,
+    denominators, unknown reasons and nearest-rank tails). Given the sidecar bytes, they must
+    match the named SHA-256 and give exactly those observations. A record without a timing
+    source is legacy (pre-N6): its cached timing cannot be rederived and is not checked here."""
+    source, timing = record.get("timing_source"), record.get("timing")
+    observations = record.get("timing_observations")
+    if source is None and observations is None:
+        if sidecar_bytes is not None and record.get("sidecar_sha256") != sha256_hex(sidecar_bytes):
+            return ["sidecar bytes differ from the recorded sidecar SHA-256"]
+        return []
+    failures = []
+    if source != "OBSERVED" or not isinstance(observations, list):
+        return [f"timing source {source!r} without retained observations"]
+    try:
+        derived = rollout_timing(observations)
+    except (AttributeError, TypeError):
+        return ["retained timing observations are not tick rows"]
+    if timing != derived:
+        failures.append("cached timing differs from a recomputation over its observations")
+    if sidecar_bytes is not None:
+        if record.get("sidecar_sha256") != sha256_hex(sidecar_bytes):
+            failures.append("sidecar bytes differ from the recorded sidecar SHA-256")
+        elif timing_observations(_sidecar_ticks(sidecar_bytes)) != observations:
+            failures.append("retained timing observations differ from the named sidecar")
+    return failures
+
+
+def verify_bundle_timing(bundle_dir: Path) -> dict[str, Any]:
+    """Run 8 N6, standalone and report-only: rederive every rollout_timing.jsonl row of a bundle
+    from its retained observations. Counts rows rederived, legacy cached (not rederivable) and
+    absent (no sidecar), and lists each row whose cached timing does not follow."""
+    report: dict[str, Any] = {"rederived": 0, "legacy_cached": 0, "absent": 0, "failures": []}
+    path = Path(bundle_dir) / "rollout_timing.jsonl"
+    for line in path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        source = row.get("timing_source")
+        if source == "LEGACY_CACHED":
+            report["legacy_cached"] += 1
+            continue
+        if source is None and row.get("timing") is None:
+            report["absent"] += 1
+            continue
+        failures = timing_failures(row) if source is not None else ["no timing source"]
+        if failures:
+            report["failures"].append(f"{row['block']}/slot_{row['order']:03d}: {failures[0]}")
+        else:
+            report["rederived"] += 1
+    return report
+
+
 def rollout_record(
     root: Path,
     slot: Mapping[str, Any],
@@ -129,9 +209,9 @@ def rollout_record(
     streaming = clamped_ticks = 0
     present = Path(sidecar).is_file()
     ticks: list[dict[str, Any]] = []
+    data = Path(sidecar).read_bytes() if present else b""  # one read: digest and timing agree
     if present:
-        for line in Path(sidecar).read_text(encoding="utf-8").splitlines():
-            tick = json.loads(line)
+        for tick in _sidecar_ticks(data):
             ticks.append(tick)
             flags = tick.get("flags", [])
             stopped = any(f.startswith("HOLD_") or f in STOPS or f == "NO_ACTION" for f in flags)
@@ -169,11 +249,14 @@ def rollout_record(
         "ended_at_utc": utc_now(),
         "exit_code": exit_code,
         "sidecar": Path(sidecar).name if present else None,
-        "sidecar_sha256": sha256_hex(Path(sidecar).read_bytes()) if present else None,
+        "sidecar_sha256": sha256_hex(data) if present else None,
         "max_motor_temp_c": max(temps) if temps else None,
         "hold_flags": sorted(holds),
         "calibration_hash": rig_calibration_hash(root),
         "timing": rollout_timing(ticks) if present else None,  # F-05, report-only
+        # Run 8 N6: the observations the timing was derived from, so it can be rederived.
+        "timing_source": "OBSERVED" if present else None,
+        "timing_observations": timing_observations(ticks) if present else None,
     }
 
 
@@ -371,6 +454,15 @@ def _provenance_packets(evidence_dir: Path, aa_evidence_dir: Path) -> dict:
     return packets
 
 
+def _timing_provenance(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Run 8 N6: a pre-N6 record's cached timing is carried as LEGACY_CACHED (not rederivable);
+    a new record carries its observations; no cached timing stays None, never an observation."""
+    if record.get("timing_source") is not None:
+        return {key: record[key] for key in ("timing_source", "timing_observations")}
+    source = "LEGACY_CACHED" if record.get("timing") is not None else None
+    return {"timing_source": source, "timing_observations": None}
+
+
 def write_eval_bundle(
     bundle_dir: Path,
     *,
@@ -400,6 +492,10 @@ def write_eval_bundle(
         )
         if failures:
             raise ValueError(f"{block} block: {'; '.join(failures)}")
+        for slot, record, _ in _joined(folder, grades):  # Run 8 N6: cached timing follows
+            timing = timing_failures(record)
+            if timing:
+                raise ValueError(f"{block}/slot_{slot['order']:03d}: timing: {timing[0]}")
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)
@@ -425,6 +521,7 @@ def write_eval_bundle(
         [
             {"block": block, "order": slot["order"]}
             | {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
+            | _timing_provenance(record)
             for block, folder, grades in (
                 ("evaluation", evidence_dir, grades_path),
                 ("aa", aa_evidence_dir, aa_grades_path),

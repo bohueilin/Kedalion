@@ -1,4 +1,4 @@
-Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade), N3 (grading proof retained and re-verified in the bundle) and N4 (malformed grading inputs refused without tracebacks) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade), N3 (grading proof retained and re-verified in the bundle), N4 (malformed grading inputs refused without tracebacks), N5 (schedule producer bound to the frozen spec) and N6 (rollout timing rederived from retained observations) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -4324,3 +4324,56 @@ drawn ID order (no assertion changed). Green: 5 passed; full suite 1505 passed, 
 Open owner choices: how an INTERRUPTED or RETURNED-but-unrecorded slot is resolved (replay,
 void, or block abort) and the A/A extent remain the owner's. Next blocker: none for N5 in
 software; the owner freezes `aa_schedule` in the preregistered spec.
+
+### N6 — Derive timing reports from their claimed observations
+
+Why (source inspection of `eval_bundle.rollout_timing`, `rollout_record` and
+`write_eval_bundle`): the launcher record cached `timing` next to `sidecar_sha256`, but nothing
+retained the per-tick inputs, and the bundle copied the cached report into
+`rollout_timing.jsonl` unchecked. A record whose cached p99 or class counts came from another
+stream was bundled under a digest it did not derive from, and a standalone reader could only
+check tails against the cached latency lists, not class membership or denominators.
+`rollout_record` also read the sidecar twice (once for ticks, once for the digest).
+
+Change (`eval_bundle.py`):
+
+- `timing_observations` keeps, per sidecar tick in order, only what `rollout_timing`
+  classifies: the two integer timestamps (else None), the refill mark (bool, else None) and
+  telemetry presence (True/None, absent when the tick has no field). No temperature or action
+  values. `rollout_timing` over these rows equals `rollout_timing` over the ticks.
+- `rollout_record` reads the sidecar once for both digest and ticks and writes
+  `timing_source: OBSERVED` and `timing_observations` (None for both when no sidecar).
+- `timing_failures(record, sidecar_bytes=None)` recomputes the timing from the retained
+  observations and compares the whole cached report (classes, n, unknown reasons, tails). Given
+  sidecar bytes, the digest must match and the bytes must give exactly the retained
+  observations, so a copied digest alone does not pass.
+- `write_eval_bundle` refuses, before writing, any slot of either block whose cached timing does
+  not follow from its observations. Rows in `rollout_timing.jsonl` carry `timing_source` and the
+  observations; a pre-N6 record (no source) with a cached timing is labelled `LEGACY_CACHED`
+  with no observations, and one without timing stays None: a missing record is not an
+  observation.
+- `verify_bundle_timing(bundle_dir)` reads only the bundle and reports rows rederived, legacy
+  cached and absent, plus each row that does not rederive. Report-only; it sets no gate.
+
+Gate 2 version 3, its two sources and thresholds are unchanged; latency remains report-only.
+
+Tests (`tests/unit/bringup/test_eval_bundle.py`, through `eval_cli` schedule/run and
+`write_eval_bundle`): a launcher whose sidecar carries timing, refill marks and telemetry gives
+OBSERVED records whose timing equals a recomputation with one tick per class; a refill mark
+changed in the sidecar bytes fails the digest, and with the digest copied from the changed bytes
+the observations still differ; after the bundle is moved and the session and archive deleted,
+`verify_bundle_timing` rederives all 70 rows and flags one row whose cached p99 was edited; the
+bundle is refused (no directory) for a stale cached p99, a changed retained refill mark and a
+missing telemetry tick. Red (journal): 4 failed, 46 passed (the rederivation test and the three
+refusal cases; the retained log shows `KeyError: 'timing_observations'`). Green: 50 passed. The
+copied-digest assertion was added after green and was not run red.
+
+Changed existing test input: the earlier replayable-timing test injected a timing from another
+stream into a new record; under N6 that is exactly the stale case refused. Its input now strips
+`timing_source`/`timing_observations` so it is a pre-N6 legacy record; its original assertions
+are unchanged and it now also asserts the row is `LEGACY_CACHED` and that the verifier counts it
+as legacy, not rederived. Full suite after all edits: 1509 passed, 2 deselected.
+
+What this does not show: the observations are as self-reported as the sidecar; the stdlib-only
+bundle verifier is not extended (the check is a library function). Legacy cached timing stays
+readable but is not rederivable. Next blocker: none for N6 in software.
