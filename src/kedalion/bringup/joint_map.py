@@ -7,6 +7,7 @@ import json
 import math
 import os
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 from kedalion.bringup.calibration import arm_ids
@@ -15,12 +16,22 @@ from kedalion.bringup.freeze import FreezeRefused, bound_record, freeze
 from kedalion.bringup.rig import RigConfig, load_port_identities
 from kedalion.safety.config import load_yaml
 from kedalion.sim.hygiene import ModelSettings
-from kedalion.sim.identification import FIT_MOTORS, fit_body_map, roll_map
+from kedalion.sim.identification import (
+    FIT_MOTORS,
+    JointMapUnidentifiable,
+    fit_body_map,
+    roll_map,
+)
 from kedalion.sim.model import MOTORS, UnitMap, file_sha256, load_arm, load_unit_maps
 
 MAPPING = "configs/sim/joint_mapping.yaml"
 RULES = "configs/bringup/joint_map.yaml"
 MODEL = "configs/sim/cage.yaml"
+REFUSAL = "joint_map_refusal.json"
+
+
+class CaptureRefusal(ValueError):
+    """A post-capture diversity or wrist-reference refusal; the CLI seals the captures."""
 
 
 def criterion(side):
@@ -109,7 +120,7 @@ def validate_captured_postures(samples, rules, *, gripper_step_pct):
     for motor in FIT_MOTORS:
         readings = [p["q"][motor + ".pos"] for p in validation]
         if max(readings) == min(readings):
-            raise ValueError(f"validation readings must vary for {motor} (D-P)")
+            raise CaptureRefusal(f"validation readings must vary for {motor} (D-P)")
     extensions = [
         p for p in samples if not p.get("validation", False) and p.get("extension", False)
     ]
@@ -120,10 +131,10 @@ def validate_captured_postures(samples, rules, *, gripper_step_pct):
         )
         for group in itertools.combinations(extensions, rules["min_fit_extensions"])
     ):
-        raise ValueError("D-P fit extension poses need three pairwise different pan readings")
+        raise CaptureRefusal("D-P fit extension poses need three pairwise different pan readings")
     for first, second in itertools.combinations(samples, 2):
         if all(abs(first["q"][key] - second["q"][key]) <= tolerances[key] for key in keys):
-            raise ValueError(
+            raise CaptureRefusal(
                 f"duplicate captured postures {first['name']} and {second['name']} "
                 "within one encoder step (Table 1.11)"
             )
@@ -149,7 +160,7 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
         if p["name"] in ("wrist_positive_90", "wrist_negative_90")
     }
     if references["wrist_positive_90"] * references["wrist_negative_90"] >= 0:
-        raise ValueError("wrist_flex reference readings must be on opposite sides of zero")
+        raise CaptureRefusal("wrist_flex reference readings must be on opposite sides of zero")
     settings = ModelSettings.from_yaml(root / MODEL)
     initial = load_unit_maps(root / MAPPING)[side]
     # The jaw endpoints are supplied by a separate owner observation, not the XYZ fit.
@@ -214,6 +225,34 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
             frozen_by=human,
         )
     return record, path, report
+
+
+def seal_refusal(root, bus, owner, positions, evidence, run_id, human, error):
+    """Seal the captures of a refused map; the sealed directory is the refusal record.
+
+    Writes no exit record and edits no mapping. Called by the CLI after `record_map` raises
+    CaptureRefusal or JointMapUnidentifiable; `record_map` itself never writes on refusal."""
+    root = Path(root)
+    binding = unit_binding(root, bus.removeprefix("follower_"))
+    payload = {
+        "refusal": {"class": type(error).__name__, "message": str(error)},
+        "captured_positions": {
+            pose["name"]: q for pose, q in zip(owner["poses"], positions, strict=True)
+        },
+        "binding": binding,
+        "diagnostics": error.report if isinstance(error, JointMapUnidentifiable) else None,
+        "run_id": run_id,
+        "supervising_human": human,
+        "recorded_at_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    seal_measurement(
+        Path(evidence),
+        {REFUSAL: payload, "owner_measurements.json": owner},
+        {
+            "joint_map_rules.yaml": root / RULES,
+            "calibration.json": root / "calibration" / (binding["arm_id"] + ".json"),
+        },
+    )
 
 
 def require_identified_unit(root, side, unit: UnitMap):

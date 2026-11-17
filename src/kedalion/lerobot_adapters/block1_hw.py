@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,6 +28,7 @@ from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.gate import require_energize
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.evidence.canonical import canonical_json_bytes
+from kedalion.exit_criteria import RUN_ID_PATTERN, exit_record_path, load_exit_record
 from kedalion.lerobot_adapters.feetech_bus import LeRobotMotorBus, open_feetech_bus
 from kedalion.lerobot_adapters.torque_hw import beating
 from kedalion.lerobot_adapters.torque_hw import follower as _joint_map_follower
@@ -156,7 +158,14 @@ def readback(args) -> int:
 
 def joint_map(args) -> int:
     """Read-only, torque-off reference capture before EEM; no register writes or goal sends."""
-    from kedalion.bringup.joint_map import owner_measurements, record_map
+    from kedalion.bringup.joint_map import (
+        CaptureRefusal,
+        criterion,
+        owner_measurements,
+        record_map,
+        seal_refusal,
+    )
+    from kedalion.sim.identification import JointMapUnidentifiable
     from kedalion.sim.model import MOTORS
 
     root = Path(args.root)
@@ -169,6 +178,20 @@ def joint_map(args) -> int:
         session_id=args.session_id,
         tier="acceptance",
     )
+    # Refuse before the heartbeat link, the follower or any placement prompt opens.
+    evidence = Path(args.evidence_dir)
+    exit_path = exit_record_path(root, criterion(args.bus.removeprefix("follower_")))
+    if evidence.exists():
+        refusal = f"--evidence-dir {evidence.as_posix()} already exists; it must be new"
+    elif not re.fullmatch(RUN_ID_PATTERN, args.run_id):
+        refusal = f"--run-id {args.run_id!r} does not match {RUN_ID_PATTERN}"
+    elif exit_path.is_file() and load_exit_record(exit_path).outcome == "PASS":
+        refusal = f"{exit_path.name} already holds a PASS; a passed row is final"
+    else:
+        refusal = None
+    if refusal:
+        print(f"REFUSED {refusal}")
+        return 2
     positions = []
     with beating(root) as link:
         raw, bus, codec = _joint_map_follower(root, args.bus)
@@ -188,15 +211,20 @@ def joint_map(args) -> int:
                 positions.append({name + ".pos": value for name, value in values.items()})
         finally:
             raw.disconnect(disable_torque=False)
-    record, path, report = record_map(
-        root,
-        args.bus,
-        owner,
-        positions,
-        Path(args.evidence_dir),
-        args.run_id,
-        args.supervising_human,
-    )
+    try:
+        record, path, report = record_map(
+            root, args.bus, owner, positions, evidence, args.run_id, args.supervising_human
+        )
+    except (CaptureRefusal, JointMapUnidentifiable) as error:
+        seal_refusal(
+            root, args.bus, owner, positions, evidence, args.run_id, args.supervising_human, error
+        )
+        reason = str(error).partition("; second-best candidate=")[0]
+        print(
+            f"REFUSED {reason}; captures sealed in {evidence.as_posix()}; "
+            "no exit record written; rerun with a new --evidence-dir"
+        )
+        return 2
     for pose, error in zip(owner["poses"], report["residuals_mm"], strict=True):
         print(f"{pose['name']}: FK residual {error:.6f} mm")
     print(f"{record.outcome} {path.as_posix()}")

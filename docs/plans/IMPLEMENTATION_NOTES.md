@@ -1,4 +1,4 @@
-Next: Run 7 P0 item 2 (R7.2, post-capture refusals); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 item 3 (R7.3, duplicate rule ignores the jaw); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3620,3 +3620,54 @@ in 90.34s; public text: 0 problem(s); diff check clean. No existing fixture chan
 `fit_body_map`-level 8 + 8 test is unchanged. These are sim-only fixtures; no physical
 joint-map measurement exists. Next blocker: Run 7 P0 item 2 (post-capture refusals lose
 captures); the physical joint-map measurement remains an owner procedure at step 16.
+
+### P0-2 — Seal captures on refusal, with no exit record
+
+Why (owner Run 7 plan, item 2): a post-capture refusal in `record_map` (diversity, wrist
+reference or sign/excitation unidentifiable) raised before anything was written, so the
+supervised torque-off captures were lost and the row could be retried without a trace.
+
+Change:
+
+- `CaptureRefusal(ValueError)` in `kedalion.bringup.joint_map`, raised by the
+  validation-variation, extension-pan and duplicate checks of `validate_captured_postures` and
+  by `record_map`'s wrist_flex opposite-sides check. The finite/complete readings, positions
+  count and gripper calibration-span checks stay plain `ValueError`. `JointMapUnidentifiable`
+  stays in `kedalion.sim.identification` (no circular import).
+- `fit_body_map` diagnostics now also carry `best_candidate` (`signs`, `offsets_rad`); the
+  exception message is unchanged.
+- `seal_refusal` in `joint_map.py`, called by `block1_hw.joint_map` only after `record_map`
+  raises `CaptureRefusal` or `JointMapUnidentifiable`, seals `joint_map_refusal.json`
+  (`refusal`, `captured_positions` by pose name, `binding` from `unit_binding`,
+  `diagnostics` = `e.report` or null, `run_id`, `supervising_human`, `recorded_at_utc`) with
+  the parsed `owner_measurements.json` snapshot, `joint_map_rules.yaml` and
+  `calibration.json`. No `engine` key yet (item 4 adds it). The CLI prints
+  `REFUSED <reason>; captures sealed in <dir>; no exit record written; rerun with a new
+  --evidence-dir` (reason = text before "; second-best candidate=") and returns 2. No exit
+  record, no mapping edit, no freeze. `record_map` called directly still writes nothing on
+  refusal (existing assertions unchanged).
+- Pre-capture refusals in the CLI, after `require_energize` and before `beating`: existing
+  `--evidence-dir`, `--run-id` failing `re.fullmatch(RUN_ID_PATTERN, ...)`, or an existing PASS
+  exit record for the side. Each prints `REFUSED <condition>`, writes nothing and returns 2.
+  No new CLI arguments.
+
+Tests (`tests/unit/bringup/test_joint_map_capture.py`): a module-level `cli_capture` helper
+reuses the existing CLI test's mocks (per-pose `Present_Position`, no FakeBus; the original
+test is unchanged). New: CLI sign refusal built like the held-out sign-tie sim test (only
+held-out targets reprojected) returns 2, seals a verifying bundle with `best_candidate`;
+validation-variation and wrist-reference refusals seal with null diagnostics; three
+pre-capture refusals with `events == ["acceptance"]`, no prompt and the tree unchanged; a NaN
+reading still raises plain `ValueError` with nothing sealed; a residual > 15 mm still seals,
+records FAIL and returns 1; `record_map` raises `CaptureRefusal` for the four refusal checks
+and plain `ValueError` for the span check.
+
+Red: the red run of the new tests was made before the source change in an earlier session;
+its output summary was not retained in the continuation note, so no red count is recorded
+here. A later run, after the source change, gave `3 failed, 49 passed`: the new helper
+compared `captured_positions` key order, but canonical JSON sorts keys. The test now compares
+the pose-name set and count. Green: `52 passed in 19.46s`. `test_block1_tier.py`: 25 passed
+(the pre-EEM gate test still reaches the gate unchanged); `tests/sim/test_joint_map_identification.py`:
+16 passed; `ruff check`: All checks passed!; fast suite: 1394 passed, 2 deselected in 99.02s.
+These are sim-only fixtures and mocks; no physical joint-map measurement exists. Next
+blocker: Run 7 item 3 (duplicate rule ignores the jaw); the physical joint-map measurement remains
+an owner procedure at step 16.

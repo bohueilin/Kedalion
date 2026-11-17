@@ -601,3 +601,268 @@ def test_eight_plus_eight_records_pass_through_record_map(root, planted):
     assert record.outcome == "PASS"
     assert "8 fit and 8 held-out poses" in report["label"]
     assert record.label == report["label"]
+
+
+def cli_capture(root, monkeypatch, owner, captured, *, nan=False, **overrides):
+    """The torque-off capture mocks of the CLI test above, returning the device-free CLI call.
+
+    `captured` holds the per-pose calibrated readings the follower reports; `owner` is the
+    observation file. Every pose reads a different Present_Position (no FakeBus)."""
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=None))
+    monkeypatch.setitem(sys.modules, "serial.tools", SimpleNamespace(list_ports=None))
+    from kedalion.lerobot_adapters import block1_hw as target
+    from kedalion.safety.units import RawCodec
+
+    source = root / "owner.json"
+    source.write_text(json.dumps(owner))
+    args = SimpleNamespace(
+        root=str(root),
+        bus="follower_left",
+        measurements=str(source),
+        evidence_dir=str(root / "evidence"),
+        run_id="map-left",
+        session_dir=str(root / "session"),
+        session_id="s1",
+        supervising_human="Supervisor",
+    )
+    for key, value in overrides.items():
+        setattr(args, key, value)
+    events, prompts = [], []
+    monkeypatch.setattr(target, "require_energize", lambda *a, **kw: events.append(kw["tier"]))
+    codec = RawCodec.from_lerobot_calibration(CALIBRATION)
+
+    class Bus:
+        index = 0
+
+        def sync_read(self, register, motors):
+            events.append(register)
+            if register == "Torque_Enable":
+                return dict.fromkeys(motors, 0)
+            value = codec.encode(
+                {k.removesuffix(".pos"): v for k, v in captured[self.index].items()}
+            )
+            if nan:
+                value["elbow_flex"] = float("nan")
+            self.index += 1
+            return value
+
+        def sync_write(self, *a, **kw):
+            pytest.fail("joint-map is strictly read-only")
+
+    @contextmanager
+    def paused():
+        yield
+
+    @contextmanager
+    def beating(_):
+        events.append("beating")
+        yield SimpleNamespace(paused=paused)
+
+    def follower(*a):
+        events.append("follower")
+        return SimpleNamespace(disconnect=lambda **kw: events.append("disconnect")), Bus(), codec
+
+    monkeypatch.setattr(target, "beating", beating)
+    monkeypatch.setattr(target, "_joint_map_follower", follower, raising=False)
+    monkeypatch.setattr("builtins.input", lambda *a: prompts.append(a) or "")
+    return lambda: target.joint_map(args), events, prompts
+
+
+def assert_refusal_sealed(root, capsys, owner, before, *, refusal, reason):
+    from kedalion.bringup.evidence import run_verifier
+    from kedalion.bringup.joint_map import unit_binding
+
+    out = capsys.readouterr().out
+    line = f"REFUSED {reason}"
+    assert line in out
+    assert "; captures sealed in " in out and "no exit record written" in out
+    assert "rerun with a new --evidence-dir" in out
+    assert "second-best candidate=" not in out
+    assert run_verifier(root, root / "evidence") == 0
+    sealed = json.loads((root / "evidence/joint_map_refusal.json").read_bytes())
+    assert sealed["refusal"]["class"] == refusal
+    assert sealed["refusal"]["message"].startswith(reason)
+    # Canonical JSON sorts keys, so compare the pose names as a set.
+    assert set(sealed["captured_positions"]) == {p["name"] for p in owner["poses"]}
+    assert len(sealed["captured_positions"]) == len(owner["poses"])
+    assert sealed["binding"] == unit_binding(root, "left")
+    assert "engine" not in sealed  # Run 7 item 4 adds it beside binding
+    assert (sealed["run_id"], sealed["supervising_human"]) == ("map-left", "Supervisor")
+    assert sealed["recorded_at_utc"].endswith("Z")
+    assert json.loads((root / "evidence/owner_measurements.json").read_bytes()) == owner
+    for name in ("joint_map_rules.yaml", "calibration.json"):
+        assert (root / "evidence" / name).is_file()
+    assert not (root / "evidence/joint_map.json").exists()
+    assert not (root / "exit/block1-17-joint-map-left.json").exists()
+    assert (root / "configs/sim/joint_mapping.yaml").read_bytes() == before
+    return sealed
+
+
+def test_cli_sign_refusal_seals_captures_and_best_candidate_without_exit_record(
+    root, planted, monkeypatch, capsys
+):
+    from tests.sim.test_joint_map_identification import reproject
+
+    model, _, unit, poses = planted
+    # As in the held-out sign-tie sim test: only held-out targets are reprojected.
+    alternate = unit.model_dump()
+    for name, sign, offset in zip(
+        ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex"),
+        (1.0, -1.0, 1.0, 1.0),
+        (-0.0215960205, 2.1781192660, 2.8437763239, -3.2712892521),
+        strict=True,
+    ):
+        alternate[name] = {"scale": sign, "offset_rad": offset}
+    reproject(model, type(unit).model_validate(alternate), [p for p in poses if p["validation"]])
+    owner = owner_input(unit, poses)
+    before = (root / "configs/sim/joint_mapping.yaml").read_bytes()
+    run, _, _ = cli_capture(root, monkeypatch, owner, [p["q"] for p in poses])
+    assert run() == 2
+    sealed = assert_refusal_sealed(
+        root,
+        capsys,
+        owner,
+        before,
+        refusal="JointMapUnidentifiable",
+        reason="sign unidentifiable",
+    )
+    best = sealed["diagnostics"]["best_candidate"]
+    assert set(best) == {"signs", "offsets_rad"}
+    assert (
+        set(best["signs"])
+        == set(best["offsets_rad"])
+        == {
+            "shoulder_pan",
+            "shoulder_lift",
+            "elbow_flex",
+            "wrist_flex",
+        }
+    )
+    assert "second_best_candidate" in sealed["diagnostics"]
+
+
+@pytest.mark.parametrize("bad", ["validation-variation", "wrist-reference"])
+def test_cli_capture_refusals_seal_captures_with_null_diagnostics(
+    root, planted, monkeypatch, capsys, bad
+):
+    _, _, unit, poses = planted
+    captured = [dict(p["q"]) for p in poses]
+    if bad == "validation-variation":
+        for pose, q in zip(poses, captured, strict=True):
+            if pose["validation"]:
+                q["elbow_flex.pos"] = 0.0
+        reason = "validation readings must vary for elbow_flex (D-P)"
+    else:
+        captured[2]["wrist_flex.pos"] = captured[1]["wrist_flex.pos"]
+        reason = "wrist_flex reference readings must be on opposite sides of zero"
+    owner = owner_input(unit, poses)
+    before = (root / "configs/sim/joint_mapping.yaml").read_bytes()
+    run, _, _ = cli_capture(root, monkeypatch, owner, captured)
+    assert run() == 2
+    sealed = assert_refusal_sealed(
+        root, capsys, owner, before, refusal="CaptureRefusal", reason=reason
+    )
+    assert sealed["refusal"]["message"] == reason
+    assert sealed["diagnostics"] is None
+
+
+@pytest.mark.parametrize("condition", ["existing-evidence", "malformed-run-id", "existing-pass"])
+def test_cli_refuses_before_capture_without_writing(
+    root, planted, monkeypatch, capsys, request, condition
+):
+    _, _, unit, poses = planted
+    overrides = {}
+    if condition == "existing-evidence":
+        (root / "evidence").mkdir()
+        (root / "evidence/keep.txt").write_text("earlier")
+        expected = "--evidence-dir"
+    elif condition == "malformed-run-id":
+        overrides["run_id"] = "Map_Left"
+        expected = "--run-id"
+    else:
+        request.getfixturevalue("measured")
+        overrides["evidence_dir"] = str(root / "evidence-2")
+        expected = "PASS"
+    run, events, prompts = cli_capture(
+        root, monkeypatch, owner_input(unit, poses), [p["q"] for p in poses], **overrides
+    )
+    before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*"))
+    assert run() == 2
+    out = capsys.readouterr().out
+    assert out.startswith("REFUSED ") and expected in out
+    assert events == ["acceptance"]
+    assert prompts == []
+    assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*")) == before
+    if condition == "existing-evidence":
+        assert (root / "evidence/keep.txt").read_text() == "earlier"
+
+
+def test_cli_nonfinite_reading_raises_plain_value_error_without_sealing(root, planted, monkeypatch):
+    from kedalion.bringup.joint_map import CaptureRefusal
+
+    _, _, unit, poses = planted
+    run, _, _ = cli_capture(
+        root, monkeypatch, owner_input(unit, poses), [p["q"] for p in poses], nan=True
+    )
+    with pytest.raises(ValueError, match="finite calibrated") as caught:
+        run()
+    assert not isinstance(caught.value, CaptureRefusal)
+    assert not (root / "evidence").exists()
+
+
+def test_cli_fail_still_seals_and_records_fail(root, planted, monkeypatch, capsys):
+    from kedalion.bringup.evidence import run_verifier
+    from kedalion.exit_criteria import load_exit_record
+
+    _, _, unit, poses = planted
+    owner = owner_input(unit, poses)
+    owner["poses"][0]["gripper_position_m"] = [4.0, 4.0, 4.0]
+    before = (root / "configs/sim/joint_mapping.yaml").read_bytes()
+    run, _, _ = cli_capture(root, monkeypatch, owner, [p["q"] for p in poses])
+    assert run() == 1
+    record = load_exit_record(root / "exit/block1-17-joint-map-left.json")
+    assert record.outcome == "FAIL"
+    assert record.measured_value > 15
+    assert run_verifier(root, root / "evidence") == 0
+    assert not (root / "evidence/joint_map_refusal.json").exists()
+    assert (root / "configs/sim/joint_mapping.yaml").read_bytes() == before
+    last = capsys.readouterr().out.rstrip().splitlines()[-1]
+    assert last.startswith("FAIL ") and last.endswith("exit/block1-17-joint-map-left.json")
+
+
+@pytest.mark.parametrize(
+    "bad", ["validation-variation", "extension-pan", "duplicate", "wrist-reference", "span"]
+)
+def test_record_map_capture_refusal_class_and_plain_value_errors(root, planted, bad):
+    from kedalion.bringup.joint_map import CaptureRefusal, record_map
+
+    _, _, unit, poses = planted
+    if bad == "validation-variation":
+        for pose in poses:
+            if pose["validation"]:
+                pose["q"]["shoulder_lift.pos"] = 0.0
+    elif bad == "extension-pan":
+        for pose in poses:
+            if not pose["validation"] and pose.get("extension"):
+                pose["q"]["shoulder_pan.pos"] = 0.0
+    elif bad == "duplicate":
+        poses[12]["q"] = dict(poses[0]["q"])
+    elif bad == "wrist-reference":
+        poses[2]["q"]["wrist_flex.pos"] = poses[1]["q"]["wrist_flex.pos"]
+    else:
+        path = root / "calibration/kd_follower_left.json"
+        calibration = json.loads(path.read_bytes())
+        calibration["gripper"].update(range_min=1000, range_max=1000)
+        path.write_text(json.dumps(calibration))
+    with pytest.raises(ValueError) as caught:
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert isinstance(caught.value, CaptureRefusal) is (bad != "span")
+    assert not (root / "bad").exists()

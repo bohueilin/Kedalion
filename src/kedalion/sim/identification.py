@@ -198,6 +198,10 @@ def fit_body_map(model, poses, initial, *, wrist_roll_marks_deg, max_residual_mm
         "validation_residuals_mm": (
             np.linalg.norm(best_validation_error.reshape(-1, 3), axis=1) * 1000
         ).tolist(),
+        "best_candidate": {
+            "signs": dict(zip(FIT_MOTORS, signs.tolist(), strict=True)),
+            "offsets_rad": dict(zip(FIT_MOTORS, offsets.tolist(), strict=True)),
+        },
         "second_best_candidate": second_report,
         "alternative_candidates": alternatives,
     }
