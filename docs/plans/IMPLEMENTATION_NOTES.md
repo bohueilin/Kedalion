@@ -3983,3 +3983,53 @@ must become INVALID (a gate-policy change); and whether agreement statistics (pe
 Cohen's κ, per the design) are computed from the seals. No such statistic or threshold was added.
 Next blocker: the owner's D-15 staffing decision and disclosure text before the step-40 spec
 freeze; physical evaluation remains unexecuted.
+
+### F-05 (timing) — report-only moving-rollout timing per tick class
+
+Why (design review F-05, owner Run 7 plan): the v3 promotion gate times a hold-still stub source
+and a SHADOW source with separate denominators. Nothing reported the latency of a real moving
+rollout, or whether ticks that request a chunk refill, read telemetry, or do both are slower.
+The review asks for this data before anyone claims the two sources add up to moving autonomy.
+
+Change:
+
+- `PolicyFeed` marks each fed tick with `refill_requested` (true only when it actually sent a
+  request this tick) through an optional `mark` hook. `SidecarRobot.mark` adds the field to the
+  current sidecar tick, and `KedalionGuarded.mark` forwards it. A robot without `mark` behaves as
+  before.
+- `eval_bundle.rollout_timing(ticks)` reads one rollout's own sidecar. Latency uses the window
+  `t_loop_start..t_send_end`, the same window as the v3 sources. Each tick goes to one class:
+  `plain`, `refill`, `telemetry` or `both`. A tick with missing or inconsistent timestamps, no
+  refill mark (legacy sidecars) or no telemetry field is counted under a named `unknown` reason.
+  It is never imputed. Each class keeps `n` (its denominator), the raw latencies and nearest-rank
+  p50/p99. Empty classes report `None`.
+- `rollout_record` stores the result as `timing`, or `None` when the sidecar is absent.
+  `assemble_eval_bundle` writes `rollout_timing.jsonl` (block, order, sidecar, sidecar SHA-256
+  and timing for each evaluation and A/A slot). The bundle seal covers this file. It is not a
+  `POST_SESSION_FILES` input, so the post-session verdict ignores it. A verifier can recompute the
+  tails from the bundled raw latencies. The sidecar SHA-256 ties them to the rollout's sidecar.
+- The v3 promotion thresholds, both timing sources and their denominators, and the post-session
+  gates are unchanged. No new pass rule was added.
+
+Tests: 1 new in `tests/unit/bringup/test_policy_feed.py`
+(`test_each_fed_tick_records_whether_it_requested_a_refill`). 1 new in
+`tests/unit/bringup/test_eval_bundle.py`
+(`test_rollout_timing_is_reported_per_tick_class_and_replayable_from_the_bundle`). That test
+covers classes, denominators and unknown counts. It also checks that the verdict is still
+PROVEN, that the tails can be recomputed from `rollout_timing.jsonl`, and that the file appears
+in `SHA256SUMS`. Red: the
+policy-feed test failed because no tick carried a refill mark yet. The bundle test failed with
+`KeyError: 'timing'`. Green: eval bundle 26 passed; policy feed 16 passed; sidecar robot 22,
+guarded robot 8 and selftest 15 passed (unchanged); `ruff check` passed and format check is clean.
+No existing assertion was changed.
+
+What this proves and what it does not: the fields are computed correctly from fake sidecars.
+No moving-rollout latency has been measured. No physical or timing claim follows from these
+tests. The latencies use the host monotonic clock. They exclude servo motion and USB transport
+time beyond `t_send_end`.
+
+Open choices (owner, not decided here): whether a post-session or promotion rule should read
+these per-class tails, and which thresholds and minimum per-class `n` it would use (a new
+numerical gate); whether legacy sidecars without the refill mark stay report-only `unknown`.
+Next blocker: a supervised moving rollout on the rig to produce the first real per-class
+samples. That is an owner-run device measurement, not executed here.

@@ -48,6 +48,7 @@ from kedalion.experiments.spec import (
 from kedalion.gates.episode_qa import EpisodeQAConfig
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.post_session import evaluate_post_session
+from kedalion.stats import percentile_nearest_rank
 
 ROLLOUTS = "rollouts"
 SEALED = "assignment.sealed.json"
@@ -70,6 +71,48 @@ def next_rollout_sidecar(session_dir: Path) -> Path:
     return folder / f"rollout_{k:06d}.jsonl"
 
 
+TIMING_CLASSES = ("plain", "refill", "telemetry", "both")
+
+
+def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """F-05, report-only: per-tick latency (t_loop_start to t_send_end, the same window as the
+    v3 promotion sources) of one rollout's own sidecar, split by tick class: a refill request
+    (PolicyFeed's refill_requested mark), a telemetry read, both, or neither. Every tick lands in
+    exactly one class or one unknown reason; a missing sample is never imputed. The raw latencies
+    are kept so a verifier can rederive the nearest-rank tails. No gate reads this."""
+    latency: dict[str, list[int]] = {name: [] for name in TIMING_CLASSES}
+    unknown = {"no_refill_mark": 0, "no_telemetry_field": 0, "no_timing": 0}
+    for tick in ticks:
+        start, end = tick.get("t_loop_start"), tick.get("t_send_end")
+        refill = tick.get("refill_requested")
+        if not all(type(v) is int for v in (start, end)) or end < start:
+            unknown["no_timing"] += 1
+        elif not isinstance(refill, bool):
+            unknown["no_refill_mark"] += 1
+        elif "telemetry" not in tick:
+            unknown["no_telemetry_field"] += 1
+        else:
+            telemetry = tick["telemetry"] is not None
+            name = ("plain", "refill", "telemetry", "both")[refill + 2 * telemetry]
+            latency[name].append(end - start)
+    return {
+        "report_only": True,
+        "window": "t_loop_start..t_send_end",
+        "percentile_method": "nearest-rank",
+        "ticks": len(ticks),
+        "unknown": unknown,
+        "classes": {
+            name: {
+                "n": len(values),
+                "latency_ns": values,
+                "p50_ms": percentile_nearest_rank(values, 0.50) / 1e6 if values else None,
+                "p99_ms": percentile_nearest_rank(values, 0.99) / 1e6 if values else None,
+            }
+            for name, values in latency.items()
+        },
+    }
+
+
 def rollout_record(
     root: Path,
     slot: Mapping[str, Any],
@@ -84,9 +127,11 @@ def rollout_record(
     holds: set[str] = set()
     streaming = clamped_ticks = 0
     present = Path(sidecar).is_file()
+    ticks: list[dict[str, Any]] = []
     if present:
         for line in Path(sidecar).read_text(encoding="utf-8").splitlines():
             tick = json.loads(line)
+            ticks.append(tick)
             flags = tick.get("flags", [])
             stopped = any(f.startswith("HOLD_") or f in STOPS or f == "NO_ACTION" for f in flags)
             if tick.get("a_raw") and tick.get("t_send_end") is not None and not stopped:
@@ -127,6 +172,7 @@ def rollout_record(
         "max_motor_temp_c": max(temps) if temps else None,
         "hold_flags": sorted(holds),
         "calibration_hash": rig_calibration_hash(root),
+        "timing": rollout_timing(ticks) if present else None,  # F-05, report-only
     }
 
 
@@ -327,6 +373,18 @@ def write_eval_bundle(
     (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(spec))
     _write_jsonl(bundle_dir / "rollouts.jsonl", rollouts)
     _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
+    _write_jsonl(  # F-05: report-only; not a POST_SESSION_FILES input, sealed with the bundle
+        bundle_dir / "rollout_timing.jsonl",
+        [
+            {"block": block, "order": slot["order"]}
+            | {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
+            for block, folder, grades in (
+                ("evaluation", evidence_dir, grades_path),
+                ("aa", aa_evidence_dir, aa_grades_path),
+            )
+            for slot, record, _ in _joined(folder, grades)
+        ],
+    )
     spec_sha256 = sha256_hex(Path(spec_path).read_bytes())
     steps = [
         {"step": "input", "block": "spec", "file": Path(spec_path).name, "sha256": spec_sha256},

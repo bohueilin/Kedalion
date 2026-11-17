@@ -1,3 +1,4 @@
+import json
 import math
 from pathlib import Path
 
@@ -110,6 +111,24 @@ def test_the_committed_chunk_plays_and_refills_below_the_threshold(
     assert [s.played for s in steps] == [False] + [True] * 39  # tick 0 waits for the first chunk
     assert link.requests == [0, 12, 24, 36] and reactions(supervisor) == []
     assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}
+
+
+def test_each_fed_tick_records_whether_it_requested_a_refill(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    # F-05: the request is made between t_loop_start and t_send_end, so the sidecar has to say
+    # which ticks carried one before per-class latency can be reported from a rollout.
+    from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+
+    side = SidecarRobot(fake_bimanual, 1, 30, ["Present_Temperature"], clock=step_clock)
+    path = tmp_path / "rollout_000000.jsonl"
+    side.open_sidecar(path, "rollout", 0)
+    robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    steps = run(feed, robot, 14)
+    ticks = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [t["tick"] for t in ticks] == [s.tick for s in steps]
+    assert [t["refill_requested"] for t in ticks] == [s.requested for s in steps]
+    assert [t["tick"] for t in ticks if t["refill_requested"]] == link.requests == [0, 12]
 
 
 def test_a_stalled_policy_plays_the_chunk_out_then_holds_at_the_deadline(

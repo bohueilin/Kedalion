@@ -191,6 +191,9 @@ class PolicyFeed:
             requested = self.link.request(tick, self.payload(obs), stall_s, probe=probe)
             if requested and self._first_request is None:
                 self._first_request = tick
+        mark = getattr(robot, "mark", None)  # F-05: the tick's timing class, report-only
+        if mark is not None:
+            mark(refill_requested=requested)
         if action is None:
             robot.hold_tick()
         else:

@@ -421,6 +421,61 @@ def test_grade_seals_are_hashed_in_and_a_post_unblinding_seal_is_refused(root):
     assert not (root / "b2").exists()
 
 
+def test_rollout_timing_is_reported_per_tick_class_and_replayable_from_the_bundle(root):
+    # F-05: report-only latency per tick class from the rollout's own sidecar; no gate reads it.
+    from kedalion.bringup.eval_bundle import rollout_record
+    from kedalion.stats import percentile_nearest_rank
+
+    sidecar = root / "session/sidecar/rollout_000000.jsonl"
+    sidecar.parent.mkdir(parents=True)
+    temps = {"Present_Temperature": {"left/elbow_flex": 40}}
+
+    def tick(k, ms, refill, telemetry):
+        row = {"tick": k, "t_loop_start": k * 33_000_000, "telemetry": telemetry, "flags": []}
+        row |= {} if ms is None else {"t_send_end": k * 33_000_000 + ms * 1_000_000}
+        return row | ({} if refill is None else {"refill_requested": refill})
+
+    ticks = [tick(0, 9, True, temps), tick(1, 4, False, None), tick(2, 5, False, None)]
+    ticks += [tick(3, 7, True, None), tick(4, 6, False, temps), tick(5, None, False, None)]
+    ticks += [tick(6, 3, None, None)]  # a legacy tick without the refill mark
+    sidecar.write_text("".join(json.dumps(t) + "\n" for t in ticks))
+    slot = {"order": 0, "bundle": 0, "ic_id": "ic-00", "alias": "alias-a"}
+    timing = rollout_record(root, slot, CKPT, "s", "2026-01-01T00:00:00Z", 0, sidecar)["timing"]
+    assert timing["report_only"] is True and timing["ticks"] == 7
+    assert timing["unknown"] == {"no_refill_mark": 1, "no_telemetry_field": 0, "no_timing": 1}
+    classes = timing["classes"]
+    assert {c: classes[c]["latency_ns"] for c in classes} == {
+        "plain": [4_000_000, 5_000_000],
+        "refill": [7_000_000],
+        "telemetry": [6_000_000],
+        "both": [9_000_000],
+    }
+    assert (classes["plain"]["p50_ms"], classes["plain"]["p99_ms"]) == (4.0, 5.0)
+    assert sum(c["n"] for c in classes.values()) + sum(timing["unknown"].values()) == 7
+
+    blocks, ics = evaluated_blocks(root)
+    path = blocks["evidence_dir"] / "rollouts/slot_000.json"
+    saved = json.loads(path.read_bytes())
+    path.write_text(json.dumps(saved | {"timing": timing}))
+    bundle = root / "timing-bundle"
+    verdict = write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    assert verdict["verdict"] == "PROVEN"  # reporting does not alter G3's rule
+    rows = [json.loads(line) for line in (bundle / "rollout_timing.jsonl").read_text().splitlines()]
+    first = next(r for r in rows if (r["block"], r["order"]) == ("evaluation", 0))
+    assert first["sidecar_sha256"] == saved["sidecar_sha256"]
+    for name, cls in first["timing"]["classes"].items():  # a verifier rederives the tails
+        assert cls["p99_ms"] == percentile_nearest_rank(cls["latency_ns"], 0.99) / 1e6, name
+    others = [r for r in rows if r is not first]
+    assert others and all(r["timing"]["classes"]["both"]["p99_ms"] is None for r in others)
+    assert "rollout_timing.jsonl" in (bundle / "SHA256SUMS").read_text()  # sealed with the rest
+
+
 def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
     from kedalion.bringup.eval_bundle import rollout_record
 

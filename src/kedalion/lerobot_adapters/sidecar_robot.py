@@ -186,6 +186,11 @@ class SidecarRobot:
         self._note_raw = raw
         self._note_flags = list(flags)
 
+    def mark(self, **fields: Any) -> None:
+        """Add fields to the current tick before it is written (F-05: refill_requested)."""
+        if self._pending:
+            self._pending.update(fields)
+
     @property
     def pending_tick(self) -> dict[str, Any] | None:
         """The current observation, available to the guard before any goal is written."""

@@ -265,6 +265,12 @@ class GuardedRobot:
         self._t_fresh = now
         return self._apply(proposed)
 
+    def mark(self, **fields: Any) -> None:
+        """Pass tick fields to an inner SidecarRobot; a robot without one records nothing."""
+        mark = getattr(self.inner, "mark", None)
+        if mark is not None:
+            mark(**fields)
+
     def hold_tick(self) -> dict[str, Any]:
         """A tick without a fresh action: deadline and grace checks, then q_hold (or PARK)."""
         if self._supervisor is not None and self._t_fresh is not None:
