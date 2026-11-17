@@ -1,4 +1,4 @@
-Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade) and N3 (grading proof retained and re-verified in the bundle) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade), N3 (grading proof retained and re-verified in the bundle) and N4 (malformed grading inputs refused without tracebacks) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -4230,3 +4230,48 @@ as pre-Run 8 legacy; distinguishing that from a genuine old bundle needs an exte
 authenticity record, which is not decided here. Whether historical unsealed grading should be
 prohibited is not decided; LEGACY_UNSEALED stays a declared status. Next blocker: none for N3
 in software.
+
+### N4 — Malformed grading inputs produce structured refusals
+
+Why (source inspection of `grade_seal.verify_grade_seals`, `_read_seals`, `seal_grades` and
+`eval_cli.seal_grader`/`summarize`): the unblinding record, seals and reconciled grades were
+read with lenient `json.loads` (duplicate keys kept the last value, NaN accepted), so a
+malformed record raised a traceback instead of a refusal; seal time was compared to the
+unblinding time as strings ("11:00:00.5Z" sorted before "11:00:00Z"); a stamp with an offset,
+an impossible date or no stamp at all was accepted; `order: false` matched slot 0; the
+`seal-grades` CLI parsed rows outside its refusal handler and reported a second seal as a raw
+OS error.
+
+Change (`grade_seal.py`, `eval_cli.py`):
+
+- `utc_instant` parses the strict UTC stamp form used by the experiment spec (`...Z`,
+  optional microseconds) and returns None otherwise; seal and unblinding times are compared
+  as instants. `seal_grades` and `record_unblinding` refuse a non-strict stamp before writing.
+- `parse_grade_rows` (strict JSON, one object per line) replaces the CLI's private parser
+  and is used by `seal-grades`, `summarize` and the verifier's reconciled-grades read.
+- `_read_unblinding` refuses a record that is not strict JSON, not an object, has keys other
+  than the three `record_unblinding` writes, lacks a strict unblinding stamp, or whose
+  `grade_seals` is not a map of `<grader>.json` names to SHA-256 hex. `unblinding_failures`
+  applies it, so a `summarize` retry over a malformed record refuses and leaves it unchanged.
+- Seals are read strictly; a non-label grader id or a missing/non-strict `sealed_at_utc` is
+  INVALID. An unreadable or malformed `schedule.json` is INVALID, not a traceback. Rows whose
+  `order` is not an integer (a bool is not) are refused.
+- `seal_grades` refuses an existing seal as "already sealed" before reading the schedule and
+  keeps the exclusive-create write; `seal-grades` exits 2 with `NOT SEALED` for unreadable,
+  non-object, duplicate-key or missing grade files and writes nothing.
+
+Tests (`tests/unit/bringup/test_grade_seal.py`, Run 8 N4 section): library and both CLIs
+(`grade_seal` verifier and `eval_cli seal-grades`/`summarize`). Red: 30 failed, 28 passed (the
+retained log shows tracebacks, for example `AttributeError` on a `[1, 2]` row in
+`seal-grades`, a duplicate-key file sealed with exit 0, and `NOT SEALED [Errno 17] File
+exists`). The malformed-unblinding nodeid alone: 8 failed. Already passing before the change
+and kept as regressions: missing versus zero `duration_s` is distinguished, and a seal with a
+NaN duration or non-JSON/non-object content was already INVALID. After implementation the new
+bool-order test was reordered (it tried to seal after unblinding, so the refusal it hit was
+"grades cannot be sealed after unblinding"); it now tries to seal the bool-order rows first.
+The reordered form was not separately run red. Green: 58 passed; full
+suite 1496 passed, 2 deselected. No existing assertion changed.
+
+What this does not show: a structured refusal is not an authenticity claim; stamps are
+self-reported. The post-session bundle reader keeps its own layout refusal for an unreadable
+retained unblinding record. Next blocker: none for N4 in software.

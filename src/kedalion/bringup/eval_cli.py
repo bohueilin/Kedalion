@@ -41,6 +41,7 @@ from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.grade_seal import (
     UNBLINDING,
     GradeSealError,
+    parse_grade_rows,
     record_unblinding,
     seal_grades,
     unblinding_failures,
@@ -198,27 +199,14 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
 
 def seal_grader(args: argparse.Namespace) -> int:
     """F-06: one grader's own per-slot grades, sealed before unblinding (grade_seal)."""
-    rows = [json.loads(line) for line in Path(args.grades).read_text(encoding="utf-8").splitlines()]
-    try:
+    try:  # Run 8 N4: strict rows (no duplicate keys, NaN or Infinity); refused, not raised
+        rows = parse_grade_rows(Path(args.grades).read_bytes())
         path = seal_grades(Path(args.evidence_dir), args.grader_id, rows)
     except (OSError, GradeSealError) as error:
         print(f"NOT SEALED {error}")
         return 2
     print(f"sealed {path.parent.name}/{path.name} ({len(rows)} slots)")
     return 0
-
-
-def _grade_rows(content: bytes) -> list[dict]:
-    rows = []
-    for number, line in enumerate(content.decode("utf-8").splitlines(), start=1):
-        try:
-            row = json.loads(line)
-        except ValueError as error:
-            raise GradeSealError(f"grades line {number}: not JSON") from error
-        if not isinstance(row, dict):
-            raise GradeSealError(f"grades line {number}: not a JSON object")
-        rows.append(row)
-    return rows
 
 
 def _refuse(failures: list[str]) -> int:
@@ -271,7 +259,7 @@ def summarize(args: argparse.Namespace) -> int:
     root, evidence = Path(args.root), Path(args.evidence_dir)
     try:
         content = Path(args.grades).read_bytes()
-        grades = _grade_rows(content)
+        grades = parse_grade_rows(content)
         failures = unblinding_failures(evidence, grades)
     except (OSError, UnicodeDecodeError, GradeSealError) as error:
         failures = [str(error)]

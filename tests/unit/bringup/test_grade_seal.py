@@ -20,6 +20,8 @@ from kedalion.bringup.grade_seal import (
     seal_grades,
     verify_grade_seals,
 )
+from kedalion.bringup.grade_seal import main as verify_main
+from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -345,3 +347,240 @@ def test_non_finite_or_non_numeric_duration_is_refused(evidence, duration):
     write_jsonl(evidence.parent / "grades.jsonl", graded)
     assert summarize(evidence) == 2  # also on the legacy (unsealed) route
     assert not (evidence / UNBLINDING).exists()
+
+
+# Run 8 N4: malformed grading inputs give a structured refusal (INVALID or exit 2), never a
+# traceback; times are parsed as strict UTC stamps and compared as instants.
+
+STAMP = "2026-11-17T10:00:00Z"
+UNBLINDED = "2026-11-17T11:00:00Z"
+
+
+def _sealed(folder, sealed_at=STAMP):
+    seal_grades(folder, "grader-a", rows(folder, set()), sealed_at_utc=sealed_at)
+    return folder / GRADES_DIR / "grader-a.json"
+
+
+def _rewrite(path, change):
+    seal = json.loads(path.read_bytes())
+    change(seal)
+    path.write_bytes(canonical_json_bytes(seal) + b"\n")
+
+
+def _bound(folder):
+    seal = folder / GRADES_DIR / "grader-a.json"
+    return {"grade_seals": {seal.name: sha256_hex(seal.read_bytes())}}
+
+
+UNBLINDING_RECORDS = {
+    "not json": lambda bound: b"{not json",
+    "not an object": lambda bound: b"[]",
+    "seals not a mapping": lambda bound: canonical_json_bytes(
+        {"unblinded_at_utc": UNBLINDED, "grade_seals": list(bound["grade_seals"])}
+    ),
+    "digest not a string": lambda bound: canonical_json_bytes(
+        {"unblinded_at_utc": UNBLINDED, "grade_seals": dict.fromkeys(bound["grade_seals"], 7)}
+    ),
+    "no unblinding time": lambda bound: canonical_json_bytes(bound),
+    "duplicate key": lambda bound: (
+        b'{"unblinded_at_utc":"2026-11-17T09:00:00Z",'
+        + canonical_json_bytes(bound | {"unblinded_at_utc": UNBLINDED})[1:]
+    ),
+    "unexpected key": lambda bound: canonical_json_bytes(
+        bound | {"unblinded_at_utc": UNBLINDED, "note": "added later"}
+    ),
+    "entry outside grades/": lambda bound: canonical_json_bytes(
+        {
+            "unblinded_at_utc": UNBLINDED,
+            "grade_seals": bound["grade_seals"] | {"../schedule.json": "0" * 64},
+        }
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNBLINDING_RECORDS))
+def test_malformed_unblinding_record_is_invalid_without_traceback(evidence, capsys, case):
+    _sealed(evidence)
+    (evidence / UNBLINDING).write_bytes(UNBLINDING_RECORDS[case](_bound(evidence)))
+    report = verify_grade_seals(evidence)
+    assert report.status == "INVALID"
+    assert any(UNBLINDING in f for f in report.failures)
+    capsys.readouterr()
+    assert verify_main(["--evidence-dir", str(evidence)]) == 1
+    assert capsys.readouterr().out.startswith("INVALID")
+    before = (evidence / UNBLINDING).read_bytes()
+    write_jsonl(evidence.parent / "grades.jsonl", rows(evidence, set()))  # equals the seal
+    assert summarize(evidence) == 2  # a retry refuses; the record is left as found
+    assert "NOT UNBLINDED unblinding.json" in capsys.readouterr().out
+    assert (evidence / UNBLINDING).read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("sealed_at", "after"),
+    [
+        ("2026-11-17T11:00:00.5Z", True),  # lexically before 11:00:00Z, an instant after it
+        ("2026-11-17T11:00:00.000Z", False),  # the same instant, written differently
+        ("2026-11-17T10:59:59.999999Z", False),
+    ],
+)
+def test_seal_time_is_compared_as_an_instant(evidence, sealed_at, after):
+    _sealed(evidence, sealed_at)
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    report = verify_grade_seals(evidence)
+    assert (report.status, any("sealed after" in f for f in report.failures)) == (
+        "INVALID" if after else "SEALED",
+        after,
+    )
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    ["2026-11-17T12:00:00+01:00", "2026-02-30T10:00:00Z", "yesterday", "", None, 1763373600],
+)
+def test_seal_without_a_strict_utc_stamp_is_invalid(evidence, stamp):
+    path = _sealed(evidence)
+    if stamp is None:
+        _rewrite(path, lambda seal: seal.pop("sealed_at_utc"))
+    else:
+        _rewrite(path, lambda seal: seal.update(sealed_at_utc=stamp))
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    report = verify_grade_seals(evidence)
+    assert report.status == "INVALID"
+    assert any("grader-a.json" in f and "sealed_at_utc" in f for f in report.failures)
+
+
+def test_writers_refuse_a_stamp_that_is_not_strict_utc(evidence):
+    with pytest.raises(GradeSealError, match="sealed_at_utc"):
+        _sealed(evidence, "2026-11-17T10:00:00+00:00")
+    assert not (evidence / GRADES_DIR / "grader-a.json").exists()
+    _sealed(evidence)
+    with pytest.raises(GradeSealError, match="unblinded_at_utc"):
+        record_unblinding(evidence, at_utc="2026-11-17 11:00")
+    assert not (evidence / UNBLINDING).exists()
+
+
+SEAL_CONTENTS = {
+    "not json": lambda content: b"{not json",
+    "not an object": lambda content: b"[]",
+    "duplicate key": lambda content: b'{"grader_id":"grader-z",' + content[1:],
+    "nonfinite duration": lambda content: content.replace(b"50.0", b"NaN", 1),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SEAL_CONTENTS))
+def test_malformed_seal_is_invalid_without_traceback(evidence, case):
+    path = _sealed(evidence)
+    path.write_bytes(SEAL_CONTENTS[case](path.read_bytes()))
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    report = verify_grade_seals(evidence)
+    assert report.status == "INVALID"
+    assert any(f.startswith("grader-a.json") for f in report.failures)
+
+
+def test_seal_with_an_invalid_grader_id_is_invalid(evidence):
+    path = _sealed(evidence)
+    seal = json.loads(path.read_bytes()) | {"grader_id": 5}
+    (path.parent / "5.json").write_bytes(canonical_json_bytes(seal) + b"\n")
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    report = verify_grade_seals(evidence)
+    assert (report.status, report.graders) == ("INVALID", ["grader-a"])
+    assert any(f.startswith("5.json") and "grader id" in f for f in report.failures)
+
+
+def test_unreadable_schedule_is_invalid_without_traceback(evidence):
+    _sealed(evidence)
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    (evidence / "schedule.json").write_bytes(b"{not json")
+    report = verify_grade_seals(evidence)
+    assert report.status == "INVALID"
+    assert any("schedule.json" in f for f in report.failures)
+
+
+def _duplicate_key_line(row):
+    """`success` given twice: a lenient reader keeps the last (the sealed) value."""
+    return '{"success": true, ' + json.dumps(row)[1:] + "\n"
+
+
+@pytest.mark.parametrize("tail", ["{not json\n", "[1, 2]\n", "duplicate key", "missing file"])
+def test_malformed_reconciled_grades_are_invalid_offline(evidence, tail):
+    graded = rows(evidence, set())
+    _sealed(evidence)
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    path = evidence.parent / "grades.jsonl"
+    last = _duplicate_key_line(graded[-1]) if tail == "duplicate key" else tail
+    if tail != "missing file":
+        path.write_text("".join(json.dumps(r) + "\n" for r in graded[:-1]) + last)
+    report = verify_grade_seals(evidence, path)
+    assert report.status == "INVALID"
+    assert any("grades" in f for f in report.failures)
+
+
+def test_summarize_refuses_a_duplicate_key_grade_line(evidence):
+    graded = rows(evidence, set(range(27)))
+    reconciled = evidence.parent / "grades.jsonl"
+    reconciled.write_text(
+        "".join(json.dumps(r) + "\n" for r in graded[:-1]) + _duplicate_key_line(graded[-1])
+    )
+    assert summarize(evidence) == 2
+    assert not (evidence / UNBLINDING).exists()
+
+
+def test_boolean_order_is_not_slot_zero(evidence):
+    graded = rows(evidence, set())
+    graded[0]["order"] = False
+    with pytest.raises(GradeSealError, match="order"):
+        seal_grades(evidence, "grader-b", graded)
+    assert not (evidence / GRADES_DIR / "grader-b.json").exists()
+    _sealed(evidence)
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    report = verify_grade_seals(evidence, write_jsonl(evidence.parent / "g.jsonl", graded))
+    assert report.status == "INVALID"
+    assert any("order" in f for f in report.failures)
+
+
+def test_a_missing_duration_is_not_a_zero_duration(evidence):
+    sealed = rows(evidence, set())
+    sealed[0]["duration_s"] = 0.0
+    del sealed[1]["duration_s"]
+    seal_grades(evidence, "grader-a", sealed, sealed_at_utc=STAMP)
+    record_unblinding(evidence, at_utc=UNBLINDED)
+    kept = verify_grade_seals(evidence, write_jsonl(evidence.parent / "g.jsonl", sealed))
+    assert kept.status == "SEALED"
+    swapped = [dict(r) for r in sealed]
+    del swapped[0]["duration_s"]
+    swapped[1]["duration_s"] = 0.0
+    report = verify_grade_seals(evidence, write_jsonl(evidence.parent / "s.jsonl", swapped))
+    assert report.status == "INVALID"
+    assert any("slot 000" in f and "duration_s" in f for f in report.failures)
+    assert any("slot 001" in f and "duration_s" in f for f in report.failures)
+
+
+def _seal_cli(folder, path, grader="grader-a"):
+    argv = ["seal-grades", "--evidence-dir", str(folder), "--grader-id", grader]
+    return eval_cli.main([*argv, "--grades", str(path)])
+
+
+@pytest.mark.parametrize("tail", ["{not json\n", "[1, 2]\n", "duplicate key", "missing file"])
+def test_seal_grades_cli_refuses_malformed_rows_without_writing(evidence, capsys, tail):
+    graded = rows(evidence, set())
+    path = evidence.parent / "own.jsonl"
+    last = _duplicate_key_line(graded[-1]) if tail == "duplicate key" else tail
+    if tail != "missing file":
+        path.write_text("".join(json.dumps(r) + "\n" for r in graded[:-1]) + last)
+    assert _seal_cli(evidence, path) == 2
+    assert "NOT SEALED" in capsys.readouterr().out
+    assert not (evidence / GRADES_DIR / "grader-a.json").exists()
+
+
+def test_seal_grades_cli_is_write_once(evidence, capsys):
+    path = write_jsonl(evidence.parent / "own.jsonl", rows(evidence, set()))
+    assert _seal_cli(evidence, path) == 0
+    before = (evidence / GRADES_DIR / "grader-a.json").read_bytes()
+    write_jsonl(path, rows(evidence, set(range(30))))
+    capsys.readouterr()
+    assert _seal_cli(evidence, path) == 2
+    assert "NOT SEALED grader-a: already sealed" in capsys.readouterr().out
+    assert (evidence / GRADES_DIR / "grader-a.json").read_bytes() == before
+    with pytest.raises(GradeSealError, match="already sealed"):
+        seal_grades(evidence, "grader-a", rows(evidence, set()))
+    assert _seal_cli(evidence, path, grader="../grader") == 2
