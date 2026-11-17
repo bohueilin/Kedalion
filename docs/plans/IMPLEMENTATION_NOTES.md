@@ -3900,3 +3900,39 @@ problem(s); history scan clean; diff check clean. Documentation only; no physica
 measurement, owner decision or engine comparison was produced. Next blocker: the owner-only
 procedures from handoff step 1 (ready for the owner, not executed); the physical joint-map
 measurement is step 16.
+
+### F-06 — realized run order and intended A/A extent
+
+Why (design review F-06, owner Run 7 plan): the post-session verifier compared only the
+multiset of (condition, IC) rows with the frozen `ConditionPlan.schedule`, so two swapped rows
+with identical multisets passed. The A/A check required each IC once per alias but did not
+bind the intended block extent, so a consistently shortened paired block passed. The launcher
+could run any slot of `schedule.json` at any time.
+
+Change:
+
+- `ExperimentSpec.aa_schedule`: optional tuple of unique IC ids, the owner's intended A/A
+  list. It is excluded from the bytes when absent, so existing v1 specs and their digests are
+  unchanged. No A/A size was chosen here; the owner sets it at preregistration.
+- Post-session gate: new `rollouts.order` INVALID_EVIDENCE when episode start times decrease,
+  or when a condition's realized IC sequence differs from its frozen schedule. New `aa.schedule`
+  when the spec has `aa_schedule` and the A/A ICs differ from it. Existing `rollouts.schedule`,
+  `aa.block_shape`, thresholds and verdicts are unchanged.
+- Bundle join: refuses a launcher record whose order or IC belongs to another slot, or that
+  started before the preceding slot.
+- `eval_cli run`: refuses with NOT ARMED, before arming or motion, unless every earlier slot
+  (and no later one) has a launcher record.
+- `docs/protocols/evaluation.md`: the "Run order and A/A extent (F-06)" paragraph.
+
+Tests: 4 new in `tests/unit/test_post_session_gate.py` (swapped rows with equal multisets,
+backwards start times, shortened A/A block against `aa_schedule`, optional field leaves v1
+bytes unchanged and rejects duplicates); 2 new in `tests/unit/bringup/test_eval_bundle.py`
+(out-of-order slot refused before launch, swapped launcher records refused). Red: the new
+tests failed as expected (4 and 2 failures). Green: post-session gate 11 passed in 0.08s;
+eval bundle 24 passed in 4.94s. No existing assertion was changed.
+
+Open choice (owner): the A/A extent itself (the design text gives "an A/A block of equal
+size", the G3 fixture uses 20 ICs); the software only enforces whatever `aa_schedule` the
+owner freezes. Blinding and grader independence (also in F-06) are not addressed here.
+Next blocker: the owner writes `aa_schedule` into the preregistered spec; physical evaluation
+remains unexecuted.

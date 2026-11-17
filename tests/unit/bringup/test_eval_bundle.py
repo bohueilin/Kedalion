@@ -154,6 +154,33 @@ def test_run_slot_refuses_weights_that_differ_from_the_sealed_digest(root, capsy
     assert launched == [] and not (evidence / "logs").exists()
 
 
+def test_run_slot_refuses_a_slot_out_of_the_frozen_order(root, capsys):
+    evidence, _ = schedule(root, "stage-a-1", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    session = root / "sessions" / "sess-1"
+    launched = []
+    skip = slot_args(root, evidence, 1, session)
+    assert eval_cli.run_slot(skip, launch=lambda c, log: launched.append(c) or 0) == 2
+    assert "NOT ARMED slot 001" in capsys.readouterr().out
+    assert launched == [] and not (evidence / "logs").exists()
+    assert eval_cli.run_slot(slot_args(root, evidence, 0, session), fake_rollout(session)) == 0
+    again = slot_args(root, evidence, 0, session)
+    assert eval_cli.run_slot(again, launch=lambda c, log: launched.append(c) or 0) == 2
+    assert launched == []
+
+
+def test_swapped_launcher_records_are_refused(root):
+    blocks, ics = evaluated_blocks(root)
+    spec = load_spec(frozen_spec(root, ics))
+    rollouts = blocks["evidence_dir"] / "rollouts"
+    first, second = rollouts / "slot_000.json", rollouts / "slot_001.json"
+    a, b = json.loads(first.read_bytes()), json.loads(second.read_bytes())
+    assert a["ic_id"] != b["ic_id"]
+    first.write_bytes(canonical_json_bytes(b) + b"\n")
+    second.write_bytes(canonical_json_bytes(a) + b"\n")
+    with pytest.raises(ValueError, match="slot 000"):
+        rollout_rows(blocks["evidence_dir"], blocks["grades_path"], spec)
+
+
 def grades(root, name, slots, wins):
     path = root / f"{name}_grades.jsonl"
     rows = [

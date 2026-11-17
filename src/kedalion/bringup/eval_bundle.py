@@ -154,6 +154,10 @@ def _joined(evidence_dir: Path, grades_path: Path) -> list[tuple[dict, dict, dic
         if not record_path.is_file() or grade is None:
             raise ValueError(f"slot {slot['order']:03d}: launcher record or grade missing")
         record = _read(record_path)
+        if (record["order"], record["ic_id"]) != (slot["order"], slot["ic_id"]):
+            raise ValueError(f"slot {slot['order']:03d}: launcher record is another slot's")
+        if joined and record["started_at_utc"] < joined[-1][1]["started_at_utc"]:
+            raise ValueError(f"slot {slot['order']:03d}: started before the slot preceding it")
         if grade["alias"] != slot["alias"] or record["alias"] != slot["alias"]:
             raise ValueError(f"slot {slot['order']:03d}: alias differs from the schedule")
         joined.append((slot, record, grade))

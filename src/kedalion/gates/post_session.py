@@ -159,6 +159,26 @@ def _check_rollouts(
             "rollouts.schedule",
             f"rollouts differ from the frozen schedule (planned, observed): {counts}",
         )
+    # F-06: episode order is the realized launch order, and each condition's IC sequence in that
+    # order is its frozen schedule (equal multisets above can still hide a reordering).
+    starts = [_utc(r.started_at_utc) for r in rollouts]
+    pairs = zip(rollouts[1:], starts[:-1], starts[1:], strict=True)
+    late = [r.episode_ix for r, a, b in pairs if b < a]
+    if late:
+        raise InvalidEvidence(
+            "rollouts.order",
+            f"episodes {late} started before the episode preceding them",
+        )
+    for plan in spec.conditions:
+        realized = tuple(r.ic_id for r in rollouts if r.condition == plan.name)
+        if realized != plan.schedule:
+            first = next(
+                i for i, (a, b) in enumerate(zip(realized, plan.schedule, strict=True)) if a != b
+            )
+            raise InvalidEvidence(
+                "rollouts.order",
+                f"{plan.name} rollouts leave the frozen schedule order at position {first}",
+            )
 
 
 def _aa_floor(
@@ -173,6 +193,12 @@ def _aa_floor(
         raise InvalidEvidence(
             "aa.block_shape",
             "the A/A block needs every IC exactly once under AA_1 and under AA_2",
+        )
+    if spec.aa_schedule is not None and set(runs["AA_1"]) != set(spec.aa_schedule):
+        raise InvalidEvidence(
+            "aa.schedule",
+            f"the A/A ICs differ from the frozen aa_schedule (ran {len(runs['AA_1'])} per "
+            f"alias, the spec lists {len(spec.aa_schedule)})",
         )
     success = {(r.alias, r.ic_id): r.success for r in aa_rows}
     outcomes = {ic: (success[("AA_1", ic)], success[("AA_2", ic)]) for ic in sorted(runs["AA_1"])}

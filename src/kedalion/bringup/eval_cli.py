@@ -21,6 +21,7 @@ from pathlib import Path
 from kedalion.bringup.commands import offline_env, rollout_command
 from kedalion.bringup.config import Block1Config
 from kedalion.bringup.eval_bundle import (
+    ROLLOUTS,
     next_rollout_sidecar,
     rollout_record,
     utc_now,
@@ -95,6 +96,11 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     root, evidence = Path(args.root), Path(args.evidence_dir)
     plan = json.loads((evidence / "plan.json").read_bytes())
     slot = json.loads((evidence / "schedule.json").read_bytes())[args.slot]
+    # F-06: slots launch once each, in the frozen order; refuse before arming or motion.
+    recorded = {int(p.stem[5:]) for p in (evidence / ROLLOUTS).glob("slot_*.json")}
+    if recorded != set(range(slot["order"])):
+        print(f"NOT ARMED slot {slot['order']:03d} is not the next slot in the frozen schedule")
+        return 2
     checkpoint = json.loads((evidence / SEALED).read_bytes())[slot["alias"]]
     spec = json.loads((root / plan["experiment_spec"]).read_bytes())
     authorization = json.loads(Path(args.hw_session).read_bytes())

@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from kedalion.evidence.bundle import seal_bundle, write_manifest, write_sha256sums
+from kedalion.experiments.spec import ExperimentSpec, spec_file_bytes
 from kedalion.gates.gate2_common import InvalidEvidence
 from kedalion.gates.gate2_thresholds import Gate2Thresholds
 from kedalion.gates.planted_gate2 import (
@@ -159,3 +160,67 @@ def test_hard_intervention_guardrail_scales_with_n(
         Gate2Verdict.NOT_PROVEN,
         "guardrail.hard_interventions",
     )
+
+
+def _parsed(content):
+    rollouts = [RolloutRecord.model_validate(row) for row in content.rollouts]
+    return rollouts, [AARecord.model_validate(row) for row in content.aa_rows]
+
+
+def test_swapped_rows_with_identical_multisets_break_the_frozen_order(
+    thresholds: Gate2Thresholds,
+) -> None:
+    # F-06: the per-condition IC sequence, not only its multiset, is the frozen schedule.
+    content = post_session_content(thresholds)
+    first, second = content.rollouts[0], content.rollouts[1]
+    first["ic_id"], second["ic_id"] = second["ic_id"], first["ic_id"]
+    rollouts, aa_rows = _parsed(content)
+    with pytest.raises(InvalidEvidence) as swapped:
+        _check_rollouts(content.spec, rollouts, aa_rows)
+    assert swapped.value.finding.id == "rollouts.order"
+
+
+def test_episode_order_must_follow_the_realized_start_times(
+    thresholds: Gate2Thresholds,
+) -> None:
+    content = post_session_content(thresholds)
+    first, second = content.rollouts[0], content.rollouts[1]
+    first["started_at_utc"], second["started_at_utc"] = (
+        second["started_at_utc"],
+        first["started_at_utc"],
+    )
+    rollouts, aa_rows = _parsed(content)
+    with pytest.raises(InvalidEvidence) as late:
+        _check_rollouts(content.spec, rollouts, aa_rows)
+    assert late.value.finding.id == "rollouts.order"
+
+
+def test_shortened_paired_aa_block_fails_against_the_frozen_aa_extent(
+    thresholds: Gate2Thresholds,
+) -> None:
+    content = post_session_content(thresholds)
+    ics = sorted({row["ic_id"] for row in content.aa_rows})
+    spec = ExperimentSpec.model_validate(
+        {**content.spec.model_dump(mode="json"), "aa_schedule": ics}, strict=False
+    )
+    limits = thresholds.post_session
+    rollouts, aa_rows = _parsed(content)
+    assert _aa_floor(spec, aa_rows, limits).status == "WITHIN_BAND"
+    # Every IC still runs once under each alias, so the shape check alone accepts it.
+    short = [row for row in aa_rows if row.ic_id in ics[:10]]
+    assert _aa_floor(content.spec, short, limits).status == "WITHIN_BAND"
+    with pytest.raises(InvalidEvidence) as stopped:
+        _aa_floor(spec, short, limits)
+    assert stopped.value.finding.id == "aa.schedule"
+
+
+def test_aa_schedule_is_optional_and_leaves_v1_spec_bytes_unchanged(
+    thresholds: Gate2Thresholds,
+) -> None:
+    spec = post_session_content(thresholds).spec
+    assert spec.aa_schedule is None
+    assert b"aa_schedule" not in spec_file_bytes(spec)
+    with pytest.raises(ValidationError):
+        ExperimentSpec.model_validate(
+            {**spec.model_dump(mode="json"), "aa_schedule": ["ic-00", "ic-00"]}, strict=False
+        )

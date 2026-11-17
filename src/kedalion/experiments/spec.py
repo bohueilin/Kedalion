@@ -83,6 +83,11 @@ class ExperimentSpec(_Strict):
     stopping_rule: Literal["fixed_n"] = "fixed_n"
     power_statement: Annotated[str, Field(min_length=1, max_length=600)]
     aa_floor_id: Identifier
+    #: F-06: the owner's intended A/A extent, the IC ids each alias runs exactly once. Optional
+    #: and omitted from the bytes when absent, so earlier v1 specs keep their digests.
+    aa_schedule: Annotated[tuple[IcId, ...], Field(min_length=1)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     blinding_statement: Annotated[str, Field(min_length=1, max_length=600)]
     gate_thresholds_digest: Sha256
     #: Author-declared; the git commit that adds experiments/<id>.json is the external witness.
@@ -99,6 +104,8 @@ class ExperimentSpec(_Strict):
         n_primary = len(self.condition(self.primary_condition).schedule)
         if self.success_k_min > n_primary:
             raise ValueError(f"success_k_min {self.success_k_min} exceeds n = {n_primary}")
+        if self.aa_schedule is not None and len(set(self.aa_schedule)) != len(self.aa_schedule):
+            raise ValueError("aa_schedule: each A/A IC appears once (run once under each alias)")
         if self.labels != REQUIRED_LABELS:
             raise ValueError("labels must equal REQUIRED_LABELS verbatim")
         return self

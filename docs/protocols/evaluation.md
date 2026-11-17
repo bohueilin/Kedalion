@@ -17,6 +17,17 @@ same slots). The spec's `checkpoint_digest` is the `model.safetensors` SHA-256 o
 its `calibration_hash` is `kedalion.bringup.eval_bundle.rig_calibration_hash` of the committed
 `calibration/manifest.json`.
 
+Run order and A/A extent (F-06). `eval_cli run` refuses, before arming, a slot whose
+predecessors do not all have launcher records, so slots launch once each in the frozen order.
+The bundle refuses a launcher record filed under another slot or started before its
+predecessor, and G3's post-session gate returns INVALID_EVIDENCE (`rollouts.order`) when episode
+start times go backwards or a condition's realized IC sequence differs from its frozen
+`schedule`, even if the multiset matches. The spec may carry an optional `aa_schedule`, the
+owner's intended A/A IC list (each IC once); when present, an A/A block whose ICs differ from it
+is INVALID_EVIDENCE (`aa.schedule`). The software sets no A/A size: the owner writes
+`aa_schedule` at preregistration. Specs without it keep their bytes and digests, and for them
+only the existing `aa.block_shape` check applies.
+
 **Hardware: autonomous motion of both followers.** Preconditions checked by `eval_cli run`
 (Table 8d): Gate 2 verdict PROVEN or CONDITIONAL for the checkpoint (G3's promotion gate re-run
 on the bundle that `kedalion.bringup.promotion_bundle` wrote from the SHADOW session and a separate AUTONOMOUS stub
