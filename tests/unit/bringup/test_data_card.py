@@ -159,6 +159,114 @@ def test_malformed_source_objects_refuse(tmp_path, name, value):
         card_report(session)
 
 
+CELLS = {
+    "source": "operator cell log fixture",
+    "cells": ["c1", "c2", "c3"],
+    "episodes": {"0": "c1", "1": "c2"},
+}
+
+
+def with_cells(session, cells, ledger=None):
+    path = session / "session_metadata.json"
+    metadata = json.loads(path.read_bytes())
+    metadata["episode_cells"] = cells
+    path.write_bytes(canonical_json_line(metadata))
+    if ledger is not None:
+        (session / "gate1_ledger.jsonl").write_bytes(
+            b"".join(canonical_json_line(e) for e in ledger)
+        )
+
+
+def test_cells_absent_are_labelled_unavailable_not_zero(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    card = card_report(sources(tmp_path))
+    assert card["cells"]["status"] == "UNAVAILABLE"
+    assert "episode_cells" in card["cells"]["reason"]
+    assert "per_cell" not in card["cells"]
+    assert card["cells"]["attempts"].startswith("UNAVAILABLE")
+    assert card["cells"]["reviewer_exclusions"].startswith("UNAVAILABLE")
+    assert card["completeness"] == "COMPLETE"
+
+
+def test_per_cell_counts_use_latest_verdict_and_keep_real_zeros(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    ledger = [
+        dict(episode_index=0, verdict="HOLD", findings=[{"id": "thermal"}]),
+        dict(episode_index=1, verdict="HOLD", findings=[{"id": "frame_age"}, {"id": "jump"}]),
+        dict(episode_index=0, verdict="PASS", findings=[]),
+        dict(episode_index=1, verdict="HOLD", findings=[{"id": "frame_age"}]),
+    ]
+    with_cells(session, CELLS, ledger)
+    cells = card_report(session)["cells"]
+    assert cells["status"] == "RECORDED"
+    assert cells["source"] == "operator cell log fixture"
+    assert cells["per_cell"] == {
+        "c1": {"saved": 1, "kept": 1, "excluded": 0, "exclusion_reasons": {}, "findings": {}},
+        "c2": {
+            "saved": 1,
+            "kept": 0,
+            "excluded": 1,
+            "exclusion_reasons": {"HOLD": 1},
+            "findings": {"frame_age": 1},
+        },
+        "c3": {"saved": 0, "kept": 0, "excluded": 0, "exclusion_reasons": {}, "findings": {}},
+    }
+    assert cells["attempts"].startswith("UNAVAILABLE")
+
+
+def test_excluded_row_without_findings_names_that_reason_as_unavailable(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    with_cells(session, CELLS)
+    c2 = card_report(session)["cells"]["per_cell"]["c2"]
+    assert c2["exclusion_reasons"] == {"HOLD": 1}
+    assert c2["findings"] == {"UNAVAILABLE": 1}
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {k: v for k, v in CELLS.items() if k != "source"},
+        CELLS | {"source": "TBD-measure"},
+        CELLS | {"cells": ["c1", "c1", "c2"]},
+        CELLS | {"episodes": {"0": "c1"}},
+        CELLS | {"episodes": {"0": "c1", "1": "c2", "2": "c3"}},
+        CELLS | {"episodes": {"00": "c1", "1": "c2"}},
+        CELLS | {"episodes": {"0": "c9", "1": "c2"}},
+        "TBD-measure",
+    ],
+)
+def test_bad_cell_provenance_is_unavailable_and_unverified(tmp_path, cells):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    with_cells(session, cells)
+    card = card_report(session)
+    assert card["cells"]["status"] == "UNAVAILABLE"
+    assert "per_cell" not in card["cells"]
+    assert "metadata.episode_cells" in card["unverified"]
+    assert card["completeness"] == "INCOMPLETE"
+
+
+def test_duplicate_episode_cell_keys_refuse(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    path = session / "session_metadata.json"
+    text = path.read_text().rstrip("\n")
+    duplicate = (
+        ',"episode_cells":{"cells":["c1","c2"],'
+        '"episodes":{"0":"c1","0":"c2","1":"c2"},"source":"log"}}'
+    )
+    path.write_text(text[:-1] + duplicate + "\n")
+    with pytest.raises(ValueError, match="duplicate"):
+        card_report(session)
+
+
 @pytest.mark.parametrize("absent", [True, False])
 def test_missing_session_identity_is_named_unverified_not_a_conflict(tmp_path, absent):
     from kedalion.bringup.data_card import build

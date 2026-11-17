@@ -4033,3 +4033,51 @@ these per-class tails, and which thresholds and minimum per-class `n` it would u
 numerical gate); whether legacy sidecars without the refill mark stay report-only `unknown`.
 Next blocker: a supervised moving rollout on the rig to produce the first real per-class
 samples. That is an owner-run device measurement, not executed here.
+
+### F-08 (cells) — per-cell saved, kept and exclusion counts on the data card
+
+Why (design review F-08, owner Run 7 plan): the data card reported only session totals. It did
+not show how saved, kept and excluded episodes split across planned cells, and it could not
+tell a cell with no saved episode apart from a cell whose count was never recorded.
+
+Source inspection: the ledger rows, the data card inputs and the record driver output carry an
+episode index and a verdict, but no cell id. Re-recorded or discarded attempts leave sidecars
+without a cell. No reviewer-selection record is a data card source. So the only source that can
+give per-cell counts is an owner-recorded mapping. Counts are not inferred from episode order or
+profiles.
+
+Change:
+
+- `data_card._cells` reads an optional `episode_cells` object from `session_metadata.json`. It
+  needs a nonempty `source` (provenance), a list of unique `cells`, and `episodes` mapping each
+  saved ledger episode index to a listed cell. The mapping must cover exactly the ledger's saved
+  indices.
+- Per cell the card reports `saved`, `kept` (latest verdict PASS), `excluded`,
+  `exclusion_reasons` (counted by latest verdict) and `findings` (finding ids of that latest row,
+  or `UNAVAILABLE` when the row has none). A listed cell with no saved episode reports a real 0.
+- `attempts` and `reviewer_exclusions` are always labelled `UNAVAILABLE`, never 0, because no
+  source records them.
+- If `episode_cells` is absent, the section reads `UNAVAILABLE` and completeness is unchanged. If
+  it is present but unsourced, malformed or does not match the ledger, the section is
+  `UNAVAILABLE`, `metadata.episode_cells` is listed as unverified and the card is INCOMPLETE.
+  Duplicate JSON keys refuse.
+- The markdown card gets the same lines. Existing counts, gates and profiles are unchanged.
+
+Tests: 5 new in `tests/unit/bringup/test_data_card.py`: absent cells labelled unavailable, not
+zero; per-cell counts that use the latest verdict and keep real zeros; an excluded row without
+findings; bad cell provenance is unavailable, unverified and makes the card INCOMPLETE
+(parametrized: no source, placeholder source, duplicate cells, too few or too many episodes,
+non-canonical index, unknown cell, non-object record); duplicate episode-cell keys refuse. Red:
+run on the same file before the implementation; the new cell tests failed because the card had
+no per-cell section. Green: `test_data_card.py` 24 passed; `ruff
+check` passed and format check is clean after formatting. No existing assertion was changed.
+
+What this proves and what it does not: the card computes and labels counts correctly from fake
+metadata and ledgers. No real session has an `episode_cells` record yet, so no per-cell count
+exists. Per-cell attempts and reviewer exclusions stay unavailable.
+
+Open choices (owner, not decided here): which record serves as the cell `source` (operator log
+or another witness); whether the record driver should write the cell id per attempt so attempts
+become countable; whether a missing `episode_cells` should later make the card incomplete. This
+item does not select D-G or change any profile. Next blocker: the owner records which cell each
+saved episode used in a real session.

@@ -25,6 +25,70 @@ FIELDS = (
     "camera_calibration_ids",
 )
 CRITERION = "block1-21-data-card"
+# F-08 data card: re-recorded attempts are discarded sidecars with no cell, and no reviewer
+# selection record is a card source (Gate 1's latest PASS alone admits), so neither is counted.
+ATTEMPTS = "UNAVAILABLE: re-recorded attempts carry no cell in any card source"
+REVIEWER = "UNAVAILABLE: no reviewer-selection record is a card source"
+
+
+def _unique_object(pairs):
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError(f"session_metadata.json has duplicate keys: {sorted(keys)}")
+    return dict(pairs)
+
+
+def _cells(record, latest: dict) -> tuple[dict, bool]:
+    """Per-cell saved/kept/excluded from owner-recorded episode_cells; (report, unverified)."""
+    labels = dict(attempts=ATTEMPTS, reviewer_exclusions=REVIEWER)
+    if record is None:
+        reason = "session_metadata.json has no episode_cells record"
+        return dict(status="UNAVAILABLE", reason=reason, **labels), False
+    cells = record.get("cells") if isinstance(record, dict) else None
+    episodes = record.get("episodes") if isinstance(record, dict) else None
+    if not isinstance(record, dict) or not _text(record.get("source")):
+        reason = "episode_cells has no source (provenance)"
+    elif (
+        not isinstance(cells, list)
+        or not cells
+        or not all(_text(cell) for cell in cells)
+        or len(set(cells)) != len(cells)
+    ):
+        reason = "episode_cells.cells must list unique cell ids"
+    elif (
+        not isinstance(episodes, dict)
+        or any(not re.fullmatch("0|[1-9][0-9]*", key) for key in episodes)
+        or any(cell not in cells for cell in episodes.values())
+    ):
+        reason = "episode_cells.episodes must map episode indices to listed cells"
+    elif {int(key) for key in episodes} != set(latest):
+        reason = "episode_cells.episodes must assign exactly the ledger's saved episodes"
+    else:
+        reason = None
+    if reason:
+        return dict(status="UNAVAILABLE", reason=reason, **labels), True
+    per_cell = {
+        cell: dict(saved=0, kept=0, excluded=0, exclusion_reasons={}, findings={}) for cell in cells
+    }
+    for index, row in sorted(latest.items()):
+        counts = per_cell[episodes[str(index)]]
+        counts["saved"] += 1
+        if row["verdict"] == "PASS":
+            counts["kept"] += 1
+            continue
+        counts["excluded"] += 1
+        reasons = counts["exclusion_reasons"]
+        reasons[row["verdict"]] = reasons.get(row["verdict"], 0) + 1
+        findings = row.get("findings")
+        ids = (
+            [f.get("id") for f in findings if isinstance(f, dict) and _text(f.get("id"))]
+            if isinstance(findings, list)
+            else []
+        )
+        for finding in ids or ["UNAVAILABLE"]:
+            counts["findings"][finding] = counts["findings"].get(finding, 0) + 1
+    report = dict(status="RECORDED", source=record["source"], per_cell=per_cell)
+    return report | labels, False
 
 
 def _text(value):
@@ -47,16 +111,17 @@ def _range(value):
 def card_report(session: Path) -> dict:
     session = Path(session)
     raw = {name: (session / name).read_bytes() for name in FILES}
-    metadata, photometric = (json.loads(raw[name]) for name in (FILES[0], FILES[2]))
+    metadata = json.loads(raw[FILES[0]], object_pairs_hook=_unique_object)
+    photometric = json.loads(raw[FILES[2]])
     if not isinstance(metadata, dict) or not isinstance(photometric, dict):
         raise ValueError("metadata and photometric sources must be objects")
-    latest = {}
+    latest, rows = {}, {}
     for line in raw[FILES[1]].splitlines():
         row = json.loads(line)
         index, verdict = row["episode_index"], row["verdict"]
         if type(index) is not int or index < 0 or verdict not in {v.value for v in Gate1Verdict}:
             raise ValueError("ledger has an invalid episode/verdict")
-        latest[index] = verdict
+        latest[index], rows[index] = verdict, row
     if not latest:
         raise ValueError("ledger has no saved episodes")
     missing = [
@@ -122,6 +187,9 @@ def card_report(session: Path) -> dict:
     ):
         missing.append("metadata.camera_calibration_ids")
     admitted = sorted(index for index, verdict in latest.items() if verdict == "PASS")
+    cells, cells_unverified = _cells(metadata.get("episode_cells"), rows)
+    if cells_unverified:
+        missing.append("metadata.episode_cells")
     return dict(
         schema_version=1,
         metadata=metadata,
@@ -130,6 +198,7 @@ def card_report(session: Path) -> dict:
             saved=len(latest), admitted=len(admitted), quarantined=len(latest) - len(admitted)
         ),
         admitted_episodes=admitted,
+        cells=cells,
         unverified=sorted(set(missing)),
         completeness="INCOMPLETE" if missing else "COMPLETE",
         sources={name: sha256_hex(data) for name, data in raw.items()},
@@ -144,6 +213,12 @@ def build(root: Path, session: Path, evidence: Path, run_id: str):
     prose += f"Completeness: {report['completeness']}\n\n"
     prose += f"Unverified fields: {report['unverified']}\n\n"
     prose += "\n".join(f"- {k}: {v}" for k, v in report["counts"].items())
+    cells = report["cells"]
+    prose += f"\n\nPer-cell counts: {cells['status']}"
+    prose += f" ({cells.get('reason') or cells['source']})\n\n"
+    prose += "\n".join(f"- {cell}: {v}" for cell, v in cells.get("per_cell", {}).items())
+    prose += f"\n- attempts: {cells['attempts']}\n- reviewer exclusions: "
+    prose += f"{cells['reviewer_exclusions']}\n"
     prose += "\n\nRecorded metadata and photometric read-back:\n\n```json\n"
     prose += json.dumps(
         {k: report[k] for k in ("metadata", "photometric")}, ensure_ascii=False, indent=2

@@ -73,6 +73,20 @@ admitted. Earlier verdicts are retained in the sealed ledger. A malformed source
 ledger verdict, empty ledger or conflicting session identity refuses rather than inventing
 counts. Missing files must be recovered from their actual source.
 
+**Per-cell counts (F-08).** No record driver output names a cell, so per-cell counts need an
+owner-recorded `episode_cells` object in `session_metadata.json`, for example
+`{"source": "<operator cell log>", "cells": ["<cell id>", ...], "episodes": {"<saved episode index>": "<cell id>"}}`.
+`source` names the actual record of which cell each saved episode used; `cells` lists every
+planned cell, so a planned cell with no saved episode reports a real zero. `episodes` must
+assign exactly the ledger's saved indices. The card then reports, per cell, `saved`, `kept`
+(latest PASS), `excluded`, `exclusion_reasons` (latest verdict) and `findings` (finding ids of
+that latest row; `UNAVAILABLE` where the row has none). Without `episode_cells` the section reads
+`UNAVAILABLE` and completeness is unchanged; a supplied but malformed, unsourced or
+non-matching record is `UNAVAILABLE` and lists `metadata.episode_cells` as unverified;
+duplicate JSON keys refuse. Attempts per cell (re-recorded, discarded sidecars carry no cell)
+and reviewer exclusions (no reviewer-selection record is a card source) are always labelled
+`UNAVAILABLE`, never zero.
+
 Outputs are sealed `data_card.json`, readable `data_card.md` and the three original inputs,
 plus RECORDED `block1-21-data-card`. JSON holds source digests, counts, admitted indices,
 original metadata/photometric fields, `completeness` and `unverified`. The Markdown displays
