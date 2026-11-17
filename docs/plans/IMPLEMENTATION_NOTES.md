@@ -1,4 +1,4 @@
-Next: Run 7 item 3 (R7.3, duplicate rule ignores the jaw); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 item 4 (R7.4, engine record beside the joint-map binding); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3671,3 +3671,38 @@ the pose-name set and count. Green: `52 passed in 19.46s`. `test_block1_tier.py`
 These are sim-only fixtures and mocks; no physical joint-map measurement exists. Next
 blocker: Run 7 item 3 (duplicate rule ignores the jaw); the physical joint-map measurement remains
 an owner procedure at step 16.
+
+### P0-3 — Duplicate rule compares the five body joints only
+
+Why (owner Run 7 plan, item 3): `validate_captured_postures` compared `gripper.pos` in the
+duplicate rule, so two captures that differ only in the jaw counted as distinct. In the pinned
+`so101.xml` the gripperframe site is on the `gripper` body and the jaw joint is on its child
+body `moving_jaw_so101_v1`, so the jaw cannot move the measured point (the owner plan reports
+the site moves 0 m across jaw angles; that is the owner's statement, not a check run here).
+This supersedes run 6's jaw comparison, which came from the run-6 prompt and not from a
+D-decision.
+
+Change:
+
+- The duplicate rule compares only `MOTORS[:5]` (`shoulder_pan`, `shoulder_lift`,
+  `elbow_flex`, `wrist_flex`, `wrist_roll`) within one encoder step (`encoder_step_deg` plus
+  the existing `math.ulp(360.0)` roundoff allowance). The six-key finite-and-complete check,
+  including `gripper.pos`, is unchanged; the message still carries "duplicate" and
+  "Table 1.11".
+- The unused `gripper_step_pct` parameter is removed; callers `record_map` and
+  `test_one_encoder_step_is_distinct_for_individual_joint_diversity` are updated.
+  `record_map`'s gripper calibration-span refusal is kept.
+- Renames, assertions unchanged: `test_duplicate_jaw_comparison_uses_its_calibrated_encoder_step`
+  is now `test_jaw_only_difference_of_one_jaw_step_is_a_duplicate` (its old name described a
+  jaw comparison that no longer exists); `test_duplicate_check_refuses_invalid_gripper_calibration_span`
+  is now `test_record_map_refuses_invalid_gripper_calibration_span` (the span refusal is a
+  `record_map` check, no longer an input to the duplicate check).
+
+Regression: `test_jaw_only_difference_is_a_duplicate_of_the_five_body_joints` copies fit
+`poses[0]["q"]` into held-out `poses[12]["q"]` and raises only `gripper.pos` by 10. Red:
+`1 failed` (DID NOT RAISE; `record_map` sealed the bundle and recorded a result). Green:
+`1 passed`; whole file `53 passed in 20.22s`; `ruff check`: All checks passed!; format check:
+341 files already formatted; fast suite: 1395 passed, 2 deselected in 102.65s; public text:
+0 problem(s). Sim-only fixtures; no physical joint-map measurement exists. Next
+blocker: Run 7 item 4 (engine record beside the binding); the physical joint-map measurement
+remains an owner procedure at step 16.

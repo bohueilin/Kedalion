@@ -459,7 +459,7 @@ def test_position_evidence_label_is_sealed_and_used_by_exit_record(root, measure
 
 
 @pytest.mark.parametrize("gripper_range", [100, 2000, 4000])
-def test_duplicate_jaw_comparison_uses_its_calibrated_encoder_step(root, planted, gripper_range):
+def test_jaw_only_difference_of_one_jaw_step_is_a_duplicate(root, planted, gripper_range):
     from kedalion.bringup.joint_map import record_map
 
     _, _, unit, poses = planted
@@ -469,6 +469,26 @@ def test_duplicate_jaw_comparison_uses_its_calibrated_encoder_step(root, planted
     calibration_path.write_text(json.dumps(calibration))
     poses[12]["q"] = dict(poses[0]["q"])
     poses[12]["q"]["gripper.pos"] += 100 / gripper_range
+    with pytest.raises(ValueError, match="duplicate.*Table 1.11"):
+        record_map(
+            root,
+            "follower_left",
+            owner_input(unit, poses),
+            [p["q"] for p in poses],
+            root / "bad",
+            "bad",
+            "Supervisor",
+        )
+    assert not (root / "bad").exists()
+
+
+def test_jaw_only_difference_is_a_duplicate_of_the_five_body_joints(root, planted):
+    """The jaw cannot move the gripperframe site in so101.xml (Run 7 item 3)."""
+    from kedalion.bringup.joint_map import record_map
+
+    _, _, unit, poses = planted
+    poses[12]["q"] = dict(poses[0]["q"])
+    poses[12]["q"]["gripper.pos"] += 10
     with pytest.raises(ValueError, match="duplicate.*Table 1.11"):
         record_map(
             root,
@@ -497,11 +517,11 @@ def test_one_encoder_step_is_distinct_for_individual_joint_diversity(root, plant
     for index, pose in enumerate(extensions):
         pose["q"]["shoulder_pan.pos"] = index * step
         pose["q"]["wrist_roll.pos"] = -20 - index * 2
-    validate_captured_postures(poses, load_yaml(root / RULES), gripper_step_pct=0.05)
+    validate_captured_postures(poses, load_yaml(root / RULES))
 
 
 @pytest.mark.parametrize("span", [0, -1])
-def test_duplicate_check_refuses_invalid_gripper_calibration_span(root, planted, span):
+def test_record_map_refuses_invalid_gripper_calibration_span(root, planted, span):
     from kedalion.bringup.joint_map import record_map
 
     _, _, unit, poses = planted

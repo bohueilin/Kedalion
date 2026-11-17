@@ -104,14 +104,15 @@ def owner_measurements(root, bus, source):
     return data, rules
 
 
-def validate_captured_postures(samples, rules, *, gripper_step_pct):
+def validate_captured_postures(samples, rules):
     """D-P owner extension labels and Table 1.11 encoder resolution; no geometric labels."""
     step = rules["encoder_step_deg"]
     # Subtracting calibrated angles can add roundoff at an exact encoder-step boundary.
     tolerance = step + math.ulp(360.0)
-    tolerances = {motor + ".pos": tolerance for motor in MOTORS}
-    tolerances["gripper.pos"] = gripper_step_pct + math.ulp(100.0)
     keys = {motor + ".pos" for motor in MOTORS}
+    # The jaw joint sits on a child body of the gripperframe site's body in so101.xml, so it
+    # cannot move the measured point: duplicates compare the five body joints only (Run 7).
+    body_keys = [motor + ".pos" for motor in MOTORS[:5]]
     if any(
         set(p["q"]) != keys or not all(math.isfinite(v) for v in p["q"].values()) for p in samples
     ):
@@ -133,7 +134,7 @@ def validate_captured_postures(samples, rules, *, gripper_step_pct):
     ):
         raise CaptureRefusal("D-P fit extension poses need three pairwise different pan readings")
     for first, second in itertools.combinations(samples, 2):
-        if all(abs(first["q"][key] - second["q"][key]) <= tolerances[key] for key in keys):
+        if all(abs(first["q"][key] - second["q"][key]) <= tolerance for key in body_keys):
             raise CaptureRefusal(
                 f"duplicate captured postures {first['name']} and {second['name']} "
                 "within one encoder step (Table 1.11)"
@@ -153,7 +154,7 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
     jaw_span = jaw["range_max"] - jaw["range_min"]
     if not math.isfinite(jaw_span) or jaw_span <= 0:
         raise ValueError("gripper calibration needs a finite positive encoder range")
-    validate_captured_postures(samples, rules, gripper_step_pct=100 / jaw_span)
+    validate_captured_postures(samples, rules)
     references = {
         p["name"]: p["q"]["wrist_flex.pos"]
         for p in samples
