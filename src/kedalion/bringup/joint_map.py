@@ -15,6 +15,7 @@ from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.freeze import FreezeRefused, bound_record, freeze
 from kedalion.bringup.rig import RigConfig, load_port_identities
 from kedalion.safety.config import load_yaml
+from kedalion.sim.engine import engine_record
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.identification import (
     FIT_MOTORS,
@@ -187,7 +188,8 @@ def record_map(root, bus, source, positions, evidence, run_id, human):
         "held-out poses (Table 9), cage keypoints reported"
     )
     values = report["body_map"] | {"gripper": data["gripper_endpoints_rad"]}
-    report |= {"binding": binding, "samples": samples, "map": values}
+    # The engine sits beside the binding, never inside it: no consumer compares it (D-R).
+    report |= {"binding": binding, "engine": engine_record(), "samples": samples, "map": values}
     seal_measurement(
         evidence,
         {"joint_map.json": report, "owner_measurements.json": data},
@@ -241,6 +243,7 @@ def seal_refusal(root, bus, owner, positions, evidence, run_id, human, error):
             pose["name"]: q for pose, q in zip(owner["poses"], positions, strict=True)
         },
         "binding": binding,
+        "engine": engine_record(),
         "diagnostics": error.report if isinstance(error, JointMapUnidentifiable) else None,
         "run_id": run_id,
         "supervising_human": human,

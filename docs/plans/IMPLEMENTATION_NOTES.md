@@ -1,4 +1,4 @@
-Next: Run 7 item 4 (R7.4, engine record beside the joint-map binding); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 item 5 (R7.5, version-sensitive refusal diagnostics); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3706,3 +3706,47 @@ Regression: `test_jaw_only_difference_is_a_duplicate_of_the_five_body_joints` co
 0 problem(s). Sim-only fixtures; no physical joint-map measurement exists. Next
 blocker: Run 7 item 4 (engine record beside the binding); the physical joint-map measurement
 remains an owner procedure at step 16.
+
+### P0-4 — Engine record beside the joint-map binding (D-R)
+
+Why (owner Run 7 plan, item 4, owner decision D-R): engines change only between evidence
+epochs, and after an engine change sealed joint-map samples are re-fitted without hardware
+rather than the unit being re-measured. The evidence therefore records the engine, but no
+consumer compares it: binding the engine would lock every unit out after a later engine change.
+
+Change:
+
+- New core module `src/kedalion/sim/engine.py` (imports only `mujoco` and the standard
+  library): `platform_label()` returns the string `hygiene.provenance` built for `platform`
+  (for example `macOS 26.5.2 arm64`); `provenance` now calls it, its output unchanged.
+  `engine_record()` returns `mujoco_version`, `mj_version_string`, the sorted
+  `mujoco_distributions` from `importlib.metadata.packages_distributions()`, `python` and
+  `platform`. It never calls `importlib.metadata.version("mujoco")`, which under the 4.0
+  `mujoco-core` distribution raises `PackageNotFoundError` (the owner's sim-only MuJoCo 4.0
+  review; not verified in this run, no other MuJoCo version installed).
+- `record_map` writes `engine` into `joint_map.json` (PASS and FAIL) and `seal_refusal` into
+  `joint_map_refusal.json`, beside `binding`, never inside it. `unit_binding`,
+  `require_identified_unit` and the freeze are unchanged.
+- Replaced expectation: `assert_refusal_sealed` carried `assert "engine" not in sealed`, a
+  placeholder marked "Run 7 item 4 adds it beside binding". The owner plan requires the refusal
+  bundle to carry `engine == engine_record()`, so that line became
+  `sealed["engine"] == engine_record()` plus `"engine" not in sealed["binding"]`. No other
+  assertion changed.
+
+Regressions: `tests/sim/test_engine.py` (engine record fields; provenance platform equals
+`platform_label()`); in `tests/unit/bringup/test_joint_map_capture.py`,
+`test_pass_joint_map_records_engine_beside_binding`,
+`test_fail_joint_map_records_engine_beside_binding` (separate test built like
+`test_residual_above_fifteen_mm_records_fail_without_identifying`, since a PASS is final), the
+refusal check in `assert_refusal_sealed`, and the guard
+`test_engine_change_does_not_unbind_an_identified_unit` (monkeypatches `mujoco.__version__`
+after the `measured` PASS and calls `require_identified_unit` with the frozen map).
+
+Guard before the change: `1 passed`. Red: `tests/sim/test_engine.py` 2 failed
+(ModuleNotFoundError `kedalion.sim.engine`); capture file 5 failed, 51 passed (the PASS, FAIL
+and three refusal-bundle checks). Green: `tests/sim/test_engine.py` 2 passed; capture file 56
+passed in 24.33s; `ruff check`: All checks passed!; format check: 343 files already formatted;
+fast suite: 1400 passed, 2 deselected in 103.44s (includes the core-import boundary tests,
+4 passed). Sim-only fixtures, on the locked environment's engine only; no physical
+joint-map measurement exists. Next blocker: Run 7 item 5 (version-sensitive refusal
+diagnostics); the physical joint-map measurement remains an owner procedure at step 16.

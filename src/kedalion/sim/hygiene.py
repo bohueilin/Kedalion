@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import platform
 from pathlib import Path
 from typing import Annotated, Any
 
 import mujoco
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
+from kedalion.sim.engine import platform_label
 from kedalion.sim.model import (
     TIMESTEP_S,
     TbdFloat,
@@ -70,8 +70,6 @@ def mass_audit(model: mujoco.MjModel, unit: str, settings: MassAuditSettings) ->
 
 def provenance(model: mujoco.MjModel, settings: ModelSettings) -> dict[str, Any]:
     """Fields Table 9 "Determinism and evidence" requires next to every sim output."""
-    mac = platform.mac_ver()[0]
-    system = f"macOS {mac}" if mac else f"{platform.system()} {platform.release()}"
     return {
         "mujoco_version": mujoco.__version__,
         "model_xml": settings.xml,
@@ -82,7 +80,7 @@ def provenance(model: mujoco.MjModel, settings: ModelSettings) -> dict[str, Any]
         "cone": mujoco.mjtCone(model.opt.cone).name,
         "disableflags": int(model.opt.disableflags),
         "enableflags": int(model.opt.enableflags),
-        "platform": f"{system} {platform.machine()}",
+        "platform": platform_label(),
     }
 
 

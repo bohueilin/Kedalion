@@ -90,6 +90,24 @@ def test_measurement_produces_pass_and_the_matching_unit_map(root, measured):
     assert report["binding"]["port_identity"]["serial"] == "fixture-serial"
 
 
+def test_pass_joint_map_records_engine_beside_binding(root, measured):
+    from kedalion.sim.engine import engine_record
+
+    sealed = json.loads((root / "evidence/joint_map.json").read_bytes())
+    assert sealed["engine"] == engine_record()
+    assert "engine" not in sealed["binding"]
+
+
+def test_engine_change_does_not_unbind_an_identified_unit(root, measured, monkeypatch):
+    import mujoco
+
+    from kedalion.bringup.joint_map import require_identified_unit
+
+    monkeypatch.setattr(mujoco, "__version__", "0.0.0-other-engine")
+    units = load_unit_maps(root / "configs/sim/joint_mapping.yaml")
+    require_identified_unit(root, "left", units["left"])
+
+
 @pytest.mark.parametrize("damage", ["record", "calibration", "mapping", "wrong-unit", "evidence"])
 def test_consumer_refuses_missing_stale_or_wrong_unit_evidence(root, measured, damage):
     from kedalion.bringup.joint_map import require_identified_unit
@@ -309,6 +327,41 @@ def test_residual_above_fifteen_mm_records_fail_without_identifying(root, plante
     assert record.label == report["label"]
     assert max(report["residuals_mm"]) > 15
     assert (root / "configs/sim/joint_mapping.yaml").read_bytes() == before
+
+
+def test_fail_joint_map_records_engine_beside_binding(root, planted):
+    from kedalion.bringup.joint_map import record_map
+    from kedalion.sim.engine import engine_record
+
+    _, _, unit, poses = planted
+    source = root / "owner_bad.json"
+    observations = [{k: v for k, v in p.items() if k != "q"} for p in poses]
+    observations[0]["gripper_position_m"] = [4.0, 4.0, 4.0]
+    source.write_text(
+        json.dumps(
+            {
+                "unit": "follower_left",
+                "frame": "arm_base",
+                "method": "tape",
+                "poses": observations,
+                "gripper_endpoints_rad": unit.gripper.model_dump(),
+                "wrist_roll_marks_deg": roll_marks(unit),
+            }
+        )
+    )
+    record, _, _ = record_map(
+        root,
+        "follower_left",
+        source,
+        [p["q"] for p in poses],
+        root / "evidence",
+        "map-bad",
+        "Supervisor",
+    )
+    assert record.outcome == "FAIL"
+    sealed = json.loads((root / "evidence/joint_map.json").read_bytes())
+    assert sealed["engine"] == engine_record()
+    assert "engine" not in sealed["binding"]
 
 
 def test_opposite_wrist_references_are_checked_from_captured_positions(root, planted):
@@ -691,6 +744,7 @@ def cli_capture(root, monkeypatch, owner, captured, *, nan=False, **overrides):
 def assert_refusal_sealed(root, capsys, owner, before, *, refusal, reason):
     from kedalion.bringup.evidence import run_verifier
     from kedalion.bringup.joint_map import unit_binding
+    from kedalion.sim.engine import engine_record
 
     out = capsys.readouterr().out
     line = f"REFUSED {reason}"
@@ -706,7 +760,8 @@ def assert_refusal_sealed(root, capsys, owner, before, *, refusal, reason):
     assert set(sealed["captured_positions"]) == {p["name"] for p in owner["poses"]}
     assert len(sealed["captured_positions"]) == len(owner["poses"])
     assert sealed["binding"] == unit_binding(root, "left")
-    assert "engine" not in sealed  # Run 7 item 4 adds it beside binding
+    assert sealed["engine"] == engine_record()  # Run 7 item 4: beside binding (D-R)
+    assert "engine" not in sealed["binding"]
     assert (sealed["run_id"], sealed["supervising_human"]) == ("map-left", "Supervisor")
     assert sealed["recorded_at_utc"].endswith("Z")
     assert json.loads((root / "evidence/owner_measurements.json").read_bytes()) == owner
