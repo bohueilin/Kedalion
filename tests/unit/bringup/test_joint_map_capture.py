@@ -813,6 +813,11 @@ def test_cli_sign_refusal_seals_captures_and_best_candidate_without_exit_record(
             "wrist_flex",
         }
     )
+    # Run 7 item 5: keys only, as in alternative_candidates; values are engine-sensitive.
+    alternative = sealed["diagnostics"]["alternative_candidates"][0]
+    assert set(best["signs"]) == set(alternative["signs"])
+    assert set(best["offsets_rad"]) == set(alternative["offsets_rad"])
+    assert "candidate_order" not in sealed["diagnostics"]
     assert "second_best_candidate" in sealed["diagnostics"]
 
 

@@ -102,6 +102,31 @@ def test_fit_refuses_unobservable_pose_set(planted):
         )
 
 
+def test_rank_deficient_refusal_marks_candidate_order_uninformative(planted):
+    # Run 7 item 5: the candidate order of a degenerate fit is engine-sensitive, so only
+    # the class, the message before the candidate and `candidate_order` are checked.
+    from kedalion.sim.identification import JointMapUnidentifiable, fit_body_map
+
+    model, initial, unit, poses = planted
+    repeated = [
+        dict(p, q=poses[0]["q"], gripper_position_m=poses[0]["gripper_position_m"]) for p in poses
+    ]
+    with pytest.raises(JointMapUnidentifiable) as caught:
+        fit_body_map(
+            model,
+            repeated,
+            initial,
+            wrist_roll_marks_deg=roll_marks(unit),
+            max_residual_mm=15.0,
+        )
+    prefix = str(caught.value).partition("; second-best candidate=")[0]
+    assert prefix == "insufficient reference-pose excitation (degenerate input)"
+    assert (
+        caught.value.report["candidate_order"]
+        == "tie-broken by floating-point rounding; not informative"
+    )
+
+
 @pytest.mark.parametrize("field", ["q", "gripper_position_m"])
 def test_fit_refuses_nonfinite_measurements(planted, field):
     from kedalion.sim.identification import fit_body_map

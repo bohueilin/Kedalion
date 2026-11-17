@@ -1,4 +1,4 @@
-Next: Run 7 item 5 (R7.5, version-sensitive refusal diagnostics); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 P1 documentation items (joint-map wording in step 16 and commissioning, ADR-0005 engine pin, step 2 and step 13 notes); then owner-only procedures (ready for the owner, not executed); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -3750,3 +3750,51 @@ fast suite: 1400 passed, 2 deselected in 103.44s (includes the core-import bound
 4 passed). Sim-only fixtures, on the locked environment's engine only; no physical
 joint-map measurement exists. Next blocker: Run 7 item 5 (version-sensitive refusal
 diagnostics); the physical joint-map measurement remains an owner procedure at step 16.
+
+### P0-5 — Refusal diagnostics are version-sensitive
+
+Why (owner Run 7 plan, item 5): the `JointMapUnidentifiable` message embeds the
+full-precision second-best candidate. In the owner's sim-only MuJoCo 4.0 review, that
+embedded candidate differed between engine versions in both refusal cases it ran (last float
+digits for the held-out sign tie; signs and offsets for a degenerate pose set), while the
+refusal class and the message up to `; second-best candidate=` did not change. Not verified
+in this run; no other MuJoCo version was installed.
+
+Rule for new tests: a `JointMapUnidentifiable` refusal is checked only by its class (through
+the CLI, the class sealed in `refusal`), the message text before `; second-best candidate=`
+and any joints it names; never by full message text or candidate values.
+
+Change:
+
+- `fit_body_map`'s rank-deficient refusal ("insufficient reference-pose excitation") now
+  carries `diagnostics | {"candidate_order": "tie-broken by floating-point rounding; not
+  informative"}`. The sign refusal does not carry it. The message is unchanged (it reads only
+  `second_best_candidate`).
+- New `test_rank_deficient_refusal_marks_candidate_order_uninformative`
+  (`tests/sim/test_joint_map_identification.py`) calls `fit_body_map` on the every-pose-
+  identical set built as in `test_fit_refuses_unobservable_pose_set` (unchanged) and asserts
+  only the class, the message prefix and `candidate_order`, nothing about best or second-best
+  candidates. No CLI test: `record_map` refuses that set before the fit (validation-variation
+  check).
+- Item 2's CLI sign-refusal test gained key-only checks: `best_candidate` `signs` and
+  `offsets_rad` are keyed as in `alternative_candidates`, and the sealed diagnostics carry no
+  `candidate_order`. No existing assertion changed.
+
+Existing tests checked on the pinned engine (`mujoco==3.17.0`) only, to re-run at any engine
+change; no claim is made about other engines. Their assertions are unchanged; none matches
+full message text (the `match=` patterns match only part of the message), but these four
+assert values from refusal diagnostics or from a second-best candidate:
+
+- `test_varied_pose_fit_and_held_out_validation_tolerate_three_mm_tape_noise` (a PASS report);
+- `test_relative_sign_tie_refuses_even_when_tape_error_puts_alternatives_above_fifteen`;
+- `test_held_out_sign_tie_checks_alternatives_beyond_the_second_best`;
+- `test_quantized_near_fixed_pan_sign_twin_refuses_across_fifteen_mm_boundary`.
+
+Red: the new sim test `1 failed` (KeyError `candidate_order`); the extended CLI sign-refusal
+test `1 passed` before the source change (key checks already held). Green: new test `1
+passed`; `tests/sim/test_joint_map_identification.py` 17 passed in 53.06s;
+`tests/unit/bringup/test_joint_map_capture.py` 56 passed in 24.56s; `ruff check`: All checks
+passed!; format check: 343 files already formatted; fast suite: 1401 passed, 2 deselected in
+103.58s; public text: 0 problem(s); diff check clean. Sim-only fixtures on the
+locked engine; no physical joint-map measurement exists. Next blocker: Run 7 P1 items, then
+the physical joint-map measurement, an owner procedure at handoff step 16.

@@ -207,7 +207,9 @@ def fit_body_map(model, poses, initial, *, wrist_roll_marks_deg, max_residual_mm
     }
     if np.linalg.matrix_rank(matrix) < len(FIT_MOTORS):
         raise JointMapUnidentifiable(
-            "insufficient reference-pose excitation (degenerate input)", diagnostics
+            "insufficient reference-pose excitation (degenerate input)",
+            diagnostics
+            | {"candidate_order": "tie-broken by floating-point rounding; not informative"},
         )
     ambiguous = set()
     for candidate in alternatives:
