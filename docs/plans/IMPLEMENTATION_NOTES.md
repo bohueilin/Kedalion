@@ -1,4 +1,4 @@
-Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding) and N2 (reconciled grades bound to one whole sealed grade) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade) and N3 (grading proof retained and re-verified in the bundle) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -4182,3 +4182,51 @@ single sealed grade refuses. Residual: a seal and reconciled file that both omit
 pass the seal check and are then refused by `rollout_rows` with a `KeyError`, not a named
 refusal (N4 covers structured refusals). Next blocker: none for N2 in software; adjudication
 format is an owner decision.
+
+### N3 — Retain grading proof in a portable evaluation bundle
+
+Why (source inspection of `eval_bundle._inputs`, `write_eval_bundle` and
+`post_session.evaluate_post_session`): the producer hashed the schedules, reconciled grades,
+grade seals and unblinding record into `steps.jsonl` but copied none of their bytes into the
+bundle, and the post-session evaluator never looked at grading. A verifier holding only the
+completed bundle could not rederive the seal checks, and a bundle whose rollout rows were
+changed and rehashed by a legitimate writer still evaluated PROVEN.
+
+Change:
+
+- `write_eval_bundle` copies, per block (`evaluation`, `aa`), `schedule.json`, the reconciled
+  `grades.jsonl`, every `grades/<grader>.json` seal and `unblinding.json` (when present) into
+  `grading/<block>/`, and adds one `retained` step per copy (bundle-relative path and SHA-256)
+  to the existing step chain; the manifest and SHA256SUMS cover the copies as before.
+- `session.json` gains `grading_layout` (`version: 1`, and each block's seal status SEALED or
+  LEGACY_UNSEALED as reported by `verify_grade_seals` at write time). `SessionHeader` accepts
+  it as optional, so a bundle written before Run 8 (no key, no `grading/`) reads exactly as
+  before and its stored verdict stays reproducible; it gains no grading measurement.
+- `evaluate_post_session`, for a version-1 bundle, refuses as INVALID_EVIDENCE:
+  `grading.layout` when a required input is missing (schedule, grades, and for SEALED the
+  unblinding record and every seal it names), when a LEGACY_UNSEALED block carries seals, or
+  when `grading/` exists without the session declaration; `grading.binding` when the retained
+  files differ from the `retained` steps; `grading.seals` when `verify_grade_seals` over the
+  retained copies does not reproduce the declared status (mismatched sealed grade, seal later
+  than unblinding); `grading.rows` when `rollouts.jsonl` or `aa_block.jsonl` disagrees with
+  the retained schedule and reconciled grades. A launcher-only fault may add a fault or an A/A
+  failure but never a success. The verdict gains `measurements.grading` (layout version and
+  per-block status, graders, solo fallback, independence disclosure).
+
+Tests (`tests/unit/bringup/test_eval_bundle.py`): the bundle is produced through the normal
+path, moved to a new folder, and the original evidence directories are removed before
+verification. One test checks the retained layout, the `retained` digests, a PROVEN verdict
+with SEALED blocks, and the `kedalion gate post-session` CLI. A parametrized test changes the
+bundle and re-seals it (steps, manifest, SHA256SUMS recomputed) for: a flipped sealed grade
+rebound in `unblinding.json`, a late seal, removed unblinding record, removed seal, removed
+`grading/`, dropped session declaration, and a rollout or A/A row changed to success. Red: 9
+failed, 28 passed (the retained-layout test and all eight tamper cases failed; the retained
+log tail shows the changed A/A row bundle evaluating PROVEN). Green: 37 passed; full suite
+1460 passed, 2 deselected. No existing assertion changed.
+
+What this does not show: local digests and order only; no signature or authenticity claim.
+A writer who deletes both `grading/` and the session declaration produces a bundle that reads
+as pre-Run 8 legacy; distinguishing that from a genuine old bundle needs an external
+authenticity record, which is not decided here. Whether historical unsealed grading should be
+prohibited is not decided; LEGACY_UNSEALED stays a declared status. Next blocker: none for N3
+in software.

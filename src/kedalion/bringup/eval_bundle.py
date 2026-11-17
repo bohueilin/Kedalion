@@ -47,12 +47,13 @@ from kedalion.experiments.spec import (
 )
 from kedalion.gates.episode_qa import EpisodeQAConfig
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
-from kedalion.gates.post_session import evaluate_post_session
+from kedalion.gates.post_session import GRADING_DIR, evaluate_post_session
 from kedalion.stats import percentile_nearest_rank
 
 ROLLOUTS = "rollouts"
 SEALED = "assignment.sealed.json"
 STOPS = frozenset({"PARK", "READ_FAIL"})  # GuardedRobot PARK ticks, SidecarRobot failed reads
+GRADING_LAYOUT_VERSION = 1  # Run 8 N3: session.json grading_layout; absent before Run 8
 
 
 def utc_now() -> str:
@@ -301,6 +302,36 @@ def _inputs(evidence_dir: Path, grades_path: Path, block: str) -> list[dict[str,
     return [*steps, {"step": "input", "block": block, "file": "grades.jsonl", "sha256": grades}]
 
 
+def _retain_grading(
+    bundle_dir: Path, block: str, evidence_dir: Path, grades_path: Path
+) -> list[dict[str, Any]]:
+    """Run 8 N3: copy one block's grading proof into grading/<block>/ (post_session's layout)
+    and return a `retained` step binding each copy's SHA-256, so an offline verifier holding
+    only the bundle can rederive the seal checks. Absent seals stay absent (LEGACY_UNSEALED)."""
+    evidence_dir = Path(evidence_dir)
+    sources = {"schedule.json": evidence_dir / "schedule.json", "grades.jsonl": Path(grades_path)}
+    for path in sorted((evidence_dir / GRADES_DIR).glob("*.json")):
+        sources[f"{GRADES_DIR}/{path.name}"] = path
+    if (evidence_dir / UNBLINDING).is_file():
+        sources[UNBLINDING] = evidence_dir / UNBLINDING
+    steps = []
+    for name, source in sources.items():
+        target = bundle_dir / GRADING_DIR / block / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        content = source.read_bytes()
+        target.write_bytes(content)
+        relative = target.relative_to(bundle_dir).as_posix()
+        steps.append(
+            {
+                "step": "retained",
+                "block": block,
+                "retained": relative,
+                "sha256": sha256_hex(content),
+            }
+        )
+    return steps
+
+
 def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.write_bytes(b"".join(canonical_json_bytes(dict(row)) + b"\n" for row in rows))
 
@@ -354,10 +385,15 @@ def write_eval_bundle(
     """Write and seal the EVAL_ROLLOUT bundle; returns the stored post-session verdict."""
     spec = load_spec(spec_path)
     check_frozen(spec, spec_path)  # the frozen file holds exactly this spec's canonical bytes
-    for folder, grades in ((evidence_dir, grades_path), (aa_evidence_dir, aa_grades_path)):
+    statuses = {}
+    for block, folder, grades in (
+        ("evaluation", evidence_dir, grades_path),
+        ("aa", aa_evidence_dir, aa_grades_path),
+    ):
         report = verify_grade_seals(folder, grades)  # F-06; LEGACY_UNSEALED reads as before
         if report.status == "INVALID":
             raise ValueError(f"{folder}: grade seals invalid: {'; '.join(report.failures)}")
+        statuses[block] = report.status
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)
@@ -368,8 +404,13 @@ def write_eval_bundle(
         "session_id": session_id,
         "spec_digest": spec.digest(),
         "gate_thresholds_digest": thresholds.digest(),
+        "grading_layout": {"version": GRADING_LAYOUT_VERSION, "blocks": statuses},
     }
     (bundle_dir / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
+    retained = [
+        *_retain_grading(bundle_dir, "evaluation", evidence_dir, grades_path),
+        *_retain_grading(bundle_dir, "aa", aa_evidence_dir, aa_grades_path),
+    ]
     (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(spec))
     _write_jsonl(bundle_dir / "rollouts.jsonl", rollouts)
     _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
@@ -390,6 +431,7 @@ def write_eval_bundle(
         {"step": "input", "block": "spec", "file": Path(spec_path).name, "sha256": spec_sha256},
         *_inputs(evidence_dir, grades_path, "evaluation"),
         *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
+        *retained,
     ]
     result = seal_hardware_bundle(
         bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict(), steps, packets

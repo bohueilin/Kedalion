@@ -560,3 +560,132 @@ def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
     assert (first["clamp_rate"], first["clamped"], first["soft_clamp_warnings"]) == (0.25, True, 1)
     steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
     assert any(step.get("sha256") == record["transitions_sha256"] for step in steps)
+
+
+def portable_sealed_bundle(root):
+    """Run 8 N3: both blocks sealed by one grader, bundled, moved, sources removed."""
+    from kedalion.bringup.grade_seal import record_unblinding, seal_grades
+
+    blocks, ics = evaluated_blocks(root)
+    for folder, grades_path in (
+        (blocks["evidence_dir"], blocks["grades_path"]),
+        (blocks["aa_evidence_dir"], blocks["aa_grades_path"]),
+    ):
+        rows = [json.loads(line) for line in grades_path.read_text().splitlines()]
+        seal_grades(folder, "grader-a", rows, sealed_at_utc="2026-11-17T10:00:00Z")
+        digest = hashlib.sha256(grades_path.read_bytes()).hexdigest()
+        record_unblinding(folder, at_utc="2026-11-17T11:00:00Z", reconciled_grades_sha256=digest)
+    spec = frozen_spec(root, ics)
+    write_eval_bundle(
+        root / "staging", session_id="stage-a-1", spec_path=spec, thresholds=THRESHOLDS, **blocks
+    )
+    moved = Path(shutil.move(root / "staging", root / "elsewhere" / "moved"))
+    for source in (root / "archive", root / "sessions"):
+        shutil.rmtree(source)
+    blocks["grades_path"].unlink()
+    blocks["aa_grades_path"].unlink()
+    return moved
+
+
+def reseal(bundle):
+    """A writer recomputes every local digest after an edit (no authenticity is claimed)."""
+    from kedalion.evidence.trace import CHAIN_FIELDS, write_chain
+
+    path = bundle / "steps.jsonl"
+    steps = [json.loads(line) for line in path.read_text().splitlines()]
+    payloads = []
+    for step in steps:
+        step = {key: value for key, value in step.items() if key not in CHAIN_FIELDS}
+        retained = bundle / step.get("retained", "\n")
+        if "retained" in step and retained.is_file():
+            step["sha256"] = hashlib.sha256(retained.read_bytes()).hexdigest()
+        payloads.append(step)
+    path.unlink()
+    write_chain(path, payloads)
+    (bundle / "verdict.json").unlink()
+    write_manifest(bundle)
+    write_sha256sums(bundle)
+
+
+def test_portable_bundle_retains_and_reverifies_the_grading_proof(root, capsys):
+    from kedalion.bringup.grade_seal import verify_grade_seals
+    from kedalion.cli import main as kedalion_main
+
+    bundle = portable_sealed_bundle(root)
+    assert not (root / "archive").exists()
+    for block in ("evaluation", "aa"):
+        folder = bundle / "grading" / block
+        for name in ("schedule.json", "grades.jsonl", "grades/grader-a.json", "unblinding.json"):
+            assert (folder / name).is_file(), (block, name)
+        assert verify_grade_seals(folder, folder / "grades.jsonl").status == "SEALED"
+    steps = [json.loads(line) for line in (bundle / "steps.jsonl").read_text().splitlines()]
+    retained = {step["retained"]: step["sha256"] for step in steps if "retained" in step}
+    assert (
+        retained["grading/evaluation/grades/grader-a.json"]
+        == hashlib.sha256(
+            (bundle / "grading/evaluation/grades/grader-a.json").read_bytes()
+        ).hexdigest()
+    )
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert (result.verdict, result.driving_finding) == ("PROVEN", "all_criteria_passed")
+    grading = result.measurements["grading"]
+    assert {block: grading["blocks"][block]["status"] for block in ("evaluation", "aa")} == {
+        "evaluation": "SEALED",
+        "aa": "SEALED",
+    }
+    assert grading["blocks"]["evaluation"]["graders"] == ["grader-a"]
+    assert kedalion_main(["gate", "post-session", str(bundle)]) == 0
+    assert '"verdict":"PROVEN"' in capsys.readouterr().out
+
+
+def _rebind_seal(folder, change):
+    seal_path = folder / "grades/grader-a.json"
+    seal = json.loads(seal_path.read_bytes())
+    change(seal)
+    seal_path.write_bytes(canonical_json_bytes(seal) + b"\n")
+    record = json.loads((folder / "unblinding.json").read_bytes())
+    record["grade_seals"]["grader-a.json"] = hashlib.sha256(seal_path.read_bytes()).hexdigest()
+    (folder / "unblinding.json").write_bytes(canonical_json_bytes(record) + b"\n")
+
+
+def _flip_first_seal_row(seal):
+    seal["rows"][0]["success"] = not seal["rows"][0]["success"]
+
+
+@pytest.mark.parametrize(
+    "tamper,finding",
+    [
+        ("mismatched_seal", "grading.seals"),
+        ("late_seal", "grading.seals"),
+        ("removed_unblinding", "grading.layout"),
+        ("removed_seal", "grading.layout"),
+        ("removed_grading", "grading.layout"),
+        ("dropped_marker", "grading.layout"),
+        ("rollout_row", "grading.rows"),
+        ("aa_row", "grading.rows"),
+    ],
+)
+def test_portable_bundle_refuses_tampered_grading_proof_after_rehashing(root, tamper, finding):
+    bundle = portable_sealed_bundle(root)
+    folder = bundle / "grading" / "evaluation"
+    if tamper == "mismatched_seal":
+        _rebind_seal(folder, _flip_first_seal_row)
+    elif tamper == "late_seal":
+        _rebind_seal(folder, lambda seal: seal.update(sealed_at_utc="2026-11-17T12:00:00Z"))
+    elif tamper == "removed_unblinding":
+        (folder / "unblinding.json").unlink()
+    elif tamper == "removed_seal":
+        (folder / "grades/grader-a.json").unlink()
+    elif tamper == "removed_grading":
+        shutil.rmtree(bundle / "grading")
+    elif tamper == "dropped_marker":
+        session = json.loads((bundle / "session.json").read_bytes())
+        session.pop("grading_layout")
+        (bundle / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
+    else:
+        name = "rollouts.jsonl" if tamper == "rollout_row" else "aa_block.jsonl"
+        rows = bundle / name
+        rows.write_bytes(rows.read_bytes().replace(b'"success":false', b'"success":true', 1))
+    reseal(bundle)
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", finding)
