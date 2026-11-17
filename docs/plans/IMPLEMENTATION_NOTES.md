@@ -1,4 +1,4 @@
-Next: Run 7 is complete; next are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding) is done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
 
 # Implementation notes
 
@@ -4081,3 +4081,55 @@ or another witness); whether the record driver should write the cell id per atte
 become countable; whether a missing `episode_cells` should later make the card incomplete. This
 item does not select D-G or change any profile. Next blocker: the owner records which cell each
 saved episode used in a real session.
+
+## Run 8 (post-build review)
+
+Software-only follow-up to Run 7 from the owner's next-implementation plan. No hardware, MPS or
+slow test was run. No threshold, gate or physical policy changed.
+
+### N1 — Validate seals at unblinding and preserve usable retries
+
+Why (source inspection of `eval_cli.summarize`): it wrote `unblinding.json` before it parsed the
+reconciled grades, and it recorded the exit result without calling `verify_grade_seals`. A
+malformed grades file therefore consumed the one-use unblinding record, and reconciled grades
+absent from every seal (sealed 0/30, reconciled 30/30) reached a PASS exit record before the
+bundle producer could reject them. The seal verifier also accepted a reconciled file that
+repeated a slot row.
+
+Change:
+
+- `grade_seal.unblinding_failures` runs before unblinding: the reconciled rows must cover each
+  scheduled slot once (duplicates refuse, with or without seals); each seal present must be
+  readable, its grader's own, against this schedule and complete; and each reconciled outcome
+  field must occur in a seal. It writes nothing. `verify_grade_seals` reuses the same helpers,
+  so it now also reports duplicated reconciled rows as INVALID.
+- `summarize` parses the grades first. On any failure it prints `NOT UNBLINDED ...`, exits 2 and
+  writes nothing, so valid existing seals stay usable for a corrected retry.
+- `record_unblinding` optionally binds `reconciled_grades_sha256`; `summarize` always passes it.
+  After unblinding, a retry is accepted only with those exact bytes and no second timestamp is
+  written. A record without that key is pre-Run 8 (versioned and disclosed); for it the
+  existing sealed archive's `grades_sha256.json` is used, if present.
+- `verify_grade_seals` runs after unblinding and before any result is published.
+- Publication is staged: the archive is sealed into a staging directory and renamed into place.
+  An interrupted attempt leaves no half-written archive. An existing archive is accepted only
+  when its bytes equal the rederived ones; otherwise summarize refuses.
+- A repeat over a complete, identical publication prints `ALREADY SUMMARIZED` and writes
+  nothing. An archive already recorded under another run id, or only in a superseded record,
+  refuses.
+- `docs/protocols/evaluation.md` describes the refusal, retry and repeat behavior.
+
+Tests: 7 new direct CLI/verifier regressions in `tests/unit/bringup/test_grade_seal.py`
+(reconciled grades absent from seals refused then corrected retry; malformed lines and non-object
+rows do not consume unblinding; duplicate rows refused on the legacy route; verifier rejects
+duplicate reconciled rows; repeat over identical bytes is explicit and changes nothing; changed
+grades or an altered sealed summary after unblinding refuse; failure midway through publication
+and before the exit record leaves a coherent retry). Red: the same file had 7 failed, 7 passed
+(summarize unblinded before validation, a duplicate-row file reached `stage_summary`, the
+verifier reported SEALED for duplicates, a repeat raised `FileExistsError` on `unblinding.json`,
+and an interrupted publication left a partial archive). Green: 14 passed;
+`test_eval_cli.py` 5 passed and `test_eval_bundle.py` 26 passed. No existing assertion changed.
+
+What this does not show: who the graders are or that clocks were right (unchanged F-06
+limits). It does not decide whether historical unsealed grading should be prohibited; legacy
+unsealed blocks keep their LEGACY_UNSEALED status. Next blocker: none for N1 in software; real
+Stage A grading remains an owner procedure.

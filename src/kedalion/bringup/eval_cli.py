@@ -16,6 +16,7 @@ import argparse
 import dataclasses
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -37,9 +38,22 @@ from kedalion.bringup.evaluation import (
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
-from kedalion.bringup.grade_seal import GradeSealError, record_unblinding, seal_grades
+from kedalion.bringup.grade_seal import (
+    UNBLINDING,
+    GradeSealError,
+    record_unblinding,
+    seal_grades,
+    unblinding_failures,
+    verify_grade_seals,
+)
 from kedalion.bringup.shadow import checkpoint_sha256
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from kedalion.exit_criteria import (
+    ExitRecord,
+    exit_record_path,
+    load_exit_record,
+    sha256sums_digest,
+)
 from kedalion.gates.gate2_thresholds import DEFAULT_THRESHOLDS_PATH, Gate2Thresholds
 from kedalion.gates.promotion import evaluate_promotion
 
@@ -194,14 +208,90 @@ def seal_grader(args: argparse.Namespace) -> int:
     return 0
 
 
+def _grade_rows(content: bytes) -> list[dict]:
+    rows = []
+    for number, line in enumerate(content.decode("utf-8").splitlines(), start=1):
+        try:
+            row = json.loads(line)
+        except ValueError as error:
+            raise GradeSealError(f"grades line {number}: not JSON") from error
+        if not isinstance(row, dict):
+            raise GradeSealError(f"grades line {number}: not a JSON object")
+        rows.append(row)
+    return rows
+
+
+def _refuse(failures: list[str]) -> int:
+    for failure in failures:
+        print(f"NOT UNBLINDED {failure}")
+    return 2
+
+
+def _tree(folder: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()
+    }
+
+
+def _publish(archive: Path, payloads: dict[str, object]) -> bool:
+    """Run 8 N1: seal into a staging directory, then rename it into place, so an interrupted
+    publication never leaves a half-written archive. An existing archive is kept only when its
+    bytes equal the rederived ones (True); otherwise nothing changes (False)."""
+    staging = archive.parent / f".{archive.name}.staging"
+    if staging.exists():
+        shutil.rmtree(staging)  # an earlier interrupted attempt; never published
+    try:
+        seal_measurement(staging, payloads)
+        if archive.exists():
+            return _tree(archive) == _tree(staging)
+        staging.rename(archive)
+        return True
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+
+def _bound_records(root: Path, criterion: str, digest: str) -> tuple[ExitRecord | None, bool]:
+    """(current exit record bound to digest or None, whether a superseded one is bound to it)."""
+    path = exit_record_path(root, criterion)
+    current = load_exit_record(path) if path.is_file() else None
+    superseded = path.parent / "superseded"
+    earlier = any(
+        json.loads(p.read_bytes()).get("sha256sums_digest") == digest
+        for p in superseded.glob(f"{criterion}--*.json")
+    )
+    return (current if current and current.sha256sums_digest == digest else None), earlier
+
+
 def summarize(args: argparse.Namespace) -> int:
+    """Unblind and record k/n. Run 8 N1: grades are parsed and checked for coverage and seal
+    consistency before the one-use unblinding record, which also binds the grades' SHA-256.
+    A retry after unblinding must reuse those exact bytes; a repeat over a complete, identical
+    publication prints ALREADY SUMMARIZED and writes nothing."""
     root, evidence = Path(args.root), Path(args.evidence_dir)
-    record_unblinding(evidence)  # F-06: binds the grade seals present before the assignment opens
+    try:
+        content = Path(args.grades).read_bytes()
+        grades = _grade_rows(content)
+        failures = unblinding_failures(evidence, grades)
+    except (OSError, UnicodeDecodeError, GradeSealError) as error:
+        failures = [str(error)]
+    if failures:
+        return _refuse(failures)
+    grades_sha256 = sha256_hex(content)
+    archive = evidence.parent / f"{evidence.name}-sealed"
+    if (evidence / UNBLINDING).exists():  # a retry or a repeat: no second unblinding time
+        bound = json.loads((evidence / UNBLINDING).read_bytes()).get("reconciled_grades_sha256")
+        if bound is None and (archive / "grades_sha256.json").is_file():  # pre-Run 8 record
+            bound = json.loads((archive / "grades_sha256.json").read_bytes())["sha256"]
+        if bound != grades_sha256:
+            return _refuse([f"grades differ from (or were never bound by) {UNBLINDING}"])
+    else:  # F-06: binds the grade seals present before the assignment opens
+        record_unblinding(evidence, reconciled_grades_sha256=grades_sha256)
+    report = verify_grade_seals(evidence, Path(args.grades))
+    if report.status == "INVALID":
+        return _refuse(report.failures)
     cfg = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").stage_a
     plan = json.loads((evidence / "plan.json").read_bytes())
-    grades = [
-        json.loads(line) for line in Path(args.grades).read_text(encoding="utf-8").splitlines()
-    ]
     outcomes = [
         Outcome(g["order"], g["alias"], g["success"], g["intervened"], g["fault"], g["timed_out"])
         for g in grades
@@ -212,18 +302,21 @@ def summarize(args: argparse.Namespace) -> int:
         | {"checkpoint_sha256": sealed[alias]["sha256"]}
         for alias in sorted(sealed)
     }
-    archive = evidence.parent / f"{evidence.name}-sealed"
-    seal_measurement(
-        archive,
-        {
-            "plan.json": plan,
-            "assignment.json": sealed,
-            "schedule.json": json.loads((evidence / "schedule.json").read_bytes()),
-            "grades.json": grades,
-            "summary.json": summaries,
-            "grades_sha256.json": {"sha256": sha256_hex(Path(args.grades).read_bytes())},
-        },
-    )
+    payloads = {
+        "plan.json": plan,
+        "assignment.json": sealed,
+        "schedule.json": json.loads((evidence / "schedule.json").read_bytes()),
+        "grades.json": grades,
+        "summary.json": summaries,
+        "grades_sha256.json": {"sha256": grades_sha256},
+    }
+    if not _publish(archive, payloads):
+        return _refuse([f"{archive.name} differs from the record rederived from these inputs"])
+    current, superseded = _bound_records(root, plan["criterion"], sha256sums_digest(archive))
+    if current is None and superseded:
+        return _refuse([f"{archive.name} was already recorded and later superseded"])
+    if current is not None and current.run_id != args.run_id:
+        return _refuse([f"{archive.name} is already recorded under run id {current.run_id}"])
     for alias, summary in summaries.items():
         low, high = summary["wilson95"]
         print(
@@ -248,6 +341,10 @@ def summarize(args: argparse.Namespace) -> int:
             "label": "computed appendix Table 7e Stage C entry rule",
             "measured_value": float(candidate["k"]),
         }
+    if current is not None:  # complete and identical: the earlier record stands unchanged
+        path = exit_record_path(root, plan["criterion"])
+        print(f"ALREADY SUMMARIZED {current.outcome} {path.relative_to(root).as_posix()}")
+        return 0
     record, path = record_measurement(
         root, archive, criterion=plan["criterion"], run_id=args.run_id, **fields
     )

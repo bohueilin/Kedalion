@@ -169,3 +169,114 @@ def test_seal_must_cover_each_scheduled_slot_once_with_its_alias(evidence):
     with pytest.raises(GradeSealError, match="grader id"):
         seal_grades(evidence, "../grader", rows(evidence, set()))
     assert not (evidence / UNBLINDING).exists()
+
+
+# Run 8 N1: summarize validates input, coverage and seal consistency before unblinding.
+
+
+def _outputs(folder):
+    """Bytes of the unblinding record, the sealed archive and every exit record."""
+    root = folder.parent.parent
+    files = [folder / UNBLINDING]
+    for tree in (folder.parent / "stage-a-1-sealed", root / "exit"):
+        files += [p for p in tree.rglob("*") if p.is_file()]
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in files if p.is_file()}
+
+
+def test_summarize_refuses_reconciled_grades_absent_from_seals_then_retries(evidence, capsys):
+    (evidence.parent.parent / "tools").mkdir()
+    shutil.copy(REPO / "tools/verify_bundle.py", evidence.parent.parent / "tools/verify_bundle.py")
+    seal_grades(evidence, "grader-a", rows(evidence, set()), sealed_at_utc="2026-11-17T10:00:00Z")
+    reconciled = write_jsonl(evidence.parent / "grades.jsonl", rows(evidence, set(range(30))))
+    capsys.readouterr()
+    assert summarize(evidence) == 2  # sealed 0/30 cannot become a reconciled 30/30 PASS
+    assert "NOT UNBLINDED" in capsys.readouterr().out
+    assert not (evidence / UNBLINDING).exists()
+    assert not (evidence.parent.parent / "exit").exists()
+    assert not (evidence.parent / "stage-a-1-sealed").exists()
+    write_jsonl(reconciled, rows(evidence, set()))  # corrected retry; the valid seal is kept
+    assert summarize(evidence) == 0
+    assert "FAIL exit/block1-08-stage-a-id.json" in capsys.readouterr().out
+    assert verify_grade_seals(evidence, reconciled).status == "SEALED"
+
+
+def test_summarize_refuses_malformed_grades_without_consuming_unblinding(evidence, capsys):
+    reconciled = evidence.parent / "grades.jsonl"
+    good = rows(evidence, set(range(27)))
+    reconciled.write_text("".join(json.dumps(r) + "\n" for r in good[:-1]) + "{not json\n")
+    assert summarize(evidence) == 2
+    reconciled.write_text("".join(json.dumps(r) + "\n" for r in good[:-1]) + "[1, 2]\n")
+    assert summarize(evidence) == 2
+    assert not (evidence / UNBLINDING).exists()
+    write_jsonl(reconciled, good)
+    assert summarize(evidence) == 0
+    assert (evidence / UNBLINDING).is_file()
+
+
+def test_summarize_refuses_duplicate_rows_even_on_the_legacy_route(evidence):
+    graded = rows(evidence, set(range(27)))
+    write_jsonl(evidence.parent / "grades.jsonl", [*graded, graded[0]])  # winning slot twice
+    assert summarize(evidence) == 2
+    assert not (evidence / UNBLINDING).exists()
+    assert verify_grade_seals(evidence).status == "LEGACY_UNSEALED"
+
+
+def test_seal_verifier_rejects_duplicate_reconciled_rows(evidence):
+    graded = rows(evidence, set(range(27)))
+    seal_grades(evidence, "grader-a", graded, sealed_at_utc="2026-11-17T10:00:00Z")
+    record_unblinding(evidence, at_utc="2026-11-17T11:00:00Z")
+    reconciled = write_jsonl(evidence.parent / "grades.jsonl", [*graded, graded[0]])
+    report = verify_grade_seals(evidence, reconciled)
+    assert report.status == "INVALID"
+    assert any("more than once" in f for f in report.failures)
+
+
+def test_repeat_summarize_over_identical_bytes_is_explicit_and_writes_nothing(evidence, capsys):
+    seal_grades(evidence, "grader-a", rows(evidence, set(range(27))))
+    assert summarize(evidence) == 0
+    before = _outputs(evidence)
+    capsys.readouterr()
+    assert summarize(evidence) == 0
+    assert "ALREADY SUMMARIZED" in capsys.readouterr().out
+    assert _outputs(evidence) == before
+
+
+def test_changed_input_or_record_after_unblinding_is_refused(evidence, capsys):
+    reconciled = write_jsonl(evidence.parent / "grades.jsonl", rows(evidence, set(range(27))))
+    assert summarize(evidence) == 0
+    before = _outputs(evidence)
+    write_jsonl(reconciled, rows(evidence, set(range(28))))  # legacy route: a changed grade
+    capsys.readouterr()
+    assert summarize(evidence) == 2
+    assert "NOT UNBLINDED" in capsys.readouterr().out
+    assert _outputs(evidence) == before
+    write_jsonl(reconciled, rows(evidence, set(range(27))))
+    summary = evidence.parent / "stage-a-1-sealed" / "summary.json"
+    summary.write_bytes(summary.read_bytes().replace(b'"k":27', b'"k":28'))
+    assert summarize(evidence) == 2  # an altered published record refuses
+
+
+def test_failure_midway_through_publication_leaves_a_coherent_retry(evidence, monkeypatch):
+    from kedalion.bringup import evidence as evidence_module
+
+    write_jsonl(evidence.parent / "grades.jsonl", rows(evidence, set(range(27))))
+
+    def boom(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(evidence_module, "write_sha256sums", boom)
+        with pytest.raises(OSError):
+            summarize(evidence)
+    unblinding = (evidence / UNBLINDING).read_bytes()
+    assert not (evidence.parent / "stage-a-1-sealed").exists()  # no half-written archive
+    with monkeypatch.context() as patch:
+        patch.setattr(eval_cli, "record_measurement", boom)
+        with pytest.raises(OSError):
+            summarize(evidence)
+    assert (evidence.parent / "stage-a-1-sealed" / "SHA256SUMS").is_file()
+    assert not (evidence.parent.parent / "exit").exists()
+    assert summarize(evidence) == 0
+    assert (evidence / UNBLINDING).read_bytes() == unblinding  # no second timestamp
+    assert (evidence.parent.parent / "exit" / "block1-08-stage-a-id.json").is_file()
+    assert summarize(evidence) == 0

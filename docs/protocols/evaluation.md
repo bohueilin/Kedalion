@@ -33,7 +33,12 @@ Grade seals (F-06). Before unblinding, each grader runs `eval_cli seal-grades --
 success, intervened, fault, timed_out`, plus any other fields). The label is the owner's choice
 and need not be a name. The seal is `grades/<label>.json`, written once, and refused after
 unblinding. `eval_cli summarize` writes `unblinding.json` before it opens the assignment: its UTC
-time and the SHA-256 of each seal present. `uv run python -m kedalion.bringup.grade_seal
+time and the SHA-256 of each seal present. From Run 8 it first parses the reconciled grades and
+checks coverage (each slot once) and seal consistency; a refusal (`NOT UNBLINDED`, exit 2)
+writes nothing, so a corrected retry is possible. The new record also binds the reconciled
+grades' SHA-256: after unblinding only those exact bytes are accepted. A repeat over identical
+inputs and outputs prints `ALREADY SUMMARIZED` and writes nothing; a changed sealed archive or a
+re-recorded result refuses. Records without that key were written before Run 8. `uv run python -m kedalion.bringup.grade_seal
 --evidence-dir <dir> --grades grades.jsonl` re-checks offline, and `eval_bundle` refuses an
 INVALID block. A block is INVALID when a seal is missing from the unblinding record (sealed
 later), its bytes differ from the bound digest, it is stamped after the unblinding time, it misses
