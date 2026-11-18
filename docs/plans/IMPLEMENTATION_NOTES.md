@@ -5257,3 +5257,11 @@ passed. A real three-camera CPU ACT fixture detected a two-motor swap under
 identical weights and preserved the other four comparisons. Physical camera
 identity, subsequent frames and processor internals remain separate questions.
 [Runtime feature evidence](../protocols/runtime-feature-order.md)
+
+### Review handoff · connect the normal manuals to the verified learning path
+
+The tracked current-state brief now leads a new analyst through initial episode
+save, admission, cell coverage, selected statistics, local backbone, checkpoint
+restore and runtime feature order. It ties the F-02 and F-04 model counterexamples
+to the owner decisions and recorded-data procedures. Red: the discoverability
+test failed on the prior brief. Green: its four document entry points passed.
