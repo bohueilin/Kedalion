@@ -4807,3 +4807,13 @@ the failed observation. Its accounting distinguishes a resend from an additional
 Red: 1 failed and 8 adversarial examples passed. Green: all 9 passed, plus 64 segment,
 45 archive, 20 index and 5 CLI tests. Ruff and public text passed. Other raw readers
 can still refuse this historical two-line shape. [Replay procedure](../protocols/replay-scorer.md)
+
+### Review figures · sealed joint-map points and replay violation counts
+
+The offline Mac renderer verifies the independently retained SHA-256 and bundle before
+drawing measured and predicted positions, held-out model keypoints or the per-family
+counts of violating frames. Rows can appear in more than one family. Figures carry
+a NOT EVIDENCE label and are written to a fresh name in the ignored sandbox.
+Red: 11 tests failed before the module existed and 1 failed on backend handling.
+Green: 10 passed, 2 native tests skipped in the restricted runner; all 12 passed with
+the macOS rasterizer on synthetic input. Scoped Ruff passed. [Review PNGs](../protocols/review-png.md)
