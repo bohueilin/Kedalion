@@ -12,13 +12,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field, TypeAdapter, ValidationError
 
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.evidence.trust import HwSession
 from kedalion.exit_criteria import exit_record_path, load_exit_record
-from kedalion.experiments.spec import ExperimentSpec
+from kedalion.experiments.spec import ExperimentSpec, IcId
 from kedalion.stats import wilson_interval
+
+_IC_POOL = TypeAdapter(Annotated[tuple[IcId, ...], Field(min_length=1)])
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,14 @@ def draw_schedule(
     ic_ids: Sequence[str], aliases: Sequence[str], n_per_alias: int, seed: int
 ) -> list[Slot]:
     """n_per_alias IC bundles; each bundle runs every alias once on the same IC."""
+    if type(n_per_alias) is not int or n_per_alias < 1:
+        raise ValueError("n_per_alias must be a positive integer")
+    if not aliases:
+        raise ValueError("checkpoints must supply at least one alias")
+    try:
+        ic_ids = _IC_POOL.validate_python(ic_ids)
+    except ValidationError as error:
+        raise ValueError("ic_ids must be a nonempty sequence of ExperimentSpec IC ids") from error
     rng = random.Random(seed)
     ics: list[str] = []
     while len(ics) < n_per_alias:

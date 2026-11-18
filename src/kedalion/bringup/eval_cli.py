@@ -20,6 +20,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from kedalion.bringup.commands import offline_env, rollout_command
@@ -51,7 +53,12 @@ from kedalion.bringup.grade_seal import (
     verify_grade_seals,
 )
 from kedalion.bringup.shadow import checkpoint_sha256
-from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from kedalion.evidence.canonical import (
+    canonical_json_bytes,
+    canonical_json_line,
+    sha256_hex,
+    strict_json_loads,
+)
 from kedalion.exit_criteria import (
     ExitRecord,
     exit_record_path,
@@ -69,14 +76,42 @@ def _write(path: Path, payload: object) -> None:
 
 
 def schedule(args: argparse.Namespace) -> int:
-    plan = json.loads(Path(args.plan).read_bytes())
     evidence = Path(args.evidence_dir)
-    evidence.mkdir(parents=True, exist_ok=False)
-    aliases, slots = derive_schedule(plan)
-    paths = {c["sha256"]: c["path"] for c in plan["checkpoints"]}
-    _write(evidence / "plan.json", plan)
-    _write(evidence / SEALED, {a: {"sha256": d, "path": paths[d]} for a, d in aliases.items()})
-    _write(evidence / "schedule.json", [dataclasses.asdict(s) for s in slots])
+    try:
+        plan = strict_json_loads(Path(args.plan).read_bytes())
+        aliases, slots = derive_schedule(plan)
+        paths = {c["sha256"]: c["path"] for c in plan["checkpoints"]}
+        assignment = {a: {"sha256": d, "path": paths[d]} for a, d in aliases.items()}
+        files = {
+            "plan.json": canonical_json_line(plan),
+            SEALED: canonical_json_line(assignment),
+            "schedule.json": canonical_json_line([dataclasses.asdict(s) for s in slots]),
+        }
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Schedule refused: {error}")
+        return 2
+    try:
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=evidence.parent, prefix=f".{evidence.name}.") as tmp:
+            staged = Path(tmp)
+            for name, data in files.items():
+                (staged / name).write_bytes(data)
+            # POSIX rename can replace an existing empty directory. Reserve this name
+            # exclusively, then publish all three files in one same-filesystem rename.
+            evidence.mkdir()
+            reservation = evidence.lstat()
+            try:
+                staged.rename(evidence)
+            except BaseException:
+                with suppress(OSError):
+                    if os.path.samestat(evidence.lstat(), reservation):
+                        evidence.rmdir()  # only our own empty reservation
+                raise
+    except FileExistsError:
+        raise
+    except OSError as error:
+        print(f"Schedule publication refused: {error}")
+        return 2
     for slot in slots:
         print(f"{slot.order:03d} bundle {slot.bundle:02d} {slot.ic_id} {slot.alias}")
     return 0

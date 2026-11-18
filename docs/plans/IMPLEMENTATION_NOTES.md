@@ -1,4 +1,4 @@
-Next: N14b — validate and retry incomplete schedule drafts. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: owner handoff step 1 (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4481,3 +4481,11 @@ Verification: 1548 passed, 2 deselected in 120.93s (0:02:00). Lint and format pa
 Adversarial offline fixtures exposed malformed seal maps and missing ICs, duplicate, unscheduled or alias-inconsistent reconciliations, UTC ordering failures across fractional seconds, and boolean-for-numeric substitutions in timing. The portable verifier also rejects retained new observations mislabelled legacy or absent. A simulated disk-write failure previously left a truncated one-use grade or unblinding file. Publication now writes the complete bytes to a same-filesystem temporary file, then links exclusively. Retry/disclosure tests exercise both failure paths and preserve existing evidence. The archive filesystem must support hard links. Without them the publication refuses. RED: evaluation bundle 11 failed / 59 passed, then 3 failed / 70 passed; grade seals 2 failed / 61 passed. GREEN: evaluation bundle 73 passed and grade seals 63 passed. The archive is unsigned and grader independence remains an owner control.
 
 Verification: 1564 passed, 2 deselected in 125.08s (0:02:05). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N14b — Refuse incomplete schedule drafts before publishing the draw
+
+Integrated review found that a draft with an empty initial-condition pool could redraw an empty block forever. A malformed draft could consume its fresh evidence directory. The CLI now validates the draw inputs using the IC identifier shape and a positive integer count, parses strict JSON and canonicalizes the output before claiming the directory exclusively. A corrected draft can reuse the path, and a prior draw stays write-once. Tests bound the old infinite loop with an explicit failure on the empty redraw. RED: 14 failed / 5 passed. GREEN: 19 CLI, 12 draw-helper and 50 evaluation-bundle tests passed in the isolated authoring checkout. No sample size or owner choice was introduced.
+
+Injected failures during the second file write and publication exposed partial results. The producer now stages all files in a private sibling directory, reserves the final path exclusively, and renames the complete directory into place. Tests cover corrected retry, cleanup and pre-existing empty destinations. A hard kill between reservation and rename can leave an empty reservation for owner inspection. RED: 2 failed / 20 passed. GREEN: all 22 CLI and 12 evaluation helper tests passed.
+
+Verification: 1581 passed, 2 deselected in 125.84s (0:02:05). Lint and format passed. Public-text tree scan: 0 problems.

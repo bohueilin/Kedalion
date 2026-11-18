@@ -278,3 +278,104 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
             "ic_id": slot["ic_id"],
             "supervising_human": "R. Roe",
         }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("ic_ids", []),
+        ("ic_ids", None),
+        ("ic_ids", "ic-1"),
+        ("ic_ids", [3]),
+        ("ic_ids", ["bad id"]),
+        ("n_per_alias", 0),
+        ("n_per_alias", -1),
+        ("n_per_alias", True),
+        ("n_per_alias", 1.5),
+        ("n_per_alias", "2"),
+        ("n_per_alias", None),
+        ("checkpoints", []),
+    ],
+)
+def test_invalid_schedule_can_retry_same_new_directory(root, monkeypatch, capsys, field, value):
+    import random
+
+    # Bound the regression on the previous implementation: the empty block could never grow.
+    original = random.Random.shuffle
+
+    def bounded_shuffle(self, block):
+        assert block, "attempted to shuffle an empty schedule block"
+        return original(self, block)
+
+    if field == "ic_ids" and value == []:
+        monkeypatch.setattr(random.Random, "shuffle", bounded_shuffle)
+    path = plan(root, "block1-08-stage-a-id", [{"path": "model", "sha256": "e" * 64}], 2)
+    original_plan = path.read_bytes()
+    evidence = root / "stage-a"
+    args = ["schedule", "--plan", str(path), "--evidence-dir", str(evidence)]
+    path.write_text(json.dumps(json.loads(original_plan) | {field: value}))
+    assert eval_cli.main(args) == 2
+    assert field in capsys.readouterr().out
+    assert not evidence.exists()
+    path.write_bytes(original_plan)
+    assert eval_cli.main(args) == 0
+    assert len(json.loads((evidence / "schedule.json").read_bytes())) == 2
+    saved = {p.name: p.read_bytes() for p in evidence.iterdir()}
+    with pytest.raises(FileExistsError):
+        eval_cli.main(args)
+    assert {p.name: p.read_bytes() for p in evidence.iterdir()} == saved
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_invalid_schedule_json_leaves_no_output(root, duplicate):
+    path = plan(root, "block1-08-stage-a-id", [{"path": "model", "sha256": "e" * 64}], 2)
+    evidence = root / "draw"
+    path.write_text(path.read_text()[:-1] + ', "n_per_alias": 3}' if duplicate else "not json")
+    assert eval_cli.main(["schedule", "--plan", str(path), "--evidence-dir", str(evidence)]) == 2
+    assert not evidence.exists()
+
+
+@pytest.mark.parametrize("operation", ["second_write", "publish"])
+def test_interrupted_schedule_publication_can_retry(root, monkeypatch, capsys, operation):
+    path = plan(root, "block1-08-stage-a-id", [{"path": "model", "sha256": "e" * 64}], 2)
+    archive = root / "archive"
+    evidence = archive / "draw"
+    args = ["schedule", "--plan", str(path), "--evidence-dir", str(evidence)]
+    writes = []
+    original_write = Path.write_bytes
+    original_rename = Path.rename
+
+    def fail_write(target, data):
+        writes.append(target.name)
+        if len(writes) == 2:
+            # A reader cannot see the first piece of the incomplete draw.
+            assert not evidence.exists()
+            raise OSError("injected failure writing schedule")
+        return original_write(target, data)
+
+    def fail_publish(source, target):
+        if target == evidence:
+            raise OSError("injected failure publishing schedule")
+        return original_rename(source, target)
+
+    with monkeypatch.context() as patched:
+        if operation == "second_write":
+            patched.setattr(Path, "write_bytes", fail_write)
+        else:
+            patched.setattr(Path, "rename", fail_publish)
+        assert eval_cli.main(args) == 2
+    assert "injected failure" in capsys.readouterr().out
+    assert list(archive.iterdir()) == []
+    assert eval_cli.main(args) == 0
+    assert {p.name for p in evidence.iterdir()} == {"plan.json", "schedule.json", eval_cli.SEALED}
+
+
+def test_schedule_preserves_even_an_empty_existing_directory(root):
+    path = plan(root, "block1-08-stage-a-id", [{"path": "model", "sha256": "e" * 64}], 2)
+    evidence = root / "draw"
+    evidence.mkdir()
+    original = evidence.stat()
+    with pytest.raises(FileExistsError):
+        eval_cli.main(["schedule", "--plan", str(path), "--evidence-dir", str(evidence)])
+    assert evidence.stat().st_ino == original.st_ino
+    assert not list(evidence.iterdir())
