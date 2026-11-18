@@ -124,18 +124,22 @@ def test_handoff_requires_verified_stats_for_both_training_paths():
     assert any("kedalion.bringup.training_view prepare " in line for line in commands)
     paired = next(line for line in commands if "kedalion.bringup.table4c_cli " in line)
     assert '--view-receipt-sha256 "$VIEW_SHA"' in paired and '"$VIEW_ROOT"' in paired
-    selected = next(line for line in commands if "EPISODES=$(" in line)
-    assert "kedalion.bringup.stage_a_coverage " in selected
-    assert '--cell-plan-sha256 "$CELL_PLAN_SHA"' in selected
-    assert '--metadata-sha256 "$CELL_METADATA_SHA"' in selected
-    assert "--print-episodes" in selected and selected.endswith("&&")
+    stage = next(line for line in commands if "kedalion.bringup.stage_a_train " in line)
+    for flag in (
+        '--dataset-root "$VIEW_ROOT"',
+        '--receipt-sha256 "$VIEW_SHA"',
+        '--cell-plan-sha256 "$CELL_PLAN_SHA"',
+        '--metadata-sha256 "$CELL_METADATA_SHA"',
+        '--backbone-sha256 "$BACKBONE_SHA"',
+        '--steps "$TRAIN_STEPS"',
+        '--seed "$TRAIN_SEED"',
+    ):
+        assert flag in stage
+    assert '--backbone-sha256 "$BACKBONE_SHA"' in paired
+    assert all("EPISODES=$(" not in line for line in commands)
     collecting = notes.split("34. **Task 1 admitted dataset", 1)[1].split("35. **", 1)[0]
     assert collecting.index("CELL_PLAN_SHA") < collecting.index("record_driver record")
     assert collecting.index("CELL_METADATA_SHA") > collecting.index("record_driver record")
-    stage = next(line for line in commands if "local_act_train train " in line)
-    assert '--expect "$BACKBONE_SHA" --' in stage
-    assert '--backbone-sha256 "$BACKBONE_SHA"' in paired
-    assert '--dataset.root="$VIEW_ROOT"' in stage and "--dataset.episodes=[$EPISODES]" in stage
 
 
 def test_mismatched_verified_selection_keeps_both_processes_closed(root, monkeypatch, capsys):

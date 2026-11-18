@@ -2168,8 +2168,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     export VIEW_SHA='<receipt_sha256 from preparation>'
     if test -d "$VIEW/dataset"; then VIEW_ROOT="$VIEW/dataset"; else VIEW_ROOT="$TRAIN_ROOT"; fi
     uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --view-receipt "$VIEW/receipt.json" --view-receipt-sha256 "$VIEW_SHA" --backbone-sha256 "$BACKBONE_SHA" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed "$TRAIN_SEED"
-    EPISODES=$(uv run python -m kedalion.bringup.stage_a_coverage --dataset-root "$VIEW_ROOT" --session-dir "$ARCHIVE/sessions/$TRAIN_SESSION" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --cell-plan "$CELL_PLAN" --cell-plan-sha256 "$CELL_PLAN_SHA" --metadata-sha256 "$CELL_METADATA_SHA" --print-episodes) &&
-      uv run python -m kedalion.lerobot_adapters.local_act_train train --expect "$BACKBONE_SHA" -- --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$VIEW_ROOT" "--dataset.episodes=[$EPISODES]" --dataset.eval_split=0 --batch_size=8 --steps="$TRAIN_STEPS" --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed="$TRAIN_SEED"
+    uv run --offline --locked --no-sync python -m kedalion.bringup.stage_a_train --dataset-root "$VIEW_ROOT" --session-dir "$ARCHIVE/sessions/$TRAIN_SESSION" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --cell-plan "$CELL_PLAN" --cell-plan-sha256 "$CELL_PLAN_SHA" --metadata-sha256 "$CELL_METADATA_SHA" --backbone-sha256 "$BACKBONE_SHA" --seed "$TRAIN_SEED" --steps "$TRAIN_STEPS" --output-dir "$ARCHIVE/runs/stage-a"
     ```
 
     Use a closed, immutable source and a fresh output directory. A mixed ledger needs
@@ -2184,7 +2183,9 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     paired 1,500-step runs; investigate a dataloader-bound result before changing the model.
     Choose the Table 4a 20k–50k training step count from measured time. A ten-step smoke run
     first confirms admitted-subset loading. Preserve the selected seed and checkpoint rule
-    for preregistration. This creates local checkpoints, never Hub uploads.
+    for preregistration. The Stage A launch retains its inputs, exact native command
+    and observed return in the sibling `stage-a.attempt` directory. Inspect an
+    interrupted attempt before choosing another output. [Training attempt](../protocols/stage-a-training-attempt.md)
 
 39. **Selected-checkpoint timing — Table 5.** Choose the checkpoint by the rule that will be
     frozen in the ExperimentSpec, then export its actual pretrained-model directory and hash:
@@ -5265,3 +5266,16 @@ save, admission, cell coverage, selected statistics, local backbone, checkpoint
 restore and runtime feature order. It ties the F-02 and F-04 model counterexamples
 to the owner decisions and recorded-data procedures. Red: the discoverability
 test failed on the prior brief. Green: its four document entry points passed.
+
+### Stage A · retain the exact verified inputs and observe one training process
+
+A single owner entry verifies coverage, loader statistics, source archive and local
+backbone, then builds the actual training command from that same selection. It
+reserves a sibling private attempt directory before launching and preserves the
+logs, source pins, arguments, observed return or exception. An interrupted run
+without a terminal receipt remains unknown. Red: 13 initial failures to 13 passes,
+one mixed-ID/crash failure to 15 passes and one failing handoff case to six passes.
+The prior handoff test asserted a shell transfer of verified IDs; the new normal
+command passes the same pins into one launcher. Tests preserve the exact native
+episode list and hyperparameters and exercise concurrent and abruptly terminated
+test processes. [Training attempt](../protocols/stage-a-training-attempt.md)

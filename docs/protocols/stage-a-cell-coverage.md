@@ -45,7 +45,7 @@ Use the root, receipt and independently retained digest from the [selected train
     --metadata-sha256 "$CELL_METADATA_SHA" > "$COVERAGE_REPORT" )
 ```
 
-For the Stage A training command, capture its selected episode IDs **only on exit zero**:
+For an independent comparison, capture its selected episode IDs **only on exit zero**:
 
 ```sh
 if EPISODES="$(uv run --offline --locked --no-sync python -m kedalion.bringup.stage_a_coverage \
@@ -60,7 +60,7 @@ else
 fi
 ```
 
-Exit 0 means every cell reached the stated minimum. Exit 1 preserves a valid report with the IDs and shortfall for each deficient cell. Exit 2 means the inputs cannot be verified. With `--print-episodes`, failure writes no selection to stdout. Use both `--dataset.root="$VIEW_ROOT"` and `--dataset.episodes="[$EPISODES]"` in the conditional Stage A launch.
+Exit 0 means every cell reached the stated minimum. Exit 1 preserves a valid report with the IDs and shortfall for each deficient cell. Exit 2 means the inputs cannot be verified. With `--print-episodes`, failure writes no selection to stdout. The normal Stage A launcher performs this same check and passes its result directly to the trainer. [Training attempt](stage-a-training-attempt.md)
 
 The report binds the rule configuration, independent plan/metadata pins, selected dataset inventory, resulting normalization statistics, exact ledger, session photometric lock and original episode IDs. It uses the read-only Task 7.52 data-card projection and checks the saved raw-sidecar digests from the original ledger. It writes no exit record. Keep the standard Task 7.52 card producer and its RECORDED exit entry at step 44. Other data-card fields may still need owner observations.
 

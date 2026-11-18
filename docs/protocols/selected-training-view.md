@@ -40,7 +40,7 @@ else
 fi
 ```
 
-In the approved Stage A launch use **both** `--dataset.root="$TRAIN_ROOT"` and `--dataset.episodes="[$EPISODES]"`, conditional on the successful verification above. The private copy retains quarantined frames and original episode numbers. Omitting the episode filter would put those frames back into the sampler. The paired Table 4c training runs use the configured Table 4c episode minimum. The JSON verification mode has no minimum episode count by default.
+The Stage A launcher verifies the per-cell plan, then supplies both the checked root and its original episode IDs to the native trainer. Use the printed IDs above for independent inspection. [Training attempt](stage-a-training-attempt.md) The private copy retains quarantined frames and original episode numbers. Omitting the episode filter would put those frames back into the sampler. The paired Table 4c training runs use the configured Table 4c episode minimum. The JSON verification mode has no minimum episode count by default.
 
 ## What the receipt binds
 
