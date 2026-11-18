@@ -25,3 +25,10 @@ The fixture used generated frames, a synthetic local backbone and a reduced ACT 
 3. Compare numerical replay on a matched, unmodified baseline. If a restart differs, locate the first divergence before attributing it to policy learning or data selection. Keep exploratory fixes out of an ordinary training attempt unless separately reviewed.
 
 The local experiment did not change the trainer or grant permission to resume a physical experiment. [Checkpoint comparison](stage-a-checkpoint-lineage.md) · [Training input statistics](selected-training-view.md)
+
+A preregistered repeat used the three immediately following training seeds,
+1905–1907. At each seed, the interrupted and uninterrupted runs consumed the
+same two rows at update two. The stock restart produced different weights,
+optimizer state and RNG; the private iterator control recovered all three
+byte for byte. This replication retains the same generated dataset, CPU stack,
+zero-worker setting and one post-restart update per seed.

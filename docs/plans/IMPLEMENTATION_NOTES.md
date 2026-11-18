@@ -5461,3 +5461,18 @@ Unequal episode lengths retain their actual weight. Red: 11 failures and one
 optional skip. Green: 13 passed and one skipped in base Python, all 14 passed
 with locked PyArrow. No threshold, training target or D-G decision changed.
 [Kept-pilot action evidence](../protocols/pilot-label-gaps.md)
+
+### Evaluate a known action rule on disjoint synthetic trajectories
+
+A prospectively specified CPU ACT comparison fitted a known two-coordinate
+action rule on 24 whole generated trajectories and tested on eight held out.
+A deliberately shared trajectory ID was refused. Independent verification
+recomputed the original targets, masks and denominator of 456 valid slots per
+coordinate. Mean absolute errors were 0.729688 degrees and 0.459864 jaw
+percentage points with true labels, versus 12.957026 and 5.902431 with whole
+training-label trajectories permuted. Reporting includes the untrained control.
+There is no physical rollout or promotion result. The separate native resume
+controls reproduced the iterator RNG effect at three additional fixed seeds.
+The reader-route test was red with one failure and three passing cases before
+the study report, then all four cases passed.
+[Held-out imitation](../protocols/synthetic-imitation-study.md) · [Native replay](../protocols/native-training-reproducibility.md)
