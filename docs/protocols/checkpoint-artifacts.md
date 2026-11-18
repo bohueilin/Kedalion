@@ -4,6 +4,8 @@ Use this local byte inventory alongside the fixed-step selection audit before in
 
 LeRobot’s `common/train_utils.py::save_checkpoint` writes the selected checkpoint under a numeric directory’s `pretrained_model`. Its local ACT loader uses `policies/pretrained.py::from_pretrained` and `configs/policies.py::from_pretrained`. The default pipeline filenames in `policies/factory.py::make_pre_post_processors` are `policy_preprocessor.json` and `policy_postprocessor.json`. In `processor/pipeline.py`, the writer emits an ordered `steps` array. Each stateful step names a `state_file`; the loader resolves that reference against the checkpoint directory. The inventory records the original bytes of both JSON files and the digest, byte count, and step reference of every declared state. Unreferenced files and optimizer state fall outside this inventory.
 
+During SHADOW, rollout and Table 4c inference timing, Kedalion opens a local checkpoint directory and restores ACT on the requested device. It skips the training-time torchvision backbone initializer in memory. Strict weight loading requires the checkpoint to supply the entire expected model state, including its visual backbone. The saved configuration and processor files retain their original bytes.
+
 ## Inventory one checkpoint
 
 From the repository root, set `CHECKPOINT` to the physical directory for a numeric checkpoint. Set `DATASET_INFO` to the chosen dataset’s `meta/info.json` and `INFO_SHA` to its independently retained SHA-256. Keep the two input directories read-only. Use a fresh report destination.

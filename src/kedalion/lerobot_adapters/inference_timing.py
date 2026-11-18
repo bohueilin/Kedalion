@@ -21,12 +21,12 @@ from kedalion.bringup.shadow import checkpoint_sha256
 from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.timing import ACT_FORWARD_SCOPE, NS_PER_MS, summarize
 from kedalion.bringup.trainlog import Table4cConfig
+from kedalion.lerobot_adapters.act_checkpoint import load_act_checkpoint
 
 
 def main(argv=None) -> int:
     import torch
     from lerobot.datasets import LeRobotDataset
-    from lerobot.policies.act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
 
     parser = argparse.ArgumentParser(prog="inference_timing")
@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     device = torch.device("mps")
     weights = Path(args.policy_path)
     digest = checkpoint_sha256(weights)
-    policy = ACTPolicy.from_pretrained(str(weights)).to(device=device, dtype=torch.float32).eval()
+    policy = load_act_checkpoint(weights, str(device)).to(device=device, dtype=torch.float32).eval()
     if checkpoint_sha256(weights) != digest:
         print("REFUSED: checkpoint weights changed during policy load", file=sys.stderr)
         return 2

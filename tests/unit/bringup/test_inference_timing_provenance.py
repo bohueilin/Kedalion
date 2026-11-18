@@ -164,3 +164,22 @@ def test_refuses_changed_load_or_inadequate_protocol_before_forward(tmp_path, mo
     assert "forward" not in events
     assert not (tmp_path / "packet").exists()
     assert not (tmp_path / "exit").exists()
+
+
+def test_timing_uses_complete_local_checkpoint_with_mps_load_device(tmp_path, monkeypatch):
+    args, _, _ = setup(tmp_path, monkeypatch, None)
+    policy = sys.modules["lerobot.policies.act"].ACTPolicy
+
+    class ReachedLoader(Exception):
+        pass
+
+    def capture(path, **options):
+        assert str(path) == str(tmp_path / "weights")
+        assert options["strict"] is True and options["local_files_only"] is True
+        assert "--pretrained_backbone_weights=null" in options["cli_overrides"]
+        assert "--device=mps" in options["cli_overrides"]
+        raise ReachedLoader
+
+    monkeypatch.setattr(policy, "from_pretrained", capture)
+    with pytest.raises(ReachedLoader):
+        inference_timing.main(args)

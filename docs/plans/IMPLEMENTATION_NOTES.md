@@ -5156,3 +5156,18 @@ after it confirms the existing 100-episode requirement. Red: three failures and 
 prior passes, including a launch with an absent receipt. Green: six Table 4c and
 handoff checks passed. The original success test now supplies a verified selection
 at the test boundary and preserves its command, logs and both exit-record assertions.
+
+### Replay of a complete checkpoint · restore every tensor from local files
+
+LeRobot 0.6.1 constructs ACT from its saved configuration before restoring the
+checkpoint. With the normal Table 4a configuration this could request the ImageNet
+initializer again. The old default allowed a missing backbone tensor to remain at
+its initial value. SHADOW, rollout and the separate inference timer now disable
+training-time initialization in the loaded configuration and request a strict,
+local restore onto the selected device. The archived configuration bytes stay intact.
+
+Red: three failing loader cases and one timing failure with four prior passes. A
+native URL sentinel was reached on a complete checkpoint, and a deleted backbone
+tensor was accepted. Green: three loader and five timing tests passed. On real
+CPU ACT the sentinel saw zero calls, all 24 outputs reproduced and the missing
+tensor was named in the refusal. [Checkpoint artifacts](../protocols/checkpoint-artifacts.md)

@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from kedalion.bringup.shadow import checkpoint_sha256
+from kedalion.lerobot_adapters.act_checkpoint import load_act_checkpoint
 
 
 def act_chunks(
@@ -36,10 +37,9 @@ def act_chunks(
 ):
     import torch
     from lerobot.policies import prepare_observation_for_inference
-    from lerobot.policies.act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
 
-    policy = ACTPolicy.from_pretrained(policy_path).to(device)
+    policy = load_act_checkpoint(policy_path, device).to(device)
     policy.eval()
     if policy.config.temporal_ensemble_coeff is not None:
         raise ValueError("temporal ensembling is on; the policy process needs it off (Table 5)")
