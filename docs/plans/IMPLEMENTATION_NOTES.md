@@ -4731,3 +4731,10 @@ legacy tuples stay unavailable. Independent human judgement, custody of the loca
 clock and earlier block chronology remain owner evidence. Red: 18 failures before the
 module. Green: 18 targeted tests, 12 agreement tests and 63 grade-seal tests passed.
 Scoped Ruff passed. [Task 1 milestone procedure](../protocols/task1-milestones.md)
+
+### F30 · preserve the exact spectral cutoff at representable bin boundaries
+
+For some sample counts floating-point FFT frequencies label the exact 10 Hz ceiling
+as slightly larger. Compare the integer bin index to the rational cutoff before
+converting to Hz. A 69-sample impulse failed before the correction (1 failed, 8
+passed); all 9 numerical tests and 22 report tests passed afterward. Ruff passed.

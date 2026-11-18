@@ -55,3 +55,13 @@ def test_distinct_interior_peaks_flat_tops_once_and_endpoints_censored():
     assert peak_count(np.array([1, 3, 3, 1, 2, 1])) == 2
     assert peak_count(np.array([3, 3, 2, 1])) == 0
     assert peak_count(np.ones(10)) == 0
+
+
+def test_exact_ten_hz_bin_is_in_band_when_floating_fft_lattice_rounds_it_up():
+    from kedalion.bringup.smoothness_metrics import sparc
+
+    signal = np.zeros(69)
+    signal[17] = 1
+    score, cutoff = sparc(signal)
+    assert score == pytest.approx(-1)
+    assert cutoff == 10

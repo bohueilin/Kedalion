@@ -22,14 +22,14 @@ def sparc(speed: np.ndarray) -> tuple[float, float]:
     if v.ndim != 1 or not v.size or not np.isfinite(v).all() or np.any(v < 0) or max(v) <= 0:
         raise ValueError("SPARC requires a finite nonnegative speed profile with nonzero DC")
     size = 2 * len(v)
-    freq = np.fft.rfftfreq(size, d=1 / SAMPLE_HZ)
+    last_in_band = (size * SPECTRAL_LIMIT_HZ) // SAMPLE_HZ
     amplitude = np.abs(np.fft.rfft(v / v.max(), n=size))
     amplitude /= amplitude[0]
-    eligible = np.flatnonzero((freq <= SPECTRAL_LIMIT_HZ) & (amplitude >= SPECTRAL_FRACTION))
+    eligible = np.flatnonzero(amplitude[: last_in_band + 1] >= SPECTRAL_FRACTION)
     last = int(eligible[-1])
     if last == 0:
         raise ValueError("SPARC cutoff has no positive frequency bin")
-    return -float(np.hypot(1 / last, np.diff(amplitude[: last + 1])).sum()), float(freq[last])
+    return -float(np.hypot(1 / last, np.diff(amplitude[: last + 1])).sum()), last * SAMPLE_HZ / size
 
 
 def _peaks(v: np.ndarray, *, include_endpoints: bool = True) -> np.ndarray:
