@@ -289,3 +289,118 @@ def test_missing_session_identity_is_named_unverified_not_a_conflict(tmp_path, a
     assert card["metadata"] == metadata
     assert card["photometric"]["session_id"] == "s-fixture"
     assert verify_bundle(tmp_path / "card") == []
+
+
+@pytest.mark.parametrize("sidecar", [None, b"from another session"])
+def test_data_card_refuses_unavailable_or_different_ledger_source(tmp_path, sidecar):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    with_cells(
+        session,
+        CELLS,
+        [
+            dict(episode_index=0, verdict="PASS", sidecar_sha256=sha256_hex(b"local observation")),
+            dict(episode_index=1, verdict="PASS"),
+        ],
+    )
+    if sidecar is not None:
+        folder = session / "sidecar"
+        folder.mkdir()
+        (folder / "episode_000000.jsonl").write_bytes(sidecar)
+    with pytest.raises(ValueError, match="sidecar"):
+        card_report(session)
+
+
+@pytest.mark.parametrize("label", ["UNAVAILABLE", "UNAVAILABLE: session log missing"])
+def test_cell_assignment_with_unavailable_source_stays_unverified(tmp_path, label):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    with_cells(session, CELLS | {"source": label})
+    card = card_report(session)
+    assert card["cells"]["status"] == "UNAVAILABLE"
+    assert "metadata.episode_cells" in card["unverified"]
+    assert "per_cell" not in card["cells"]
+
+
+@pytest.mark.parametrize("findings", [[{"id": "thermal"}, 7], {"id": "thermal"}])
+def test_malformed_findings_in_latest_verdict_refuse_counts(tmp_path, findings):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    latest = [
+        dict(episode_index=0, verdict="PASS"),
+        dict(episode_index=1, verdict="HOLD", findings=findings),
+    ]
+    with_cells(session, CELLS, latest)
+    with pytest.raises(ValueError, match="findings"):
+        card_report(session)
+
+
+def test_foreign_session_ledger_refuses_even_when_other_ids_agree(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    ledger = [dict(episode_index=k, verdict="PASS", session_id="another") for k in (0, 1)]
+    with_cells(session, CELLS, ledger)
+    with pytest.raises(ValueError, match="session"):
+        card_report(session)
+
+
+def test_assignment_refuses_episode_alias_alongside_canonical_id(tmp_path):
+    from kedalion.bringup.data_card import card_report
+
+    session = sources(tmp_path)
+    with_cells(session, CELLS | {"episodes": {"0": "c1", "00": "c2", "1": "c2"}})
+    card = card_report(session)
+    assert card["cells"]["status"] == "UNAVAILABLE"
+    assert "per_cell" not in card["cells"]
+
+
+def test_documented_cell_assignment_through_producer_with_withdrawn_pass(tmp_path):
+    import re
+
+    from kedalion.bringup.data_card import build
+
+    protocol = (ROOT / "docs/protocols/data-card.md").read_text()
+    example = next(
+        (
+            obj["episode_cells"]
+            for block in re.findall(r"```json\n(.*?)\n```", protocol, re.S)
+            if "episode_cells" in (obj := json.loads(block))
+        ),
+        None,
+    )
+    assert example is not None
+    session = sources(tmp_path)
+    folder = session / "sidecar"
+    folder.mkdir()
+    data = b'{"tick":0}\n'
+    (folder / "episode_000000.jsonl").write_bytes(data)
+    with_cells(
+        session,
+        example,
+        [
+            dict(episode_index=0, verdict="PASS"),
+            dict(episode_index=1, verdict="PASS"),
+            dict(
+                episode_index=0,
+                verdict="HOLD",
+                findings=[{"id": "camera.age"}],
+                sidecar_sha256=sha256_hex(data),
+            ),
+        ],
+    )
+    tool = tmp_path / "tools/verify_bundle.py"
+    tool.parent.mkdir()
+    shutil.copy(ROOT / "tools/verify_bundle.py", tool)
+    record, _, card = build(tmp_path, session, tmp_path / "card", "demo-card")
+    assert record.outcome == "RECORDED"
+    assert card["admitted_episodes"] == [1]
+    cells = card["cells"]["per_cell"]
+    withdrawn = cells[example["episodes"]["0"]]
+    assert (withdrawn["kept"], withdrawn["excluded"]) == (0, 1)
+    assert withdrawn["findings"] == {"camera.age": 1}
+    assert cells[example["cells"][2]]["saved"] == 0
+    assert card["cells"]["attempts"].startswith("UNAVAILABLE")

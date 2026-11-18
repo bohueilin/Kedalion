@@ -1,4 +1,4 @@
-Next: N9. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N10. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4407,3 +4407,9 @@ Verification: 1523 passed, 2 deselected in 115.13s (0:01:55). Lint and format pa
 The rollout driver opens a separate PARK log at session end. SidecarRobot closes the rollout before opening the shutdown file exclusively. A synthetic collision still took the existing PARK path without appending shutdown rows to the rollout. A truncated JSONL tail refused before outcome construction. The rotation and truncation probes passed, as did 12 rollout-driver tests, 22 sidecar tests and the launcher record test. No state-machine or scoring change was required.
 
 Verification: 1523 passed, 2 deselected in 116.85s (0:01:56). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N9 — Validate the ledger behind per-cell dataset counts
+
+The data-card reader validates supplied ledger sidecar digests, session identities, JSON keys and finding records before reporting cell counts. A later withdrawn PASS counts as excluded. Counts for absent source data remain explicitly unavailable. The documented example is exercised through the normal producer. The targeted suite moved from 8 failures and 25 passes to 33 passes.
+
+Verification: 1532 passed, 2 deselected in 116.59s (0:01:56). Lint and format passed. Public-text tree scan: 0 problems.

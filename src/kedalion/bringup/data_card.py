@@ -34,7 +34,7 @@ REVIEWER = "UNAVAILABLE: no reviewer-selection record is a card source"
 def _unique_object(pairs):
     keys = [key for key, _ in pairs]
     if len(keys) != len(set(keys)):
-        raise ValueError(f"session_metadata.json has duplicate keys: {sorted(keys)}")
+        raise ValueError(f"JSON source has duplicate keys: {sorted(keys)}")
     return dict(pairs)
 
 
@@ -46,7 +46,8 @@ def _cells(record, latest: dict) -> tuple[dict, bool]:
         return dict(status="UNAVAILABLE", reason=reason, **labels), False
     cells = record.get("cells") if isinstance(record, dict) else None
     episodes = record.get("episodes") if isinstance(record, dict) else None
-    if not isinstance(record, dict) or not _text(record.get("source")):
+    source = record.get("source") if isinstance(record, dict) else None
+    if not _text(source) or source.strip().partition(":")[0].upper() == "UNAVAILABLE":
         reason = "episode_cells has no source (provenance)"
     elif (
         not isinstance(cells, list)
@@ -79,13 +80,7 @@ def _cells(record, latest: dict) -> tuple[dict, bool]:
         counts["excluded"] += 1
         reasons = counts["exclusion_reasons"]
         reasons[row["verdict"]] = reasons.get(row["verdict"], 0) + 1
-        findings = row.get("findings")
-        ids = (
-            [f.get("id") for f in findings if isinstance(f, dict) and _text(f.get("id"))]
-            if isinstance(findings, list)
-            else []
-        )
-        for finding in ids or ["UNAVAILABLE"]:
+        for finding in [f["id"] for f in row.get("findings", [])] or ["UNAVAILABLE"]:
             counts["findings"][finding] = counts["findings"].get(finding, 0) + 1
     report = dict(status="RECORDED", source=record["source"], per_cell=per_cell)
     return report | labels, False
@@ -115,15 +110,30 @@ def card_report(session: Path) -> dict:
     photometric = json.loads(raw[FILES[2]])
     if not isinstance(metadata, dict) or not isinstance(photometric, dict):
         raise ValueError("metadata and photometric sources must be objects")
-    latest, rows = {}, {}
+    rows = {}
+    session_id = photometric.get("session_id")
     for line in raw[FILES[1]].splitlines():
-        row = json.loads(line)
-        index, verdict = row["episode_index"], row["verdict"]
-        if type(index) is not int or index < 0 or verdict not in {v.value for v in Gate1Verdict}:
+        row = json.loads(line, object_pairs_hook=_unique_object)
+        if not isinstance(row, dict):
+            raise ValueError("ledger row must be an object")
+        index, verdict = row.get("episode_index"), row.get("verdict")
+        if type(index) is not int or index < 0 or verdict not in tuple(Gate1Verdict):
             raise ValueError("ledger has an invalid episode/verdict")
-        latest[index], rows[index] = verdict, row
-    if not latest:
+        if "session_id" in row and row["session_id"] != session_id:
+            raise ValueError("ledger and photometric session identities differ")
+        rows[index] = row
+    if not rows:
         raise ValueError("ledger has no saved episodes")
+    for index, row in rows.items():
+        findings = row.get("findings", [])
+        if not isinstance(findings, list) or not all(
+            isinstance(finding, dict) and _text(finding.get("id")) for finding in findings
+        ):
+            raise ValueError(f"ledger episode {index}: malformed findings")
+        if "sidecar_sha256" in row:
+            sidecar = session / "sidecar" / f"episode_{index:06d}.jsonl"
+            if not sidecar.is_file() or sha256_hex(sidecar.read_bytes()) != row["sidecar_sha256"]:
+                raise ValueError(f"ledger episode {index}: sidecar missing or digest differs")
     missing = [
         f"metadata.{name}"
         for name in FIELDS
@@ -186,7 +196,7 @@ def card_report(session: Path) -> dict:
         or not all(_text(v) for v in metadata["camera_calibration_ids"].values())
     ):
         missing.append("metadata.camera_calibration_ids")
-    admitted = sorted(index for index, verdict in latest.items() if verdict == "PASS")
+    admitted = sorted(index for index, row in rows.items() if row["verdict"] == "PASS")
     cells, cells_unverified = _cells(metadata.get("episode_cells"), rows)
     if cells_unverified:
         missing.append("metadata.episode_cells")
@@ -194,9 +204,7 @@ def card_report(session: Path) -> dict:
         schema_version=1,
         metadata=metadata,
         photometric=photometric,
-        counts=dict(
-            saved=len(latest), admitted=len(admitted), quarantined=len(latest) - len(admitted)
-        ),
+        counts=dict(saved=len(rows), admitted=len(admitted), quarantined=len(rows) - len(admitted)),
         admitted_episodes=admitted,
         cells=cells,
         unverified=sorted(set(missing)),
