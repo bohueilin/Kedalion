@@ -53,13 +53,42 @@ def read_raw_ticks(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
 
 
-def _complete(raw_ticks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    missing = [raw.get("tick") for raw in raw_ticks if raw.get("t_send_end") is None]
-    if missing:
-        raise ValueError(f"tick(s) {missing} sent no action (failed read)")
+def _complete(
+    raw_ticks: Sequence[Mapping[str, Any]],
+    episode_index: int | None = None,
+    recorded_frames: int | None = None,
+) -> Sequence[Mapping[str, Any]]:
+    """Verify writer keys before projection; the saved dataset length can also bind the tail."""
     if not raw_ticks:
         raise ValueError("no ticks")
-    return list(raw_ticks)
+    if recorded_frames is not None and (
+        type(recorded_frames) is not int or recorded_frames != len(raw_ticks)
+    ):
+        raise ValueError(
+            f"recorded_frames={recorded_frames!r} differs from {len(raw_ticks)} raw ticks"
+        )
+    missing_actions = []
+    for ordinal, row in enumerate(raw_ticks):
+        if not isinstance(row, Mapping):
+            raise ValueError(f"raw tick {ordinal} must be an object")
+        if row.get("phase") != "record":
+            raise ValueError(f"raw tick {ordinal} requires phase=record")
+        identity = row.get("episode_index")
+        if type(identity) is not int or identity < 0:
+            raise ValueError(f"raw tick {ordinal} lacks a nonnegative integer episode_index")
+        if episode_index is None:
+            episode_index = identity
+        if identity != episode_index:
+            raise ValueError(
+                f"raw tick {ordinal} belongs to episode {identity}, expected {episode_index}"
+            )
+        if type(row.get("tick")) is not int or row["tick"] != ordinal:
+            raise ValueError(f"raw tick {ordinal} requires its original contiguous tick index")
+        if row.get("t_send_end") is None:
+            missing_actions.append(ordinal)
+    if missing_actions:
+        raise ValueError(f"tick(s) {missing_actions} sent no action (failed read)")
+    return raw_ticks
 
 
 def _joints(values: Mapping[str, float]) -> dict[str, float]:
@@ -99,7 +128,7 @@ def _bus_reads(raw: Mapping[str, Any]) -> dict[str, BusRead]:
 def gate1_ticks(
     raw_ticks: Sequence[Mapping[str, Any]], fps: int, cameras: Sequence[str]
 ) -> list[SidecarTick]:
-    """One SidecarTick per raw tick of one episode, renumbered 0..n-1."""
+    """One SidecarTick per validated record-phase tick; retain the writer's ordinal."""
     ticks: list[SidecarTick] = []
     last_seq: dict[str, int] = {}
     rows = _complete(raw_ticks)
@@ -132,7 +161,7 @@ def gate1_ticks(
         flags = raw["flags"]
         ticks.append(
             SidecarTick(
-                frame_index=index,
+                frame_index=raw["tick"],
                 t_loop_start_s=raw["t_cam_snapshot"] / NS_PER_S,
                 slot_overrun=raw["t_send_end"] - raw["t_loop_start"] > NS_PER_S / fps,
                 buses=_bus_reads(raw),
@@ -161,9 +190,10 @@ def episode_meta(
     telemetry_log: Sequence[tuple[int, Mapping[str, Any]]],
     photometric_locks: Mapping[str, PhotometricLock] | None = None,
     encoder_dropped_frames: Mapping[str, int] | None = None,
+    recorded_frames: int | None = None,
 ) -> EpisodeMeta:
     """EpisodeMeta from the episode's ticks and the session's telemetry log (1 Hz readings)."""
-    ticks = _complete(raw_ticks)
+    ticks = _complete(raw_ticks, episode_index, recorded_frames)
     t_start, t_end = ticks[0]["t_loop_start"], ticks[-1]["t_send_end"]
     readings = [
         (t, {k: float(v) for k, v in values[TEMPERATURE].items()})
@@ -190,6 +220,7 @@ def episode_meta(
         dataset_calibration_sha256=dict(dataset_calibration_sha256),
         photometric_locks=dict(photometric_locks or {}),
         encoder_dropped_frames=dict(encoder_dropped_frames or {}),
+        recorded_frames=recorded_frames,
     )
 
 
@@ -201,6 +232,8 @@ def gate1_episode(
 ) -> Gate1Result:
     """Write G4's sidecar for one saved episode and run Gate 1 over the stored bytes."""
     try:
+        if type(meta_fields.get("episode_index")) is not int or meta_fields["episode_index"] < 0:
+            raise ValueError("saved episode metadata requires a nonnegative integer episode_index")
         ticks = gate1_ticks(raw_ticks, meta_fields["fps"], sorted(meta_fields["camera_fps"]))
         meta = episode_meta(raw_ticks, **meta_fields)
     except ValueError as error:  # pydantic's ValidationError is a ValueError

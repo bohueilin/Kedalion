@@ -536,6 +536,7 @@ def main(argv=None) -> int:
                                 for name in locks
                             },
                             "encoder_dropped_frames": encoder_mismatch(recorded, decoded),
+                            "recorded_frames": recorded,
                         }
                         episode_dir = session / "gate1" / f"episode_{k:06d}"
                         verdict = admit_episode(

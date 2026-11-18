@@ -79,11 +79,11 @@ def test_historical_archive_before_cadence_and_packet_recorder_is_still_readable
 
 def test_independent_periods_use_actual_source_tick(tmp_path, fake_bimanual, step_clock):
     raw, _ = record_episode(tmp_path, fake_bimanual, step_clock, ticks=6, periods=(3, 5))
-    # Tick three has only Status; tick five has only telemetry. The slice starts at source 3.
-    ticks = gate1_ticks(raw[3:6], FPS, ["wrist_left"])
-    assert ticks[0].buses["follower_left"].status is not None
-    assert ticks[2].buses["follower_left"].status is None
+    # The full saved episode starts at zero; tick three has only Status and five only telemetry.
+    ticks = gate1_ticks(raw, FPS, ["wrist_left"])
+    assert ticks[3].buses["follower_left"].status is not None
+    assert ticks[5].buses["follower_left"].status is None
     assert raw[5]["telemetry"] is not None
     raw[5]["telemetry"] = None
     with pytest.raises(ValueError, match="polling cadence"):
-        gate1_ticks(raw[3:6], FPS, ["wrist_left"])
+        gate1_ticks(raw, FPS, ["wrist_left"])

@@ -4947,3 +4947,16 @@ Green: 12 passed. In three matched 64-trial scenarios with 32 unseen poses per t
 3 mm independent per-axis SD admitted 63/64 and 5 mm admitted 39/64. The higher-noise
 set lost 24 trials and gained zero. No synthetic result changes the physical criteria.
 [Paired study](../protocols/joint-map-sensitivity.md)
+
+### Gate 1 · bind original tick identities and the saved episode length
+
+The raw-to-converted path now checks record phase, episode number and the original
+ordinal on every row. New recorder metadata supplies the independently counted
+LeRobot episode length, so truncating a contiguous suffix also invalidates evidence.
+Historic metadata lacking this count cannot witness its tail. Red: 23 failed and
+4 controls passed, followed by 2 failure-path regressions. Green: 29 targeted and
+48 neighboring tests passed. A pre-existing cadence test supplied a middle slice; the
+new whole-episode requirement correctly refused it before the cadence check (1 failed,
+17 passed). Passing the complete source preserved its tick 3/5 assertions; all 18 passed.
+Scoped Ruff and public text passed.
+[Episode identity](../protocols/gate1-source-identity.md)

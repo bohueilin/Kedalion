@@ -1,0 +1,9 @@
+# Which raw recording did Gate 1 evaluate?
+
+The recording driver opens one raw sidecar for each recording, reset or subsequent attempt. The writer resets its tick counter at each open. Every raw row emitted by the original and current writer carries the phase, episode index and tick ordinal.
+
+A saved recording requires `phase="record"`, the dataset's nonnegative integer episode index and integer tick ordinals starting at zero without a duplicate or gap. The converter validates those values before projecting measurements into `gate1/episode_<index>/ticks.jsonl`. A reset or foreign episode that happens to contain the same actions, time stamps and follower positions still fails the identity check. A missing action after a failed read also refuses the conversion. Gate 1 preserves the raw file and records the invalid-evidence finding for the saved attempt.
+
+A contiguous prefix alone cannot establish that the final rows survived. For a newly saved LeRobot episode, the driver already reads `dataset.meta.latest_episode["length"][0]` as part of its encoded-video cross-check. LeRobot 0.6.1's recording loop adds a dataset frame after sending the action. The converter now compares that independent episode length with the raw row count. New converted `meta.json` stores it as `recorded_frames`. Offline re-evaluation checks the same length against the converted rows; the `sidecar.recorded_frames` finding identifies a mismatch.
+
+Previously converted metadata and measurements remain readable. An absent `recorded_frames` means that independent tail coverage is unknown. The reader never fills that field from the number of surviving rows. Re-evaluating a historical converted pair does not reconstruct source phase, episode keys or discarded bytes. A matching count also says nothing about camera delivery, cross-session/time provenance or the content of a deliberately relabelled recording.

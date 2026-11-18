@@ -117,6 +117,8 @@ class EpisodeMeta(_Record):
     photometric_locks: dict[str, PhotometricLock]
     #: Per camera: abs(recorded frames - frames decoded from the saved video) (Table 6).
     encoder_dropped_frames: dict[str, NonNegativeInt]
+    #: Saved LeRobot dataset length for this episode, independently counted outside the sidecar.
+    recorded_frames: NonNegativeInt | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class SidecarError(ValueError):
@@ -300,6 +302,14 @@ def evaluate_episode(
 
 def _structure(ticks: Sequence[SidecarTick], meta: EpisodeMeta, report: _Report) -> None:
     """Evidence-shape checks; a failure voids every metric (INVALID_EVIDENCE)."""
+    if meta.recorded_frames is not None:
+        report.metrics["recorded_frames"] = float(meta.recorded_frames)
+        if len(ticks) != meta.recorded_frames:
+            report.add(
+                "sidecar.recorded_frames",
+                CRITICAL,
+                f"{len(ticks)} sidecar ticks for {meta.recorded_frames} recorded dataset frames",
+            )
     if len(ticks) < 2:
         report.add("sidecar.too_short", CRITICAL, f"{len(ticks)} tick(s); intervals need 2")
         return
