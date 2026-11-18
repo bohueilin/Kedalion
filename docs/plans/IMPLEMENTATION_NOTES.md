@@ -4880,3 +4880,15 @@ group checkpoint at `651770a` passed 1,957 tests with 2 deselected, 402 files fo
 clean lint, zero public-text problems and a clean diff check. Red: all four navigation
 checks failed on missing links. Green: 4 passed, with scoped Ruff clean. The owner
 storage procedure stays open. [Current project state](CURRENT_STATE.md)
+
+### D-P and D-Q · sample map acceptance and unseen landmark error under a planted model
+
+A seeded offline experiment runs the existing observation, diversity and fit logic under
+a specified per-axis Gaussian error and shared datum translation. It audits 23 landmarks
+on unseen poses and reports uncertainty over accepted trials. The jaw and roll references
+are exact in this model. Six paired trials with 3 mm per-axis SD all passed in both the
+centered and +4 mm X cases. The largest unseen landmark errors were 6.604 and 7.618 mm.
+Zero of six exceedances gives a Wilson interval of 0–39.03 percent, insufficient for a
+rare-event estimate. This generator differs from the owner's earlier simulation.
+Red: 12 absent-module failures and a subsequent missing source digest. Green: 13 passed
+with clean scoped Ruff. [Sensitivity experiment](../protocols/joint-map-sensitivity.md)
