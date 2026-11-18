@@ -5024,3 +5024,13 @@ before running either job or creating an evidence directory. Valid amendments
 and historical rows without a session ID remain readable. Red: 19 failed and
 1 passed; adding the producer check yielded 20 failed and 1 passed. Green: 21
 targeted and 42 related tests passed. [Admission ledger](../protocols/gate1-admission-ledger.md)
+
+### Stage 0 · bind the model assets and effective study configuration
+
+The CPU-loop and positional-sensitivity producers now compile a private verified
+copy of the Table 9 XML and meshes and record the YAML used for their measurements.
+The two cage timing producers already verified assets and now check both engine
+versions and preserve the effective inputs. Earlier reports retain their original
+digests and narrower provenance. Red: 20 failures, followed by two additional
+input-change failures. Green: 22 dedicated tests passed, with 36 map and cage
+regressions green. [Model input protocol](../protocols/stage0-model-inputs.md)

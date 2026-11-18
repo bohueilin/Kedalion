@@ -23,7 +23,6 @@ from kedalion.sim import model as model_module
 from kedalion.sim.cage import CageChecker, CageConfig
 from kedalion.sim.cage_pose_bench import _poses
 from kedalion.sim.cpu_loop_bench import OFFSET_M
-from kedalion.sim.engine import engine_record
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import (
     GRIPPER_FULL_SCALE,
@@ -35,7 +34,8 @@ from kedalion.sim.model import (
     load_unit_maps,
 )
 from kedalion.sim.replay_index import publish_new
-from kedalion.sim.replay_residual_setup import compile_pinned_model
+from kedalion.sim.replay_residual_setup import compile_study_model
+from kedalion.sim.study_inputs import config_snapshot
 from kedalion.stats import percentile_nearest_rank
 
 
@@ -184,12 +184,14 @@ def benchmark(root, count):
         "configs/bringup/block1.yaml",
         "configs/safety/limits.yaml",
     ]
-    digests = {name: file_sha256(root / name) for name in config}
-    settings = ModelSettings.from_yaml(root / config[0])
-    cage = CageConfig.from_yaml(root / config[0])
+    with config_snapshot(root, config) as (snapshot, digests):
+        return _benchmark(root, snapshot, config, digests, count)
+
+
+def _benchmark(root, snapshot, config, digests, count):
+    settings = ModelSettings.from_yaml(snapshot / config[0])
+    cage = CageConfig.from_yaml(snapshot / config[0])
     xml = root / settings.xml
-    sums_file = xml.parent / "SHA256SUMS"
-    manifest_sha = file_sha256(sums_file)
     sources = {
         "policy_feed": policy_feed.__file__,
         "cage": cage_module.__file__,
@@ -199,11 +201,13 @@ def benchmark(root, count):
         "cage_chunk_bench": __file__,
     }
     source_sha = {tag: file_sha256(path) for tag, path in sources.items()}
-    model = compile_pinned_model(xml, settings, loader=lambda path: bimanual_model(path, OFFSET_M))
-    units = load_unit_maps(root / config[1])
+    model, model_inputs = compile_study_model(
+        xml, settings, loader=lambda path: bimanual_model(path, OFFSET_M)
+    )
+    units = load_unit_maps(snapshot / config[1])
     mapping = JointMapping.bimanual(units["left"], units["right"])
-    n = Block1Config.from_yaml(root / config[2]).policy_feed.n_action_steps
-    limits = LimitsConfig.from_yaml(root / config[3])
+    n = Block1Config.from_yaml(snapshot / config[2]).policy_feed.n_action_steps
+    limits = LimitsConfig.from_yaml(snapshot / config[3])
     caps = limits.caps_for_mode("AUTONOMOUS", mapping.lerobot_keys())
     monitor = limits.clamp_monitor
     window = limits.ticks(monitor.saturation_window_s)
@@ -249,11 +253,9 @@ def benchmark(root, count):
         time.perf_counter_ns,
         time.thread_time_ns,
     )
-    if (
-        any(file_sha256(root / key) != value for key, value in digests.items())
-        or file_sha256(sums_file) != manifest_sha
-        or any(file_sha256(path) != source_sha[tag] for tag, path in sources.items())
-    ):
+    if file_sha256(xml.parent / "SHA256SUMS") != model_inputs["model_files_sha256sums_digest"]:
+        raise ValueError("model asset manifest changed during measurement")
+    if any(file_sha256(path) != source_sha[tag] for tag, path in sources.items()):
         raise ValueError("screening inputs changed during measurement")
     return {
         "schema_id": "kedalion.cage-chunk-bench.v1",
@@ -261,10 +263,7 @@ def benchmark(root, count):
         "deployment_permission": "NONE",
         "n_action_steps": n,
         "sample_count_per_case_per_mode": count,
-        "engine": engine_record(),
-        "menagerie_commit": settings.menagerie_commit,
-        "xml_sha256": settings.xml_sha256,
-        "model_files_sha256sums_digest": manifest_sha,
+        **model_inputs,
         "config_sha256": digests,
         "source_sha256": source_sha,
         "window": (

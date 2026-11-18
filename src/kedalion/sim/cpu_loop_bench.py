@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 import time
 from pathlib import Path
 
@@ -30,7 +31,6 @@ from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.machine import SupervisorMachine
 from kedalion.safety.states import State
 from kedalion.sim.cage import CageChecker, CageConfig
-from kedalion.sim.engine import engine_record
 from kedalion.sim.fake_devices import FakeBimanual, FakeBus, FakeCamera
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import (
@@ -38,8 +38,22 @@ from kedalion.sim.model import (
     MOTORS,
     JointMapping,
     bimanual_model,
+    file_sha256,
     lerobot_to_model,
     load_unit_maps,
+)
+from kedalion.sim.replay_residual_setup import compile_study_model
+from kedalion.sim.study_inputs import config_snapshot
+
+CONFIG_PATHS = (
+    "configs/sim/cage.yaml",
+    "configs/sim/joint_mapping.yaml",
+    "configs/robots/rig.yaml",
+    "configs/data/sidecar.yaml",
+    "configs/safety/limits.yaml",
+    "configs/safety/liveness.yaml",
+    "configs/safety/supervisor.yaml",
+    "configs/bringup/block1.yaml",
 )
 
 SAMPLE_TICKS = 10_000  # November 10 proposal, section 1C
@@ -177,6 +191,69 @@ def _run(
     }
 
 
+def _report(args, snapshot, digests):
+    sim = snapshot / "configs/sim"
+    cfg = ModelSettings.from_yaml(sim / "cage.yaml")
+    model, model_inputs = compile_study_model(
+        args.root / cfg.xml, cfg, loader=lambda path: bimanual_model(path, OFFSET_M)
+    )
+    units = load_unit_maps(sim / "joint_mapping.yaml")
+    mapping = JointMapping.bimanual(units["left"], units["right"])
+    return {
+        "scope": "SIMULATION_ONLY",
+        "sample": "SMOKE_ONLY" if args.smoke_ticks else "FULL",
+        **model_inputs,
+        "config_sha256": digests,
+        "source_sha256": {
+            **{
+                name: file_sha256(sys.modules[name].__file__)
+                for name in {
+                    obj.__module__
+                    for obj in (
+                        rt_clock.clocked,
+                        Block1Config,
+                        rollout_timing,
+                        PolicyFeed,
+                        PolicyLink,
+                        Supervisor,
+                        GuardedRobot,
+                        SidecarRobot,
+                        LimitsConfig,
+                        LivenessMonitor,
+                        SupervisorMachine,
+                        CageChecker,
+                        FakeBimanual,
+                        bimanual_model,
+                        config_snapshot,
+                        compile_study_model,
+                    )
+                }
+            },
+            "kedalion.sim.cpu_loop_bench": file_sha256(__file__),
+        },
+        "lead_in_ticks": args.lead_in_ticks,
+        "placeholder_transform": {"right_base_offset_m": list(OFFSET_M), "right_base_yaw_rad": 0.0},
+        "mapping_status": mapping.status(),
+        "method": (
+            "Host CPU, fixed target and in-memory follower buses and RGB arrays. "
+            "Includes chunk delivery, screening and per-action cage. Excludes device I/O, "
+            "camera decode, dataset encoding and learned inference."
+        ),
+        "runs": [
+            _run(
+                snapshot,
+                model,
+                mapping,
+                args.smoke_ticks or SAMPLE_TICKS,
+                mode,
+                args.lead_in_ticks,
+                args.retain_observations,
+            )
+            for mode in (False, True)
+        ],
+    }
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=Path("."))
@@ -200,37 +277,8 @@ def main(argv=None) -> int:
         p.error(f"--smoke-ticks must be positive and less than {SAMPLE_TICKS}")
     if args.out.exists():
         p.error("output already exists")
-    sim = args.root / "configs/sim"
-    cfg = ModelSettings.from_yaml(sim / "cage.yaml")
-    model = bimanual_model(args.root / cfg.xml, OFFSET_M)
-    units = load_unit_maps(sim / "joint_mapping.yaml")
-    mapping = JointMapping.bimanual(units["left"], units["right"])
-    report = {
-        "scope": "SIMULATION_ONLY",
-        "sample": "SMOKE_ONLY" if args.smoke_ticks else "FULL",
-        "engine": engine_record(),
-        "lead_in_ticks": args.lead_in_ticks,
-        "placeholder_transform": {"right_base_offset_m": list(OFFSET_M), "right_base_yaw_rad": 0.0},
-        "mapping_status": mapping.status(),
-        "menagerie_commit": cfg.menagerie_commit,
-        "method": (
-            "Host CPU, fixed target and in-memory follower buses and RGB arrays. "
-            "Includes chunk delivery, screening and per-action cage. Excludes device I/O, "
-            "camera decode, dataset encoding and learned inference."
-        ),
-        "runs": [
-            _run(
-                args.root,
-                model,
-                mapping,
-                args.smoke_ticks or SAMPLE_TICKS,
-                mode,
-                args.lead_in_ticks,
-                args.retain_observations,
-            )
-            for mode in (False, True)
-        ],
-    }
+    with config_snapshot(args.root, CONFIG_PATHS) as (snapshot, digests):
+        report = _report(args, snapshot, digests)
     with args.out.open("x", encoding="utf-8") as f:
         json.dump(report, f, separators=(",", ":"), allow_nan=False)
         f.write("\n")

@@ -13,11 +13,11 @@ from kedalion.bringup.timing import summarize
 from kedalion.sim import cage as cage_module
 from kedalion.sim.cage import CageChecker, CageConfig
 from kedalion.sim.cpu_loop_bench import OFFSET_M
-from kedalion.sim.engine import engine_record
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import bimanual_model, file_sha256
 from kedalion.sim.replay_index import publish_new
-from kedalion.sim.replay_residual_setup import compile_pinned_model
+from kedalion.sim.replay_residual_setup import compile_study_model
+from kedalion.sim.study_inputs import config_snapshot
 
 
 def _poses(checker):
@@ -90,20 +90,28 @@ def time_poses(poses, methods, count, clock):
 
 
 def benchmark(root, count):
-    path = root / "configs/sim/cage.yaml"
-    digest = file_sha256(path)
+    path = "configs/sim/cage.yaml"
+    with config_snapshot(root, (path,)) as (snapshot, digests):
+        return _benchmark(root, snapshot / path, digests[path], count)
+
+
+def _benchmark(root, path, digest, count):
     settings = ModelSettings.from_yaml(path)
     xml = root / settings.xml
     cage = CageConfig.from_yaml(path)
-    manifest_hash = file_sha256(xml.parent / "SHA256SUMS")
-    model = compile_pinned_model(xml, settings, loader=lambda path: bimanual_model(path, OFFSET_M))
+    model, model_inputs = compile_study_model(
+        xml, settings, loader=lambda path: bimanual_model(path, OFFSET_M)
+    )
     checkers = {mode: CageChecker(model, cage, prefilter=mode) for mode in (False, True)}
     poses = _poses(checkers[False])
     for pose, reference in poses.values():
         if checkers[True].check(pose) != reference:
             raise ValueError("cage results disagree at setup")
-    if file_sha256(path) != digest or file_sha256(xml.parent / "SHA256SUMS") != manifest_hash:
-        raise ValueError("cage settings changed during setup")
+    measurements = time_poses(
+        poses, {mode: c.check for mode, c in checkers.items()}, count, time.perf_counter_ns
+    )
+    if file_sha256(xml.parent / "SHA256SUMS") != model_inputs["model_files_sha256sums_digest"]:
+        raise ValueError("model asset manifest changed during measurement")
     return {
         "schema_id": "kedalion.cage-pose-bench.v1",
         "scope": "SIMULATION_ONLY",
@@ -115,12 +123,9 @@ def benchmark(root, count):
         ),
         "samples_per_pose_per_method": count,
         "config_sha256": digest,
-        "engine": engine_record(),
-        "model_files_sha256sums_digest": manifest_hash,
+        **model_inputs,
         "checker_source_sha256": file_sha256(cage_module.__file__),
         "benchmark_source_sha256": file_sha256(__file__),
-        "xml_sha256": settings.xml_sha256,
-        "menagerie_commit": settings.menagerie_commit,
         "fixture": {
             "right_base_offset_m": list(OFFSET_M),
             "right_base_yaw_rad": 0.0,
@@ -128,9 +133,7 @@ def benchmark(root, count):
         },
         "jaw_hold_m": cage.hold_m("gripper_gripper"),
         "clock": time.get_clock_info("perf_counter").implementation,
-        "poses": time_poses(
-            poses, {mode: c.check for mode, c in checkers.items()}, count, time.perf_counter_ns
-        ),
+        "poses": measurements,
     }
 
 

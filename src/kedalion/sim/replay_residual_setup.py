@@ -48,6 +48,26 @@ def compile_pinned_model(xml_path, settings, loader=load_arm):
         return loader(snapshot / xml_path.name)
 
 
+def pinned_engine_record():
+    """ADR-0005 pins the loaded Python bindings and native runtime independently."""
+    engine = engine_record()
+    if engine["mujoco_version"] != _ENGINE_PIN or engine["mj_version_string"] != _ENGINE_PIN:
+        raise ValueError("ADR-0005 requires the engine pin for both bindings and runtime")
+    return engine
+
+
+def compile_study_model(xml, settings, loader=load_arm):
+    """Return the compiled model and the Table 9 inputs verified for its private snapshot."""
+    engine = pinned_engine_record()
+    model = compile_pinned_model(xml, settings, loader)
+    return model, {
+        "engine": engine,
+        "menagerie_commit": _MODEL_COMMIT,
+        "xml_sha256": settings.xml_sha256,
+        "model_files_sha256sums_digest": _MODEL_SUMS,
+    }
+
+
 def _calibration(root, expected_hashes):
     raw = (root / "calibration/manifest.json").read_bytes()
     manifest = strict_json_loads(raw)
@@ -111,9 +131,7 @@ def prepare_model(root: Path, calibration_hashes: set[str]):
     owner's evidence locations stay in the local source archives.
     """
     root = Path(root)
-    engine = engine_record()
-    if engine["mujoco_version"] != _ENGINE_PIN or engine["mj_version_string"] != _ENGINE_PIN:
-        raise ValueError("D-V requires the ADR-0005 engine pin for both bindings and runtime")
+    engine = pinned_engine_record()
     map_sha = file_sha256(root / MAPPING)
     config_sha = file_sha256(root / MODEL)
     settings = ModelSettings.from_yaml(root / MODEL)

@@ -21,7 +21,6 @@ from kedalion.bringup.joint_map import (
 )
 from kedalion.evidence.canonical import canonical_digest
 from kedalion.safety.config import load_yaml
-from kedalion.sim.engine import engine_record
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.identification import JointMapUnidentifiable, cage_keypoints, fit_body_map
 from kedalion.sim.model import (
@@ -32,6 +31,8 @@ from kedalion.sim.model import (
     lerobot_to_model,
     load_arm,
 )
+from kedalion.sim.replay_residual_setup import compile_study_model
+from kedalion.sim.study_inputs import config_snapshot
 from kedalion.stats import wilson_interval
 
 BODY = MOTORS[:-1]
@@ -238,22 +239,25 @@ def run_study(root, *, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_pose
         or any(type(v) not in (int, float) or not math.isfinite(v) for v in bias_mm)
     ):
         raise ValueError("specify finite XYZ bias and nonnegative independent noise SD in mm")
-    rules = load_yaml(root / RULES)
+    with config_snapshot(root, (RULES, MODEL)) as (snapshot, digests):
+        return _study(
+            root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses
+        )
+
+
+def _study(root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses):
+    rules = load_yaml(snapshot / RULES)
     n = rules["min_poses"]
     budget = trials * (2 * n + audit_poses)
     if budget > max_poses:
         raise ValueError(f"{budget} generated poses exceed budget {max_poses}")
-    settings = ModelSettings.from_yaml(root / MODEL)
-    xml = root / settings.xml
-    xml_sha = file_sha256(xml)
-    if xml_sha != settings.xml_sha256:
-        raise ValueError("MJCF does not match configured pin")
-    model = load_arm(xml)
+    settings = ModelSettings.from_yaml(snapshot / MODEL)
+    model, model_inputs = compile_study_model(root / settings.xml, settings, loader=load_arm)
     initial, truth = _maps(model)
     ref = rules["max_residual_mm"]
     rows = [
         _trial(
-            root,
+            snapshot,
             model,
             initial,
             truth,
@@ -295,16 +299,22 @@ def run_study(root, *, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_pose
             ),
             "extension_lift_elbow_wrist_roll_deg": list(EXTENSION_DEG),
             "encoder_step_deg": rules["encoder_step_deg"],
-            "mjcf_sha256": xml_sha,
-            "menagerie_commit": settings.menagerie_commit,
-            "joint_map_rules_sha256": file_sha256(root / RULES),
-            "engine": engine_record(),
+            **model_inputs,
+            "mjcf_sha256": model_inputs["xml_sha256"],
+            "config_sha256": digests,
+            "joint_map_rules_sha256": digests[RULES],
             "numpy": np.__version__,
             "source_sha256": {
                 "kedalion.sim.joint_map_sensitivity": file_sha256(__file__),
                 **{
                     f.__module__: file_sha256(sys.modules[f.__module__].__file__)
-                    for f in (fit_body_map, owner_measurements, lerobot_to_model)
+                    for f in (
+                        fit_body_map,
+                        owner_measurements,
+                        lerobot_to_model,
+                        config_snapshot,
+                        compile_study_model,
+                    )
                 },
             },
             "rng": "PCG64, SeedSequence([seed, trial]).spawn(4) for fit/validation/noise/audit",
