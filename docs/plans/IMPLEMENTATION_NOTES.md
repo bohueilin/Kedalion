@@ -4860,3 +4860,14 @@ Red: 13 failures on the missing measurement, then 1 failure on an unstamped fram
 Green: 14 focused and 58 regression tests passed. Scoped Ruff and public text passed.
 The fake counted locks and hashing and modeled publication during the read.
 [Latency components](../protocols/latency-components.md)
+
+### Table 7c · audit a fixed-step selection against the original checkpoint files
+
+The optional reader resolves the pinned rule's numeric checkpoint directory using the
+LeRobot 0.6.1 writer's naming convention. It checks the state step, saved configuration,
+seed, dataset declaration and selected weights against the frozen experiment. A spec
+that has only a prose rule reports a weight match without a rule link. The files do
+not prove when the rule was chosen, actual training inputs or resumed-run ancestry.
+Red: 30 failures before implementation, then 2 additional scope failures. Green:
+all 32 tests passed, plus scoped Ruff and public text. No training was run.
+[Fixed-step checkpoint audit](../protocols/checkpoint-selection.md)
