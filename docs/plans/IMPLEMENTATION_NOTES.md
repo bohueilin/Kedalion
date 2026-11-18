@@ -4925,3 +4925,14 @@ reconstruction. The physical PARK decision, obstacle response and path between
 sampled positions remain open. Red: 13 failures on the missing module, followed by
 one uncovered terminal-timestamp case. Green: 14 passed with the production sidecar
 and transition writers on fakes. Scoped Ruff passed. [PARK diagnostic](../protocols/park-diagnostic.md)
+
+### D-T · time complete production chunk screening on a close-approach fixture
+
+Paired screens cover the actual 25-action preview, including early and late simulated
+cage refusals. The local study made 10,000 screens with 1,000 observations per case
+and method. On the accepted moving near-boundary chunk, elapsed p99 was 10.468 ms
+for all pairs and 4.435 ms for the prefilter. Both methods returned the planted first
+and last offending indices. Red: 6 initial failures, 2 on setup provenance and 1 on
+the p99.9 rank. Green: 8 targeted tests passed with clean Ruff and public text.
+All 100 summary statistics were independently rederived from 20 raw arrays. The
+measured window excludes the rest of the loop. [Chunk benchmark](../protocols/cage-chunk-bench.md)
