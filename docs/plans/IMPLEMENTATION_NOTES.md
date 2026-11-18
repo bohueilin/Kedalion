@@ -5311,3 +5311,16 @@ Red: 30 new cases failed before implementation. Four more cases failed with 30
 passing, and one later case failed with 36 passing. Green: all 37 lineage cases
 and 32 neighboring checkpoint-selection cases passed in focused verification.
 [Stage A lineage protocol](../protocols/stage-a-checkpoint-lineage.md)
+
+### Exercise the v2 training view through the native writer, sampler and ACT processors
+
+The compatibility test creates seven original frames split three and four.
+The four selected frames retain IDs 3–6 and both ACT normalization means match
+the numeric oracle. The writer shares the original shard across episodes. The
+two negative controls independently corrupt the state column and dense count.
+
+The locked native v1 replay was red with two failures and one passing control.
+Under the v2 implementation the same three tests passed. A separate 18-frame
+native replay also reproduced both refusals and the healthy selected mean.
+The base suite explicitly skips when the optional native dataset stack is absent.
+This is generated software evidence.

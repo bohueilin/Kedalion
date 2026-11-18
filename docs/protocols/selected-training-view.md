@@ -56,3 +56,15 @@ The Stage A launcher verifies the per-cell plan, then supplies both the checked 
 For each episode selected for training, preparation compares the native `stats/action/count` and `stats/observation.state/count` with the episode's original frame interval. The v3 data shard must contain the entire interval in original order. Every selected row must supply both finite vectors at the widths declared by `meta/info.json`. A missing or null motion column, null coordinate or wrong count stops publication. LeRobot samples camera images for its own statistics, so camera counts retain their native meaning. These checks establish row coverage and denominators. They do not recompute the accuracy of every archived mean, quantile or image statistic.
 
 Table 4c and Stage A require a `kedalion.selected-training-view.v2` receipt with the recorded dense validation method. Re-run `prepare` from the original closed dataset, original session ledger and matching photometric lock into a **fresh** directory to obtain a v2 receipt. Historical v1 receipt pins still verify the original file identities and membership using `verify`. For a prospective training check add `--require-dense`. Keep the original v1 receipt and run logs for historical comparisons.
+
+In a checkout with the locked native dataset runtime available, run the following
+file-only compatibility test. It writes and reopens two original episodes sharing
+a Parquet shard, samples the second by original frame ID and checks both ACT
+normalizer means. The negative controls remove the state column and change the
+selected episode's dense sample count.
+
+```sh
+uv run --offline --locked --no-sync pytest tests/contract/test_native_training_view.py
+```
+
+A base installation reports those three cases as skipped when LeRobot is absent.
