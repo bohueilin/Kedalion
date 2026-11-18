@@ -270,7 +270,9 @@ def gate1_episode(
             raise ValueError("saved episode metadata requires a nonnegative integer episode_index")
         ticks = gate1_ticks(raw_ticks, meta_fields["fps"], sorted(meta_fields["camera_fps"]))
         meta = episode_meta(raw_ticks, **meta_fields)
-    except ValueError as error:  # pydantic's ValidationError is a ValueError
+    # JSON objects may contain missing fields, wrong shapes or nonrepresentable numbers.
+    # Limit this classification to conversion; writing/evaluating the projection is separate.
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
         finding = Finding(
             id="sidecar.convert",
             severity=Severity.CRITICAL,

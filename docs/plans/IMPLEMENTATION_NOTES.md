@@ -4992,3 +4992,13 @@ mode had 167 observed coincidences. Their all-pairs and prefilter p99 values wer
 25.507 ms and 8.907 ms. Independent replay of every retained timestamp and marker
 reproduced all eight class arrays, counts, p50s and p99s. This fixed-pose result
 excludes physical I/O and learned inference. [Stage 0 report](../decisions/ADR-0006-staged-loop-bench.md)
+
+### Gate 1 · ledger digests cover the bytes used for the verdict
+
+The record driver keeps its validated startup QA configuration. Each admission
+derives the effective QA model and digest from those bytes and parses and hashes
+one strict raw sidecar snapshot. A malformed record appends INVALID_EVIDENCE even
+after an older PASS. Missing files cannot supply a digest. Red: 13 failures plus
+one control, then 6 failures on malformed records. Green: 20 targeted and 74
+related tests passed. The depth fixture was corrected to use genuinely unfinished
+JSON. Old ledger rows lack the new snapshot marker. [Ledger guide](../protocols/gate1-admission-ledger.md)

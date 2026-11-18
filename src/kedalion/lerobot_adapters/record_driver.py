@@ -66,6 +66,7 @@ import yaml
 from serial.tools import list_ports
 
 from kedalion.bringup.admission import (
+    Gate1ConfigSnapshot,
     admit_episode,
     attempt_path,
     finalize_attempt,
@@ -113,11 +114,8 @@ from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.states import State
 
 
-def _gate1(root: Path):
-    from kedalion.gates.episode_qa import EpisodeQAConfig
-
-    qa_path = root / "configs/gates/episode_qa.yaml"
-    return qa_path, EpisodeQAConfig.from_yaml(qa_path)
+def _gate1(root: Path) -> Gate1ConfigSnapshot:
+    return Gate1ConfigSnapshot.load(root / "configs/gates/episode_qa.yaml")
 
 
 def _evaluate(episode_dir: Path, fields: dict):
@@ -393,7 +391,7 @@ def main(argv=None) -> int:
             rgb_encoder=RGBEncoderConfig(**recording.rgb_encoder.model_dump()),
             streaming_encoding=recording.streaming_encoding,
         )
-    qa_path, qa_cfg = _gate1(root)
+    qa_snapshot = _gate1(root)
     stamp = time.strftime("%Y%m%dT%H%M%S")
     ledger = session / "gate1_ledger.jsonl"
     cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
@@ -540,7 +538,13 @@ def main(argv=None) -> int:
                         }
                         episode_dir = session / "gate1" / f"episode_{k:06d}"
                         verdict = admit_episode(
-                            final, k, None, qa_cfg, qa_path, ledger, _evaluate(episode_dir, fields)
+                            final,
+                            k,
+                            None,
+                            None,
+                            qa_snapshot,
+                            ledger,
+                            _evaluate(episode_dir, fields),
                         )
                         print(f"episode {k}: Gate 1 {verdict}")
                 saved, attempt = saved + 1, 1
