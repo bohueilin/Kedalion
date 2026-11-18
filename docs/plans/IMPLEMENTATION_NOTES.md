@@ -4527,3 +4527,17 @@ smoke run. The full sample is the existing 10,000 ticks per configuration from N
 Full offline verification: 1,589 passed, 2 deselected in 121.80 s. Lint and format
 passed, and the public-text tree scan returned zero findings. An offline lockfile
 preflight also passed under Python 3.12.12. The formal owner row 04 follows step 1.
+
+### D-V · prepare and validate a replay-residual draft
+
+The offline template leaves owner choices blank. Validation requires a prospective
+session split, sample minima, source, segment and alignment rules, register profile and
+ten documented arm-joint RMS thresholds. It rejects ambiguous JSON and thresholds at or
+below the Table 1.11 encoder RMS floor. No default headroom, thresholds, recorded sessions
+or owner choices were supplied. The tests use synthetic data. The journal first recorded a
+collection error for the missing module. A separate regression reproduced acceptance of
+the encoder floor (1 failed / 27 passed). All 28 targeted tests then passed.
+[Owner draft procedure](../protocols/replay-residual.md)
+
+Full offline check: 1,617 passed, 2 deselected in 118.55 s. Ruff lint and format
+passed. Public-text tree scan returned zero findings. Owner handoff step 1 stays open.
