@@ -4613,3 +4613,11 @@ Red: 33 failed before the reader, then 3 failures for overlapping or reused evid
 and inter-tick restarts, then 9 for archive discovery and the owner attestation. Green:
 45 archive tests, 19 receipt tests and 18 transition-log regression tests passed.
 Scoped lint and format passed.
+
+### D-V · account for incomplete telemetry reads
+
+A poll marked as attempted must leave evidence of a Status or telemetry read. When the
+producer logs its telemetry batch, all three configured register names and the motor
+results are required. Independent Status-only polling remains supported. Four new
+regressions failed before the change; all 64 segment tests passed after it. The
+in-memory producer test uses the shipped sidecar configuration. Ruff passed.

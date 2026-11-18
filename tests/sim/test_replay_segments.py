@@ -5,6 +5,7 @@ from itertools import count
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.sim import replay_segments
@@ -172,7 +173,7 @@ def test_phase_selects_record_or_rollout_and_refuses_mixed_episodes():
         extract([tick(0)], mode="unrecognized")
 
 
-def test_extracts_rows_written_by_the_sidecar_with_synthetic_reply_packets(tmp_path):
+def test_extracts_rows_written_by_the_sidecar_with_synthetic_reply_packets(tmp_path, repo_root):
     class Bus:
         def __init__(self):
             self.motors = {name: SimpleNamespace(id=i) for i, name in enumerate(MOTORS, 1)}
@@ -196,7 +197,14 @@ def test_extracts_rows_written_by_the_sidecar_with_synthetic_reply_packets(tmp_p
         def send_action(self, action):
             return dict(action)
 
-    recorder = SidecarRobot(Follower(), 30, 30, ["Present_Current"], clock=count(100).__next__)
+    cfg = yaml.safe_load((repo_root / "configs/data/sidecar.yaml").read_bytes())
+    recorder = SidecarRobot(
+        Follower(),
+        cfg["status_every_ticks"],
+        cfg["telemetry_every_ticks"],
+        cfg["telemetry_registers"],
+        clock=count(100).__next__,
+    )
     path = tmp_path / "episode.jsonl"
     recorder.open_sidecar(path, "record", 7)
     for _ in range(3):
@@ -253,3 +261,26 @@ def test_leaving_and_reentering_recording_between_reads_restarts_model_state():
 def test_restart_marker_requires_a_boolean():
     with pytest.raises(ValueError, match="replay_restart"):
         extract([tick(0, replay_restart="false")])
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"telemetry": {}},
+        {"telemetry": {"Present_Temperature": dict.fromkeys(REPLIES, 31)}},
+        {"telemetry": None, "status_byte": None, "poll_attempted": True},
+        {"telemetry": None, "status_byte": dict.fromkeys(REPLIES, 0), "poll_attempted": False},
+    ],
+)
+def test_nonempty_poll_requires_a_complete_batch_and_consistent_attempt_marker(partial):
+    result = extract([tick(0), tick(1, **partial), tick(2)])
+    assert ids(result) == [[0], [2]]
+    assert result.excluded == {"incomplete_replies": 1}
+
+
+@pytest.mark.parametrize("attempted", [True, None])
+def test_status_only_poll_still_eligible_with_or_without_legacy_attempt_marker(attempted):
+    row = tick(1, status_byte=dict.fromkeys(REPLIES, 0))
+    if attempted is not None:
+        row["poll_attempted"] = attempted
+    assert ids(extract([tick(0), row, tick(2)])) == [[0, 1, 2]]

@@ -17,6 +17,8 @@ from kedalion.sim.model import MOTORS
 
 JOINTS = {f"{arm}_{name}.pos" for arm in ("left", "right") for name in MOTORS}
 REPLIES = {f"{arm}/{name}" for arm in ("left", "right") for name in MOTORS}
+# Sidecar v1 records this batch together (Table 2 addresses 62, 63 and 69).
+TELEMETRY = {"Present_Temperature", "Present_Voltage", "Present_Current"}
 PHASE = {"TELEOP_RECORD": "record", "SHADOW": "record", "AUTONOMOUS_SUPERVISED": "rollout"}
 Raw = Mapping[str, Any]
 Count = Annotated[int, Field(ge=0)]
@@ -42,6 +44,7 @@ class _Tick(BaseModel):
     status_byte: dict[str, Byte] | str | None
     packet_error: dict[str, Byte]
     telemetry: dict[str, dict[str, int] | str] | None
+    poll_attempted: bool | None = None
     replay_state: str | None = None
     replay_restart: bool = False
 
@@ -84,6 +87,11 @@ class _Tick(BaseModel):
             return "bus_error"
         if self.t_send_end is None:
             return "no_send"
+        has_poll = self.status_byte is not None or self.telemetry is not None
+        if self.poll_attempted is not None and self.poll_attempted != has_poll:
+            return "incomplete_replies"
+        if self.telemetry is not None and self.telemetry.keys() != TELEMETRY:
+            return "incomplete_replies"
         replies = [self.packet_error, *(self.telemetry or {}).values()]
         if self.status_byte is not None:
             replies.append(self.status_byte)
