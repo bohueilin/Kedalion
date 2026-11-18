@@ -4871,3 +4871,12 @@ not prove when the rule was chosen, actual training inputs or resumed-run ancest
 Red: 30 failures before implementation, then 2 additional scope failures. Green:
 all 32 tests passed, plus scoped Ruff and public text. No training was run.
 [Fixed-step checkpoint audit](../protocols/checkpoint-selection.md)
+
+### Handoff · connect the implemented offline analyses to the owner procedures
+
+The current decision brief, evaluation and commissioning manuals now route analysts to
+the complete replay, grading, timing, motion and independent landmark procedures. The
+group checkpoint at `651770a` passed 1,957 tests with 2 deselected, 402 files formatted,
+clean lint, zero public-text problems and a clean diff check. Red: all four navigation
+checks failed on missing links. Green: 4 passed, with scoped Ruff clean. The owner
+storage procedure stays open. [Current project state](CURRENT_STATE.md)

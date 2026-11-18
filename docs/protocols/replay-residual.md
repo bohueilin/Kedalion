@@ -40,4 +40,4 @@ uv run --offline --locked python -m kedalion.sim.replay_prereg check "$STUDY/fro
 
 Without session starts, the check reports `chronology unchecked`. With supplied starts, it requires each one to be strictly later than the freeze. The owner retains the source records and the independently dated digest. These checks compare bytes and supplied times. Independent custody and clock accuracy still require evidence.
 
-The subsequent open-loop scorer will need the identified unit maps, recorded goals, observed positions and their timing. This procedure produces a specification only. D-G, contact behavior and physical acceptance have separate evidence requirements.
+Once the prospective receipt exists, follow the annotation, scoring and independent reproduction commands. The scorer binds both accepted unit maps, the register profile, calibration, timed goals and measured joint positions. The normal step-25 cage capture uses commissioning mode. The first eligible non-commissioning session is ordinarily the step-30 pilot. D-G and contact behavior require separate observations. [Held-out replay scorer](replay-scorer.md)

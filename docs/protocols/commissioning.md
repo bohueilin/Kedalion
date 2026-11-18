@@ -534,3 +534,5 @@ sim-only trials; pose content per D-P). Also supply
 approved separate jaw endpoint measurements: the upstream gripperframe XYZ cannot observe
 the moving jaw. No jig or endpoint value is assumed. Follow handoff step 16 for exact commands.
 Both fitting and consumer checks retain the Table 9 <=15 mm criterion on every pose.
+
+For step 25, preserve the fresh pose table, the raw observations locating each additional physical landmark, and the data used to establish its reference frame. Report the signed 3D residual at each observed landmark and name any shared datum. Physical clearance and a justified margin remain owner decisions. [Step 25 landmark witness](cage-witness.md)

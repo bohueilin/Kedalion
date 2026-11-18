@@ -199,3 +199,9 @@ The promotion claim covers replayed SHADOW envelope/divergence, stub L_loop and 
 SHADOW chunk turnaround.
 The promotion bundle binds both execution packets and refuses mismatched configs, USB map,
 calibration, task or checkpoint. The bench is ready for the owner, not executed.
+
+## Reconstruct the result after grading
+
+Start with the original block archives and their sealed evaluation bundle. Check A/A order and coverage against Stage A before interpreting comparisons. Record the number of independent grade sets and inspect first-vote agreement alongside the reconciled Task 1 stage counts. [Block chronology](block-chronology.md) · [Grader agreement](grader-agreement.md) · [Task 1 milestones](task1-milestones.md)
+
+For each condition, keep intervention counts with their covered episodes and ticks. Use the raw primary sidecars for measured joint-speed bouts and the selected queue revision for action-chunk seams. Keep the four latency sources and their measurement windows separate when reporting tails. These are offline analyses of retained observations. [Interventions](intervention-report.md) · [Joint motion](trajectory-smoothness.md) · [Chunk seams](chunk-seams.md) · [Latency components](latency-components.md)

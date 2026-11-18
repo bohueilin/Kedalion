@@ -1,0 +1,52 @@
+"""The normal lab manuals must lead a second analyst to shipped, offline procedures."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+DOCS = Path(__file__).resolve().parents[3] / "docs"
+
+
+@pytest.mark.parametrize(
+    ("document", "procedures"),
+    [
+        (
+            "plans/CURRENT_STATE.md",
+            [
+                "replay-scorer",
+                "task1-milestones",
+                "trajectory-smoothness",
+                "grader-agreement",
+                "intervention-report",
+                "chunk-seams",
+                "block-chronology",
+                "latency-components",
+                "cage-witness",
+            ],
+        ),
+        ("protocols/replay-residual.md", ["replay-scorer"]),
+        (
+            "protocols/evaluation.md",
+            [
+                "task1-milestones",
+                "intervention-report",
+                "chunk-seams",
+                "latency-components",
+                "grader-agreement",
+                "block-chronology",
+                "trajectory-smoothness",
+            ],
+        ),
+        ("protocols/commissioning.md", ["cage-witness"]),
+    ],
+)
+def test_normal_reader_can_follow_existing_protocol_links(document, procedures):
+    source = DOCS / document
+    links = {
+        (source.parent / dest).resolve()
+        for dest in re.findall(r"\[[^\]]+\]\(([^)]+)\)", source.read_text())
+    }
+    expected = {DOCS / "protocols" / (procedure + ".md") for procedure in procedures}
+    assert all(path.is_file() for path in expected)
+    assert not expected - links, sorted(path.name for path in expected - links)
