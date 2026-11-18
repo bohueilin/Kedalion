@@ -4752,3 +4752,15 @@ tail with the same assertions. Additional bus regressions failed 4 times and the
 test failed before documentation existed. Green: all 22 report tests passed, including
 the tested CLI; Ruff passed. The LDLJ normalization and filter choice remain open.
 [Trajectory smoothness](../protocols/trajectory-smoothness.md)
+
+### F-02 · independent landmark observations at fresh poses
+
+An offline witness compares 23 modeled landmarks at each supplied pose with the owner's
+named physical correspondences. It checks both maps, calibration and model, raw witness
+and datum digests, and reports signed 3D residuals, norms and coverage. On planted data
+a shared base displacement cancels at the gripperframe, while an independent jaw
+observation exposes it. Missing and reused observations remain visible. Sphere centers
+and collision-box corners require a physical correspondence that software cannot supply.
+Red: 14 failed with the module absent, then 2 lineage failures and 1 empty-source failure.
+Green: 21 targeted tests passed. Ruff passed. The existing cage gate and the owner's
+margin decision retain their prior behavior. [Landmark witness](../protocols/cage-witness.md)
