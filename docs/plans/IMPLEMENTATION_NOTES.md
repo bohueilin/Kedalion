@@ -4786,3 +4786,13 @@ forwards. No MPS benchmark was run. Red: after correcting the synthetic codec fi
 4 failures exposed missing provenance, undetected replacement and short protocols.
 Green: 4 producer tests and 14 latency-report tests passed; scoped Ruff and public text
 were clean. [Timing sources](../protocols/latency-components.md)
+
+### F-06 · check the order of the A/A pilot and Stage A
+
+A separate offline report compares bound launcher intervals, aliases, checkpoint
+digests and scheduled initial conditions across the two blocks. Missing end stamps,
+ties at the host clock's resolution and overlapping intervals have distinct results.
+The launcher measures the driver's return; graded task duration is a different interval.
+Red: 7 tests failed before the report existed, then one failed on missing block
+identification. Green: 9 tests passed with production bundle writers and synthetic
+launches. Scoped Ruff and diff checks passed. [Block chronology](../protocols/block-chronology.md)
