@@ -57,3 +57,31 @@ uv run --offline --locked python -m kedalion.sim.cage_pose_bench \
 ```
 
 A subsequent exact-rank check found that the first 10,000-sample-per-pose report selected rank 9,991 for p99.9. The retained samples give the correct rank 9,990. For example, just above jaw contact, the prefilter's corrected p99.9 is 1.073166 ms. Every p50, p99 and maximum in this study reproduced, including the p99 table above. The original raw report and its digest remain available.
+
+## Observed overlap of chunk arrival and polling
+
+A second 30 Hz experiment advanced the simulated supervisor and sidecar with five
+paced hold-still ticks before starting the policy. Those ticks were excluded from
+the 10,000 observations for each mode. This changed the relative phase of policy
+delivery and polling. The classifications below come from the observed markers.
+Both modes played 9,999 actions, received a Mach scheduling grant and had complete
+timing, poll and arrival coverage. All-pairs ran first. Other local work ran during
+this experiment. Each entry is a nearest-rank value in milliseconds.
+
+| Tick class | Observations per mode | All-pairs p50 | All-pairs p99 | Prefilter p50 | Prefilter p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain | 9,000 | 2.286 | 4.746 | 1.468 | 3.887 |
+| Arrival only | 667 | 23.225 | 25.448 | 6.912 | 8.945 |
+| Poll only | 166 | 2.589 | 4.090 | 1.714 | 2.532 |
+| Both | 167 | 23.246 | 25.507 | 7.243 | 8.907 |
+
+The raw report digest is `1a60fc4bfb57cbfef8189448e56efbb5f2d787fc07cd9e10352ec5336b9a6f5a`.
+Every class duration array, denominator, median and p99 reproduced from the original
+tick indices, nanosecond stamps and two observed flags. This exercise uses in-memory
+buses at one fixed pose. The physical 1 Hz register polls and the tail of the
+actual control loop remain open under D-T and D-U.
+
+```sh
+uv run --offline --locked python -m kedalion.sim.cpu_loop_bench \
+  --lead-in-ticks 5 --retain-observations --out stage0-overlap.json
+```

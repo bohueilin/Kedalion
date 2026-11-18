@@ -4982,3 +4982,13 @@ visible. The sealed historical projection retains its original interpretation.
 Red: 3 failed and 4 passed, then 1 failed on a missing transition pin and 3 failed
 on source identity and chronology. Green: 13 targeted and 112 adjacent tests passed,
 including full 70-slot bundle assembly and verification. [Journal](../protocols/rollout-journal.md)
+
+### D-T · observe simultaneous policy arrivals and register polls
+
+Five real paced fake-device lead-in ticks changed the relative phase and were
+excluded from both 10,000-tick timing samples. Red: 2 tests failed on unknown CLI
+options. Green: both phase tests and all 5 existing CPU-bench tests passed. Each
+mode had 167 observed coincidences. Their all-pairs and prefilter p99 values were
+25.507 ms and 8.907 ms. Independent replay of every retained timestamp and marker
+reproduced all eight class arrays, counts, p50s and p99s. This fixed-pose result
+excludes physical I/O and learned inference. [Stage 0 report](../decisions/ADR-0006-staged-loop-bench.md)

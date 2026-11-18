@@ -69,7 +69,9 @@ class _SimFollower(FakeBimanual):
         return observation
 
 
-def _run(root: Path, model, mapping, ticks: int, prefilter: bool) -> dict:
+def _run(
+    root: Path, model, mapping, ticks: int, prefilter: bool, lead_in: int, retain: bool
+) -> dict:
     settings = root / "configs"
     cage = CageChecker(model, CageConfig.from_yaml(settings / "sim/cage.yaml"), prefilter=prefilter)
     target = dict.fromkeys(mapping.lerobot_keys(), 0.0)
@@ -127,7 +129,17 @@ def _run(root: Path, model, mapping, ticks: int, prefilter: bool) -> dict:
         def run(stop):
             pacer = rt_clock.Pacer(supervisor.slot_ns)
             rows, played = [], 0
-            for tick in range(ticks):
+            # Lead-in advances the real fake-device sidecar and supervisor tick counters.
+            # PolicyFeed first requests a chunk only after this optional warm-up.
+            for _ in range(lead_in):
+                if stop.is_set():
+                    raise KeyboardInterrupt
+                robot.get_observation()
+                robot.send_action(target)
+                if robot.state != state:
+                    raise ValueError(f"CPU bench interrupted in lead-in: {robot.state}")
+                pacer.wait()
+            for tick in range(lead_in, lead_in + ticks):
                 if stop.is_set():
                     raise KeyboardInterrupt
                 step = feed.step(robot)
@@ -136,12 +148,14 @@ def _run(root: Path, model, mapping, ticks: int, prefilter: bool) -> dict:
                         f"CPU bench interrupted at tick {tick}: {robot.state}, "
                         f"{step.refused}, {robot.hold_reason}"
                     )
-                rows.extend(timing_observations([side.last_tick]))
+                (observation,) = timing_observations([side.last_tick])
+                observation["tick"] = side.last_tick["tick"]
+                rows.append(observation)
                 played += int(step.played)
                 pacer.wait()
-            return rollout_timing(rows), played
+            return rollout_timing(rows), played, rows
 
-        (timing, played), granted = rt_clock.clocked(
+        (timing, played, observations), granted = rt_clock.clocked(
             run,
             period_s=1 / live.loop_hz,
             computation_s=rt.computation_s,
@@ -151,6 +165,7 @@ def _run(root: Path, model, mapping, ticks: int, prefilter: bool) -> dict:
     finally:
         link.close()
     return {
+        **({"observations": observations} if retain else {}),
         "prefilter": prefilter,
         "mach_time_constraint_granted": granted,
         "ticks": timing["ticks"],
@@ -167,7 +182,20 @@ def main(argv=None) -> int:
     p.add_argument("--root", type=Path, default=Path("."))
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--smoke-ticks", type=int)
+    p.add_argument(
+        "--lead-in-ticks",
+        default=0,
+        type=int,
+        help="Paced hold-still fake-device ticks before the first policy request",
+    )
+    p.add_argument(
+        "--retain-observations",
+        action="store_true",
+        help="Save each observed tick index, timestamps and timing-class markers",
+    )
     args = p.parse_args(argv)
+    if args.lead_in_ticks < 0:
+        p.error("--lead-in-ticks must be nonnegative")
     if args.smoke_ticks is not None and not 0 < args.smoke_ticks < SAMPLE_TICKS:
         p.error(f"--smoke-ticks must be positive and less than {SAMPLE_TICKS}")
     if args.out.exists():
@@ -181,6 +209,7 @@ def main(argv=None) -> int:
         "scope": "SIMULATION_ONLY",
         "sample": "SMOKE_ONLY" if args.smoke_ticks else "FULL",
         "engine": engine_record(),
+        "lead_in_ticks": args.lead_in_ticks,
         "placeholder_transform": {"right_base_offset_m": list(OFFSET_M), "right_base_yaw_rad": 0.0},
         "mapping_status": mapping.status(),
         "menagerie_commit": cfg.menagerie_commit,
@@ -190,7 +219,15 @@ def main(argv=None) -> int:
             "camera decode, dataset encoding and learned inference."
         ),
         "runs": [
-            _run(args.root, model, mapping, args.smoke_ticks or SAMPLE_TICKS, mode)
+            _run(
+                args.root,
+                model,
+                mapping,
+                args.smoke_ticks or SAMPLE_TICKS,
+                mode,
+                args.lead_in_ticks,
+                args.retain_observations,
+            )
             for mode in (False, True)
         ],
     }
