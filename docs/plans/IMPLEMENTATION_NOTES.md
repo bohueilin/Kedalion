@@ -5358,3 +5358,14 @@ the original feature order and gripper units. Existing v1 reports keep their
 original shape. Red: one failure, 26 passed and two optional skips because the
 CLI lacked the requested report. Green: 27 passed and two optional skips.
 [Actions stored in an original episode](../protocols/episode-labels.md)
+
+### Keep collection progress visible across session boundaries
+
+The read-only progress command verifies each original session’s plan, worksheet,
+photometric lock, latest ledger verdicts and all referenced saved sidecars. It
+reports local IDs, counts and shortfalls by cell, including closed sessions with
+zero PASS. It keeps repeated episode numbers in separate session rows, leaves
+cell equivalence unverified and does not pool training inputs. Red: 14 failures
+before the module existed. Green: 14 passed, including a withdrawn PASS, changed
+plan, mismatching sidecar, repeated session and all-quarantined session.
+[Progress across sessions](../protocols/session-cell-progress.md)

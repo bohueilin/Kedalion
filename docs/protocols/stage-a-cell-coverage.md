@@ -65,3 +65,6 @@ Exit 0 means every cell reached the stated minimum. Exit 1 preserves a valid rep
 The report binds the rule configuration, independent plan/metadata pins, selected dataset inventory, resulting normalization statistics, exact ledger, session photometric lock and original episode IDs. It uses the read-only Task 7.52 data-card projection and checks the saved raw-sidecar digests from the original ledger. It writes no exit record. Keep the standard Task 7.52 card producer and its RECORDED exit entry at step 44. Other data-card fields may still need owner observations.
 
 The grid and assignments establish owner-recorded collection coverage. They do not establish placement from video, physical correctness, sample independence, training execution or model performance. Missing prospective pins or original labels leave coverage unverified. Do not pool separate sessions with overlapping local episode numbers.
+
+For collection planning across several closed sessions, each with its own
+numbering and worksheet, use the [per-session progress report](session-cell-progress.md).
