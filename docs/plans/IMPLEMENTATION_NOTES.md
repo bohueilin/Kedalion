@@ -4838,3 +4838,13 @@ Reviewer reasons and pre-recording thermal stops remain unknown when no source r
 them. Red: 15 tests failed before the module; four more exposed double counting,
 orphan attempts and an altered capture interval. Green: all 19 passed with clean Ruff
 and public text. [Collection selection](../protocols/collection-selection.md)
+
+### D-V · distinguish a missing complete poll batch from a naturally idle tick
+
+New observation rows carry the actual configured Status and telemetry periods. The
+scorer can now exclude a missing whole register group, including a tick where both
+due groups are missing. Independent cadences still work. Historical rows omit the
+periods; both polls are always due at tick zero, while some later losses remain
+indistinguishable from an intentionally idle register. Red: 13 failures and 4 controls
+passed. Green: 17 focused tests and 100 segment, sidecar, timeout and CPU regressions
+passed. Scoped Ruff, diff and public text were clean. [Replay scorer](../protocols/replay-scorer.md)

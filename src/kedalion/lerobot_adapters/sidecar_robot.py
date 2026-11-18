@@ -284,6 +284,11 @@ class SidecarRobot:
             "t_bus_read_start": start,
             "t_bus_read_end": end,
             "loop_period": None if self._prev_start is None else start - self._prev_start,
+            # Independent periods distinguish a missing register from an unscheduled poll.
+            "poll_cadence_ticks": {
+                "status": self._status_every,
+                "telemetry": self._telemetry_every,
+            },
             "read_error": error,
             "q_follower": None
             if obs is None

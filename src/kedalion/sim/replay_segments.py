@@ -25,6 +25,12 @@ Count = Annotated[int, Field(ge=0)]
 Byte = Annotated[int, Field(ge=0, le=255)]
 
 
+class _PollCadence(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    status: int = Field(gt=0)
+    telemetry: int = Field(gt=0)
+
+
 class _Tick(BaseModel):
     model_config = ConfigDict(strict=True, allow_inf_nan=False)
 
@@ -45,6 +51,7 @@ class _Tick(BaseModel):
     packet_error: dict[str, Byte]
     telemetry: dict[str, dict[str, int] | str] | None
     poll_attempted: bool | None = None
+    poll_cadence_ticks: _PollCadence | None = None
     replay_state: str | None = None
     replay_restart: bool = False
 
@@ -87,7 +94,16 @@ class _Tick(BaseModel):
             return "bus_error"
         if self.t_send_end is None:
             return "no_send"
-        has_poll = self.status_byte is not None or self.telemetry is not None
+        has_status, has_telemetry = self.status_byte is not None, self.telemetry is not None
+        has_poll = has_status or has_telemetry
+        periods = self.poll_cadence_ticks
+        if periods is not None:
+            expected = self.tick % periods.status == 0, self.tick % periods.telemetry == 0
+            if (has_status, has_telemetry) != expected or self.poll_attempted is None:
+                return "incomplete_replies"
+        elif self.tick == 0 and has_status != has_telemetry:
+            # Both independent positive periods divide zero, even in legacy sidecars.
+            return "incomplete_replies"
         if self.poll_attempted is not None and self.poll_attempted != has_poll:
             return "incomplete_replies"
         if self.telemetry is not None and self.telemetry.keys() != TELEMETRY:
@@ -168,10 +184,17 @@ def segment_episode(
         current.clear()
 
     episode = None
+    cadence = None
     previous_tick = previous_read = previous_end = -1
     missing = 0
     for raw in rows:
         row = _Tick.model_validate(raw)
+        if row.poll_cadence_ticks is None and "poll_cadence_ticks" in raw:
+            raise ValueError("explicit poll_cadence_ticks must name both positive periods")
+        if episode is None:
+            cadence = row.poll_cadence_ticks
+        elif row.poll_cadence_ticks != cadence:
+            raise ValueError("poll cadence or its evidence changes inside one episode")
         row.validate_operations()
         if row.phase != PHASE[recording_mode] or (
             episode is not None and row.episode_index != episode
