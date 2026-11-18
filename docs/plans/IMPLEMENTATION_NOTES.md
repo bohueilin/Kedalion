@@ -5324,3 +5324,20 @@ Under the v2 implementation the same three tests passed. A separate 18-frame
 native replay also reproduced both refusals and the healthy selected mean.
 The base suite explicitly skips when the optional native dataset stack is absent.
 This is generated software evidence.
+
+### Close the simulation and native-learning handoff
+
+The project brief now leads directly from dataset selection through the normal
+training launch and the independent checkpoint comparison. A test requiring
+both links was red with one failure and three passes, then passed all four
+reader routes. The brief distinguishes the native trainer's one optimizer update
+from the separate two-update processor experiment. The numeric checkpoint was
+selected and strictly reloaded under a generated spec; no bench claim follows.
+
+In the matched PARK study a planted lag and encoder-step response followed the
+original 54 eligible paths. A regression failed before the response calculation
+existed, then passed. A separate reconstruction checked all 162 trajectory
+hashes. Eleven paths crossed a modeled HOLD band in each condition. On draw 45 a
+blocked aperture advanced the first modeled response crossing by eight intervals.
+Real response timing, force and clearance remain owner evidence.
+[PARK study](../protocols/park-path-study.md) · [Project brief](CURRENT_STATE.md)
