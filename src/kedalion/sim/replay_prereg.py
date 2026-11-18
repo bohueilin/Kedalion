@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from kedalion.sim import replay_prereg_freeze
 from kedalion.sim.replay_residual_spec import draft_template, load_draft
 
 
@@ -30,6 +31,7 @@ def main(argv=None) -> int:
     validate = actions.add_parser("validate", help="check a draft without writing any files")
     validate.add_argument("draft", type=Path)
     validate.set_defaults(func=_validate)
+    replay_prereg_freeze.register(actions)
     args = parser.parse_args(argv)
     try:
         return args.func(args)

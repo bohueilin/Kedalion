@@ -28,7 +28,8 @@ Count = Annotated[int, Field(gt=0)]
 
 
 def _resolved(value: str) -> str:
-    if value.casefold().startswith("tbd"):
+    label = value.casefold()
+    if label.startswith("tbd") or label in {"todo", "not selected"}:
         raise ValueError("replace the placeholder with the owner's choice")
     return value
 
@@ -56,7 +57,7 @@ class ReplayResidualSpec(_Strict):
     """The v1 regime excludes grippers, contact, HOLD, clamp and commissioning intervals."""
 
     schema_id: Literal["kedalion.replay-residual-spec.v1"]
-    spec_id: Identifier
+    spec_id: Annotated[Identifier, AfterValidator(_resolved)]
     decision_owner: OwnerText
     regime: Literal["free_space_no_object"]
     action_field: Literal["a_clamped"]
@@ -76,6 +77,11 @@ class ReplayResidualSpec(_Strict):
 
     @model_validator(mode="after")
     def check_coverage(self) -> Self:
+        required_profile = {"SHADOW": "TELEOP", "AUTONOMOUS_SUPERVISED": "AUTONOMOUS"}.get(
+            self.recording_mode
+        )
+        if required_profile is not None and self.register_profile != required_profile:
+            raise ValueError(f"{self.recording_mode} requires the {required_profile} profile")
         sessions = self.development_sessions + self.held_out_sessions
         if len(sessions) != len(set(sessions)):
             raise ValueError("session IDs must be unique within and across both splits")

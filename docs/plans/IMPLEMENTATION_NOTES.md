@@ -1,4 +1,4 @@
-Next: owner handoff step 1 — mount the D-18 archive SSD and identify the separate local backup destination (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: owner handoff step 1 — confirm the D-18 archive SSD mount and identify the separate local backup destination (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -1841,7 +1841,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     drivers restore the manifest and selected RAM mode, read back again and retain each
     snapshot before the first action. Any mismatch refuses streaming.
 
-25. **Cage-pose teleop and FK acceptance.** First weigh each built follower and replica,
+25. **Cage-pose teleop and FK acceptance.** If this session could enter the optional D-V replay study, freeze the [replay specification](../protocols/replay-residual.md) before starting it. If the pilot is its first included session, freeze before step 30. For cage acceptance, first weigh each built follower and replica,
     measure reach/jaw opening and base-to-base transform, and fill the mass audit, payload
     and base transform in `configs/sim/cage.yaml`; passive joint maps were identified in
     step 16. Seal photographs and readings. Camera receipts, rig indices, complete
@@ -4541,3 +4541,23 @@ the encoder floor (1 failed / 27 passed). All 28 targeted tests then passed.
 
 Full offline check: 1,617 passed, 2 deselected in 118.55 s. Ruff lint and format
 passed. Public-text tree scan returned zero findings. Owner handoff step 1 stays open.
+
+### D-V · freeze a prospective replay specification and check a copy
+
+The new local commands publish canonical receipt bytes with the committed source revision
+and host UTC time. Retain the digest independently before collection. A matching retry
+preserves the original bytes. Competing writes, failed publication, edited receipts, dirty
+source, missing starts and sessions starting at or before the freeze have regression coverage.
+Without start records the tool reports chronology unchecked. The declared register profile
+must agree with the recording mode for SHADOW and supervised autonomous operation.
+Validation handles common unfinished owner fields. Plausibility and data custody remain
+owner responsibilities. The study has no owner-approved spec or recorded accuracy result.
+
+Before CLI registration all 11 receipt tests failed. After registration all 11 passed.
+The additional provenance and incomplete-draft regressions produced 6 failed and 13 passed
+before the changes, then 19 passed. Tests used temporary Git checkouts and synthetic inputs.
+Owner handoff step 1 stays open. [Receipt protocol](../protocols/replay-residual.md)
+
+Full offline check: 1,636 passed, 2 deselected in 122.06 s. Ruff lint passed, 359
+files passed its format check, the public-text tree scan found zero problems and the
+staged diff passed its whitespace check.

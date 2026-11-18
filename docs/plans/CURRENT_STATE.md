@@ -20,6 +20,8 @@ The reviewed starting revision was `db69d58`, after N1–N6. The verified C1-thr
 - N10–N12 cover simulation engine provenance, a conservative cage prefilter and an offline CPU timing producer. Inspect each item’s notes for inputs, coverage, scheduler grant and limitations. To reproduce the host comparison with fake devices, use `uv run --locked python -m kedalion.sim.cpu_loop_bench --out cpu.json` from the repository root with an unused output path. A filter equivalence check and host timing exercise yield simulation evidence. The live rig has its own timing and clearance procedures. [Staged simulation evidence and measured tick classes](../decisions/ADR-0006-staged-loop-bench.md)
 - N13 sets out the actual draft, seal, unblind and bundle order at handoff steps 42–44. When checking a newer checkout, also read the N14 integration findings at the end of the notes.
 
+The optional D-V replay study now has a template, draft validation, a write-once freeze command and a portable digest and chronology check. The owner still chooses the numerical criteria and eligible sessions before collection. An open-loop scorer and held-out measurements remain future work. [Replay study procedure](../protocols/replay-residual.md)
+
 Both shipped unit maps still carry the identity assumption. Per-unit measurements and measured limit freezes remain owner inputs. No physical success rate, admitted hardware dataset or deployment permission follows from the software checks. The hardware procedures are **ready for the owner, not executed**. [Unit mapping](../../configs/sim/joint_mapping.yaml) · [Limits](../../configs/safety/limits.yaml) · [Trust contract](../trust-boundary.md)
 
 ## What the owner must decide
