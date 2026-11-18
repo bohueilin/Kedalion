@@ -124,10 +124,11 @@ def admit_episode(
     return verdict
 
 
-def _latest_verdicts(ledger: Path) -> dict[int, str]:
+def latest_ledger_entries(raw: bytes) -> dict[int, dict]:
+    """Validate a single ledger byte snapshot before resolving its amendments."""
     latest = {}
     session = None
-    for line_no, line in enumerate(Path(ledger).read_bytes().splitlines(), 1):
+    for line_no, line in enumerate(raw.splitlines(), 1):
         try:
             row = strict_json_loads(line.decode("utf-8"))
             if not isinstance(row, dict):
@@ -142,7 +143,8 @@ def _latest_verdicts(ledger: Path) -> dict[int, str]:
                 if session is not None and recorded != session:
                     raise ValueError("multiple recorded session identities")
                 session = recorded
-            latest[index] = Gate1Verdict(row.get("verdict")).value
+            Gate1Verdict(row.get("verdict"))
+            latest[index] = row
         except (ValueError, RecursionError) as exc:
             raise ValueError(f"ledger line {line_no}: {exc}") from exc
     return latest
@@ -151,13 +153,15 @@ def _latest_verdicts(ledger: Path) -> dict[int, str]:
 def admitted_episodes(ledger: Path, accept: Iterable[str] = ("PASS",)) -> list[int]:
     """Episode indices whose latest ledger verdict is in accept (default: PASS only)."""
     allowed = set(accept)
-    return sorted(k for k, v in _latest_verdicts(ledger).items() if v in allowed)
+    latest = latest_ledger_entries(Path(ledger).read_bytes())
+    return sorted(k for k, row in latest.items() if row["verdict"] in allowed)
 
 
 def session_counts(ledger: Path) -> dict[str, int]:
     """Recorded-vs-kept counts per session (Table 6 gate governance)."""
-    latest = _latest_verdicts(ledger)
+    latest = latest_ledger_entries(Path(ledger).read_bytes())
     counts = {"recorded": len(latest)}
-    for verdict in latest.values():
+    for row in latest.values():
+        verdict = row["verdict"]
         counts[verdict] = counts.get(verdict, 0) + 1
     return counts

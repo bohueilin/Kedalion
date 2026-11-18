@@ -5056,3 +5056,16 @@ both roll readings by +10° yielded 62/63 camera and 63/63 moving-jaw crossings.
 Neither perturbation establishes an allowable error for the physical marks.
 Red: 8 missing-producer failures, then 1 missing-denominator failure. Green: 11
 targeted and 25 existing map tests passed. [Mark sensitivity](../protocols/map-mark-sensitivity.md)
+
+### F-08 · inspect original stored learning labels beside applied goals
+
+The observer verifies original v3 data and metadata shards, feature-name order,
+session lock and ledger, and frame alignment. It reports whether each stored float32
+action vector matches the proposed goal, the driver-returned goal, both or neither.
+Joint-state agreement is reported separately. A real Arrow round trip preserved
+all four planted action categories. Red: 21 tests failed before the producer existed,
+then 8 failed on missing source checks. One intermediate synthetic mismatch used a
+value outside float32 representation; quantizing it preserved the intended mismatch.
+Green: 26 in the base environment, plus both optional native cases (28/28 with locked
+PyArrow 26.0.1). The observer leaves the learner and admission decision unchanged.
+[Dataset action labels](../protocols/episode-labels.md)
