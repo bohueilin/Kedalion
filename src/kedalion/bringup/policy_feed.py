@@ -198,6 +198,8 @@ class PolicyFeed:
                 refill_requested=requested,
                 refill_attempted=attempt,
                 chunk_arrived=delivery is not None,
+                # Queue revision selected for this tick, including any temporal blend.
+                policy_chunk_seq=self.queue.commits if action is not None else None,
             )
         if action is None:
             robot.hold_tick()

@@ -328,3 +328,27 @@ def test_runtime_saturation_accumulates_across_accepted_blended_chunks(
     assert supervisor.state is State.HOLD
     assert robot.hold_reason == "CLAMP_SATURATED"
     assert any(r["reason"] == "CLAMP_SATURATED" for r in supervisor.reactions)
+
+
+def test_sidecar_distinguishes_the_selected_queue_revision_from_a_chunk_arrival(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+
+    side = SidecarRobot(fake_bimanual, 5, 30, ["Present_Temperature"], clock=step_clock)
+    path = tmp_path / "rollout.jsonl"
+    side.open_sidecar(path, "rollout", 0)
+    robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    run(feed, robot, 14)
+    # Refuse the next incoming refill while an earlier plan still covers this tick.
+    link.target = {"left_shoulder_pan.pos": 95.0, "left_gripper.pos": 10.0}
+    run(feed, robot, 13)
+    robot.get_observation()
+    robot.hold_tick()
+    ticks = [json.loads(line) for line in path.read_text().splitlines()]
+    assert ticks[0]["policy_chunk_seq"] is None
+    assert [t["policy_chunk_seq"] for t in ticks[1:13]] == [1] * 12
+    assert ticks[13]["chunk_arrived"] and ticks[13]["policy_chunk_seq"] == 2
+    assert ticks[25]["chunk_arrived"] and ticks[25]["policy_chunk_seq"] == 2
+    assert any(f.startswith("HOLD") for f in ticks[25]["flags"])
+    assert "policy_chunk_seq" not in ticks[-1]  # cleanup tick runs outside PolicyFeed

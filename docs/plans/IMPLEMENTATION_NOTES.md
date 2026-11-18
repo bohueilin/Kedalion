@@ -4678,3 +4678,12 @@ and alias. Solo/legacy records and undefined kappa have explicit coverage. The s
 digests refer to the same bytes used in the calculation. Red: 12 failures before the
 report existed. Green: all 12 agreement tests and 63 existing seal regressions passed.
 Scoped lint and format passed. [Grader agreement](../protocols/grader-agreement.md)
+
+### F30 · identify the selected action chunk in a sidecar tick
+
+PolicyFeed marks a queued proposal with the sequence of its last accepted chunk,
+including a temporal blend. Arrival alone cannot establish selection. A rejected
+refill can leave the preceding queue in place. Empty queue ticks carry null and
+cleanup ticks omit the field. Combine the marker with the actual send and guard flags
+before counting actions. Red: 1 failed / 18 passed. Green: 19 policy feed tests passed.
+Scoped lint and format passed. This addition changes telemetry only.
