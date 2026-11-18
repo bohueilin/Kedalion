@@ -1,0 +1,36 @@
+# ADR-0006 · Stage the Table 9 loop and cage bench
+
+Recorded 2026-11-17. Stage 0 is implemented at `f5d7f8f`. The proposed twin stages remain optional under owner decision D-S.
+
+## Decision
+
+Use stage 0 to measure how much host time the control loop consumes when the cage checks a chunk. Keep the measured physical geometry, fault-injection trials and device timing required by the broader Table 9 deliverable as separate evidence. The CPU producer writes a `SIMULATION_ONLY` report. Physical commissioning and promotion still require their own records. [Design §3.12](../plans/2026-11-03-manipulation-lab-design.md) · [Evaluation protocol](../protocols/evaluation.md)
+
+| Stage | Question and scope |
+| --- | --- |
+| 0 · CPU timing | Run the real control clock, stub policy subprocess and cage with in-memory devices. Compare the reference cage against the prefilter on the same fixed pose. |
+| A · optional twin | Rehearse commissioning and fault handling with a stepped plant, emulated followers and heartbeat logic. The owner decides whether to build it. |
+| B · optional twin | Extend the rehearsal to leaders, synthetic cameras and the recording and rollout drivers. Representing serial latency requires the sealed row-15 timing evidence. |
+
+A future twin could show that a driver processes a scripted reply or reacts to a scripted fault. Real contact, power loss, stopping distances and success on the handover task require separate bench observations.
+
+## Stage 0 result
+
+Both runs used MuJoCo 3.17.0, Python 3.12.12 and macOS 26.5.2 on arm64, with identity-assumption unit maps and a placeholder base transform. The producer ran 10,000 ticks at 30 Hz per configuration, all-pairs first. Each run played 9,999 actions and had zero unknown timing, arrival or poll markers. macOS granted both Mach time-constraint requests. Other local tests ran concurrently. The `nearest-rank` percentiles below measure `t_loop_start..t_send_end` in milliseconds. Each tick belongs to one class. [Producer](../../src/kedalion/sim/cpu_loop_bench.py) · [N12 measurement notes](../plans/IMPLEMENTATION_NOTES.md)
+
+| Tick class | Samples per run | All-pairs p50 | All-pairs p99 | Prefilter p50 | Prefilter p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `plain` | 8,832 | 0.639000 | 1.889041 | 0.379125 | 3.037542 |
+| `arrival` | 834 | 10.071458 | 21.697583 | 2.246041 | 8.723834 |
+| `poll` | 334 | 0.933125 | 2.686333 | 0.653375 | 4.958375 |
+| `both` | 0 | unmeasured | unmeasured | unmeasured | unmeasured |
+
+On this fixture the chunk-arrival p99 fell, while the plain and poll-only p99 rose. No chunk arrival coincided with a poll attempt. The measurement includes observation handling, policy delivery and cage screening through the return of the action write. It does not isolate the cage component in the Table 5 budget. The fixed pose leaves the close-jaw tail open for D-T. The fake buses reply immediately, so D-U still needs physical poll costs. Neither scheduling nor motion policy follows from this comparison.
+
+The archived report’s SHA-256 is `bb5ad4b2334b76adcac4b14c5cc8e322a498e65ca434ea456172d27cde5eff32`. With the locked environment available locally, run from the repository root and choose a fresh output file.
+
+```sh
+uv run --offline --locked python -m kedalion.sim.cpu_loop_bench --out stage0-cpu.json
+```
+
+For a short software check, add `--smoke-ticks 32`. Its report is labelled `SMOKE_ONLY`. Use the full run for the 10,000-tick comparison. The driver uses raw in-memory camera arrays and a hold-still target. Camera acquisition and decoding, LeRobot dataset reshaping, hardware I/O and learned inference are outside this timing window.

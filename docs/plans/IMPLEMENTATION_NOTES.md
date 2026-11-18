@@ -1,4 +1,4 @@
-Next: owner handoff step 1 (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: owner handoff step 1 — mount the D-18 archive SSD and identify the separate local backup destination (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4510,3 +4510,20 @@ identity, negotiated link and completed backup remains an owner observation.
 
 Full offline verification: 1,589 passed, 2 deselected in 119.32 s. Lint and format
 passed, and the public-text tree scan returned zero findings.
+
+### Table 9 Deliverable 2 — stage the simulation evidence
+
+ADR-0006 records the scope and result of the existing Stage 0 bench and identifies the
+proposed optional twin stages. The timing window ends at the goal-write return. No combined
+arrival/poll tick occurred in either sample. The fixed-pose whole-tick results leave the
+close-approach cage cost and real serial latency open for D-T and D-U. The evidence rung
+remains sim-only.
+
+Two documentation checks failed before the ADR existed and passed after it was written.
+They recomputed class counts and nearest-rank percentiles from the raw nanoseconds,
+checked the report digest and exercised the documented producer with a short offline
+smoke run. The full sample is the existing 10,000 ticks per configuration from N12.
+
+Full offline verification: 1,589 passed, 2 deselected in 121.80 s. Lint and format
+passed, and the public-text tree scan returned zero findings. An offline lockfile
+preflight also passed under Python 3.12.12. The formal owner row 04 follows step 1.
