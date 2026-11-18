@@ -111,7 +111,10 @@ def _hard(finding_id: str, message: str) -> Finding:
 
 
 def _utc(value: str) -> datetime:
-    return datetime.fromisoformat(value)
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise InvalidEvidence("rollouts.timestamp", f"invalid UTC timestamp: {value}") from exc
 
 
 def _check_bindings(
@@ -179,14 +182,14 @@ def _check_rollouts(
         )
     # F-06: episode order is the realized launch order, and each condition's IC sequence in that
     # order is its frozen schedule (equal multisets above can still hide a reordering).
-    starts = [_utc(r.started_at_utc) for r in rollouts]
-    pairs = zip(rollouts[1:], starts[:-1], starts[1:], strict=True)
-    late = [r.episode_ix for r, a, b in pairs if b < a]
-    if late:
-        raise InvalidEvidence(
-            "rollouts.order",
-            f"episodes {late} started before the episode preceding them",
-        )
+    for block, rows in (("evaluation", rollouts), ("aa", aa_rows)):
+        starts = [_utc(r.started_at_utc) for r in rows]
+        late = [ix for ix in range(1, len(starts)) if starts[ix] < starts[ix - 1]]
+        if late:
+            raise InvalidEvidence(
+                "rollouts.order",
+                f"{block}: episodes {late} started before the episode preceding them",
+            )
     for plan in spec.conditions:
         realized = tuple(r.ic_id for r in rollouts if r.condition == plan.name)
         if realized != plan.schedule:
@@ -226,6 +229,8 @@ def _grading_block(bundle_dir: Path, block: str, declared: str, retained: dict) 
             bound = json.loads((folder / UNBLINDING).read_bytes())["grade_seals"]
         except (ValueError, KeyError, TypeError) as exc:
             raise _layout(f"{block}/{UNBLINDING}: unreadable") from exc
+        if not isinstance(bound, dict):
+            raise _layout(f"{block}/{UNBLINDING}: grade_seals must be a map")
         names = {path.name for path in seals}
         missing += [f"{GRADES_DIR}/{name}" for name in sorted(bound) if name not in names]
         if not seals and not bound:
@@ -267,6 +272,8 @@ def _graded_slots(bundle_dir: Path, block: str) -> list[tuple[dict, dict]]:
         schedule = json.loads((folder / "schedule.json").read_bytes())
         lines = (folder / "grades.jsonl").read_text(encoding="utf-8").splitlines()
         by_order = {row["order"]: row for row in map(json.loads, lines)}
+        if any(not isinstance(slot.get("ic_id"), str) for slot in schedule):
+            raise _layout(f"{block}: retained schedule slot missing its IC id")
         return [(slot, by_order[slot["order"]]) for slot in schedule]
     except (ValueError, KeyError, TypeError) as exc:
         raise _layout(f"{block}: retained schedule or grades unreadable") from exc

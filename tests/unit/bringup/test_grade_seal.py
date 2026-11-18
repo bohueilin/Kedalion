@@ -613,3 +613,45 @@ def test_seal_grades_cli_is_write_once(evidence, capsys):
     with pytest.raises(GradeSealError, match="already sealed"):
         seal_grades(evidence, "grader-a", rows(evidence, set()))
     assert _seal_cli(evidence, path, grader="../grader") == 2
+
+
+@pytest.mark.parametrize("operation", ["seal", "summarize"])
+def test_interrupted_one_use_write_can_retry_without_a_partial_record(
+    evidence, monkeypatch, operation
+):
+    from contextlib import contextmanager
+
+    grades = rows(evidence, set(range(27)))
+    write_jsonl(evidence.parent / "grades.jsonl", grades)
+    target = evidence / (UNBLINDING if operation == "summarize" else "grades/grader-a.json")
+    original_open = Path.open
+
+    @contextmanager
+    def interrupted(handle):
+        class ShortWrite:
+            def write(self, data):
+                handle.write(data[:1])
+                raise OSError("interrupted write")
+
+        with handle:
+            yield ShortWrite()
+
+    def faulty_open(path, mode="r", *args, **kwargs):
+        handle = original_open(path, mode, *args, **kwargs)
+        if path.is_relative_to(evidence) and mode in ("xb", "wb"):
+            return interrupted(handle)
+        return handle
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", faulty_open)
+        with pytest.raises(OSError, match="interrupted write"):
+            if operation == "summarize":
+                summarize(evidence)
+            else:
+                seal_grades(evidence, "grader-a", grades)
+    assert not target.exists()
+    if operation == "summarize":
+        assert summarize(evidence) == 0
+    else:
+        assert seal_grades(evidence, "grader-a", grades) == target
+    assert isinstance(json.loads(target.read_bytes()), dict)

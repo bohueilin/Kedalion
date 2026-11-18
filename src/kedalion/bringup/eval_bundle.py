@@ -35,7 +35,7 @@ from typing import Any
 
 from kedalion.bringup.evaluation import hw_session_failure, schedule_failures
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
-from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, verify_grade_seals
+from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, utc_instant, verify_grade_seals
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
 from kedalion.evidence.provenance import seal_hardware_bundle
 from kedalion.experiments.decision import build_decision_record, claim_sentence
@@ -192,12 +192,14 @@ def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = Non
         )
     ):
         derived.pop("arrival")
-    if timing != derived:
+    if canonical_json_bytes(timing) != canonical_json_bytes(derived):
         failures.append("cached timing differs from a recomputation over its observations")
     if sidecar_bytes is not None:
         if record.get("sidecar_sha256") != sha256_hex(sidecar_bytes):
             failures.append("sidecar bytes differ from the recorded sidecar SHA-256")
-        elif timing_observations(_sidecar_ticks(sidecar_bytes)) != observations:
+        elif canonical_json_bytes(
+            timing_observations(_sidecar_ticks(sidecar_bytes))
+        ) != canonical_json_bytes(observations):
             failures.append("retained timing observations differ from the named sidecar")
     return failures
 
@@ -211,10 +213,11 @@ def verify_bundle_timing(bundle_dir: Path) -> dict[str, Any]:
     for line in path.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         source = row.get("timing_source")
-        if source == "LEGACY_CACHED":
+        observations = row.get("timing_observations")
+        if source == "LEGACY_CACHED" and observations is None and row.get("timing") is not None:
             report["legacy_cached"] += 1
             continue
-        if source is None and row.get("timing") is None:
+        if source is None and row.get("timing") is None and observations is None:
             report["absent"] += 1
             continue
         failures = timing_failures(row) if source is not None else ["no timing source"]
@@ -310,6 +313,7 @@ def _joined(evidence_dir: Path, grades_path: Path) -> list[tuple[dict, dict, dic
     if len(by_order) != len(grades):
         raise ValueError(f"{grades_path}: more than one grade for a slot")
     joined = []
+    previous_start = None
     for slot in _read(Path(evidence_dir) / "schedule.json"):
         record_path = Path(evidence_dir) / ROLLOUTS / f"slot_{slot['order']:03d}.json"
         grade = by_order.get(slot["order"])
@@ -318,10 +322,14 @@ def _joined(evidence_dir: Path, grades_path: Path) -> list[tuple[dict, dict, dic
         record = _read(record_path)
         if (record["order"], record["ic_id"]) != (slot["order"], slot["ic_id"]):
             raise ValueError(f"slot {slot['order']:03d}: launcher record is another slot's")
-        if joined and record["started_at_utc"] < joined[-1][1]["started_at_utc"]:
+        start = utc_instant(record.get("started_at_utc"))
+        if start is None:
+            raise ValueError(f"slot {slot['order']:03d}: invalid start timestamp")
+        if previous_start is not None and start < previous_start:
             raise ValueError(f"slot {slot['order']:03d}: started before the slot preceding it")
         if grade["alias"] != slot["alias"] or record["alias"] != slot["alias"]:
             raise ValueError(f"slot {slot['order']:03d}: alias differs from the schedule")
+        previous_start = start
         joined.append((slot, record, grade))
     return joined
 

@@ -1093,3 +1093,168 @@ def test_a_simultaneous_attempt_on_the_same_slot_is_refused(root):
     attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
     assert (attempt["status"], attempt["exit_code"]) == ("RETURNED", 0)
     assert eval_cli.run_slot(slot_args(root, evidence, 1, session), fake_rollout(session)) == 0
+
+
+@pytest.mark.parametrize("bound", [None, False])
+def test_portable_grade_seal_map_must_be_an_object(root, bound):
+    bundle = portable_sealed_bundle(root)
+    path = bundle / "grading/evaluation/unblinding.json"
+    record = json.loads(path.read_bytes())
+    path.write_bytes(canonical_json_bytes(record | {"grade_seals": bound}))
+    reseal(bundle)
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert result.verdict == "INVALID_EVIDENCE"
+    assert result.driving_finding.startswith("grading.")
+
+
+@pytest.mark.parametrize("change", ["duplicate", "alias", "extra"])
+def test_unsealed_reconciliation_must_match_schedule_after_bundle_moves(root, change):
+    blocks, ics = evaluated_blocks(root)
+    bundle = root / "bundle"
+    assert (
+        write_eval_bundle(
+            bundle,
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )["verdict"]
+        == "PROVEN"
+    )
+    folder = bundle / "grading/aa"
+    path = folder / "grades.jsonl"
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    if change == "duplicate":
+        rows.insert(0, rows[0] | {"success": not rows[0]["success"]})
+    elif change == "alias":
+        rows[0]["alias"] = "unassigned"
+    else:
+        rows.append(rows[0] | {"order": len(rows)})
+    path.write_bytes(b"".join(canonical_json_bytes(row) + b"\n" for row in rows))
+    reseal(bundle)
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", "grading.seals")
+
+
+def test_assembler_refuses_extra_unsealed_grade_before_creating_bundle(root):
+    blocks, ics = evaluated_blocks(root)
+    grades_path = blocks["grades_path"]
+    rows = grades_path.read_bytes().splitlines()
+    extra = json.loads(rows[0]) | {"order": len(rows)}
+    with grades_path.open("ab") as handle:
+        handle.write(canonical_json_bytes(extra) + b"\n")
+    bundle = root / "bundle"
+    with pytest.raises(ValueError, match="not in the schedule"):
+        write_eval_bundle(
+            bundle,
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not bundle.exists()
+
+
+@pytest.mark.parametrize("reversed_pair", [False, True])
+def test_assembler_compares_aa_start_instants_including_fractional_seconds(root, reversed_pair):
+    blocks, ics = evaluated_blocks(root)
+    times = ("2026-01-02T00:00:00Z", "2026-01-02T00:00:00.500000Z")
+    if reversed_pair:
+        times = times[::-1]
+    paths = sorted((blocks["aa_evidence_dir"] / "rollouts").glob("slot_*.json"))
+    for path, stamp in zip(paths[:2], times, strict=True):
+        record = json.loads(path.read_bytes()) | {"started_at_utc": stamp}
+        path.write_bytes(canonical_json_bytes(record))
+    bundle = root / "bundle"
+    kwargs = dict(
+        session_id="stage-a-1", spec_path=frozen_spec(root, ics), thresholds=THRESHOLDS, **blocks
+    )
+    if reversed_pair:
+        with pytest.raises(ValueError, match="started before"):
+            write_eval_bundle(bundle, **kwargs)
+        assert not bundle.exists()
+    else:
+        assert write_eval_bundle(bundle, **kwargs)["verdict"] == "PROVEN"
+
+
+@pytest.mark.parametrize("stamp", ["2026-02-30T00:00:00Z", "2098-02-03T00:00:00Z"])
+def test_portable_gate_refuses_impossible_or_out_of_order_aa_time(root, stamp):
+    bundle = portable_sealed_bundle(root)
+    path = bundle / "aa_block.jsonl"
+    rows = [json.loads(line) for line in path.read_bytes().splitlines()]
+    rows[0]["started_at_utc"] = stamp
+    path.write_bytes(b"".join(canonical_json_bytes(row) + b"\n" for row in rows))
+    reseal(bundle)
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert result.verdict == "INVALID_EVIDENCE"
+    assert result.driving_finding in {"rollouts.timestamp", "rollouts.order"}
+
+
+def test_timing_cache_rejects_boolean_substituted_for_a_numeric_count(root):
+    from kedalion.bringup.eval_bundle import verify_bundle_timing
+
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    bundle = root / "bundle"
+    write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    rows = timing_rows(bundle)
+    original = rows[0]["timing"]["classes"]["plain"]["n"]
+    assert original == 1
+    rows[0]["timing"]["classes"]["plain"]["n"] = True
+    (bundle / "rollout_timing.jsonl").write_bytes(
+        b"".join(canonical_json_bytes(row) + b"\n" for row in rows)
+    )
+    assert len(verify_bundle_timing(bundle)["failures"]) == 1
+
+
+@pytest.mark.parametrize("source", ["LEGACY_CACHED", None])
+def test_portable_timing_refuses_to_skip_retained_observations(root, source):
+    from kedalion.bringup.eval_bundle import verify_bundle_timing
+
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    bundle = root / "bundle"
+    write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    rows = timing_rows(bundle)
+    first = rows[0]
+    assert first["timing_observations"]
+    first["timing_source"] = source
+    if source is None:
+        first["timing"] = None
+    else:
+        first["timing"]["classes"]["plain"]["n"] = 0
+    (bundle / "rollout_timing.jsonl").write_bytes(
+        b"".join(canonical_json_bytes(row) + b"\n" for row in rows)
+    )
+    report = verify_bundle_timing(bundle)
+    assert len(report["failures"]) == 1
+    assert report["absent"] == report["legacy_cached"] == 0
+    assert report["rederived"] == len(rows) - 1
+
+
+def test_portable_gate_handles_a_missing_ic_in_unsealed_schedule(root):
+    blocks, ics = evaluated_blocks(root)
+    bundle = root / "bundle"
+    write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    path = bundle / "grading/evaluation/schedule.json"
+    slots = json.loads(path.read_bytes())
+    del slots[0]["ic_id"]
+    path.write_bytes(canonical_json_bytes(slots))
+    reseal(bundle)
+    assert evaluate_post_session(bundle, THRESHOLDS).verdict == "INVALID_EVIDENCE"

@@ -35,6 +35,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex, strict_json_loads
@@ -145,7 +146,9 @@ def _coverage_failures(schedule: Sequence[Mapping], rows: Sequence[Mapping]) -> 
     for slot in schedule:
         row = by_order.pop(slot["order"], None)
         if row is None:
-            failures.append(f"slot {slot['order']:03d}: no grade")
+            failures.append(
+                f"slot {slot['order']:03d}: no grade (launcher record or grade missing)"
+            )
         elif row.get("alias") != slot["alias"]:
             failures.append(f"slot {slot['order']:03d}: alias differs from the schedule")
         elif not all(isinstance(row.get(name), bool) for name in OUTCOME_FIELDS):
@@ -163,6 +166,14 @@ def _valid_duration(value: Any) -> bool:
         return number and math.isfinite(value) and value >= 0
     except OverflowError:  # JSON integers can exceed the float range used for durations.
         return False
+
+
+def _publish_once(path: Path, content: bytes) -> None:
+    """Expose complete bytes in one operation. A competing publisher keeps its file."""
+    with TemporaryDirectory(prefix=".grading-", dir=path.parent) as stage:
+        staged = Path(stage) / "record"
+        staged.write_bytes(content)
+        path.hardlink_to(staged)
 
 
 def seal_grades(
@@ -198,8 +209,7 @@ def seal_grades(
     content = canonical_json_bytes(payload) + b"\n"  # NaN/Infinity refused before any write
     path.parent.mkdir(exist_ok=True)
     try:
-        with path.open("xb") as handle:  # one seal per grader, never overwritten
-            handle.write(content)
+        _publish_once(path, content)
     except FileExistsError as error:
         raise already from error
     return path
@@ -335,8 +345,7 @@ def record_unblinding(
     if reconciled_grades_sha256 is not None:
         payload["reconciled_grades_sha256"] = reconciled_grades_sha256
     path = evidence_dir / UNBLINDING
-    with path.open("xb") as handle:  # unblinding happens once
-        handle.write(canonical_json_bytes(payload) + b"\n")
+    _publish_once(path, canonical_json_bytes(payload) + b"\n")
     return path
 
 
@@ -364,9 +373,10 @@ def verify_grade_seals(
             return GradeSealReport(status="INVALID", failures=failures)
     bound = (unblinding or {}).get("grade_seals")
     bound = bound if isinstance(bound, dict) else {}
-    if not seals and not bound and not failures:
+    legacy = not seals and not bound
+    if legacy and reconciled_grades is None and not failures:
         return GradeSealReport(status="LEGACY_UNSEALED")
-    if unblinding is None and not failures:
+    if seals and unblinding is None and not failures:
         failures.append(f"grade seals present but no {UNBLINDING}")
     try:
         schedule = _schedule(evidence_dir)
@@ -403,7 +413,7 @@ def verify_grade_seals(
             sealed = list(zip(graders, sealed_rows, strict=True))
             failures += _reconciled_failures(schedule, sealed, rows)
     return GradeSealReport(
-        status="INVALID" if failures else "SEALED",
+        status="INVALID" if failures else ("LEGACY_UNSEALED" if legacy else "SEALED"),
         failures=failures,
         graders=sorted(graders),
         solo_fallback=len(graders) == 1,
