@@ -159,7 +159,10 @@ def _coverage_failures(schedule: Sequence[Mapping], rows: Sequence[Mapping]) -> 
 def _valid_duration(value: Any) -> bool:
     """Run 8 N2: a duration is a finite, non-negative JSON number (a bool is not a number)."""
     number = isinstance(value, int | float) and not isinstance(value, bool)
-    return number and math.isfinite(value) and value >= 0
+    try:
+        return number and math.isfinite(value) and value >= 0
+    except OverflowError:  # JSON integers can exceed the float range used for durations.
+        return False
 
 
 def seal_grades(

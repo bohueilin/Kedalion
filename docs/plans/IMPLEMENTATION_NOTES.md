@@ -1,4 +1,4 @@
-Next: C3. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N7. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4389,3 +4389,9 @@ Verification: 1514 passed, 2 deselected in 109.79s (0:01:49). Lint and format pa
 Bundle assembly now reads the named rollout file for each OBSERVED slot in both blocks and compares its digest and timing observations before publishing. The portable report replays those checked observations. Legacy cached rows retain their source label. test_eval_bundle: 3 failed, 50 passed before the source fix; two additional filename cases failed before path validation. All 55 passed after the repair. The owner command now names the session archive.
 
 Verification: 1519 passed, 2 deselected in 113.47s (0:01:53). Lint and format passed. Public-text tree scan: 0 problems.
+
+### C3 — Return a grading refusal for unrepresentable durations
+
+The seal-grades command returned an OverflowError on a JSON integer beyond floating-point range. The existing numeric validator now returns its ordinary duration refusal, leaving the seal unwritten. test_grade_seal: 1 failed, 58 passed before the change and 59 passed afterward on the isolated base.
+
+Verification: 1520 passed, 2 deselected in 113.82s (0:01:53). Lint and format passed. Public-text tree scan: 0 problems.

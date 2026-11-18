@@ -591,6 +591,16 @@ def test_seal_grades_cli_refuses_malformed_rows_without_writing(evidence, capsys
     assert not (evidence / GRADES_DIR / "grader-a.json").exists()
 
 
+def test_seal_grades_cli_refuses_unrepresentable_integer_duration(evidence, capsys):
+    graded = rows(evidence, set())
+    graded[0]["duration_s"] = 10**400
+    path = write_jsonl(evidence.parent / "own.jsonl", graded)
+    assert _seal_cli(evidence, path) == 2
+    output = capsys.readouterr().out
+    assert "NOT SEALED" in output and "duration_s" in output
+    assert not (evidence / GRADES_DIR / "grader-a.json").exists()
+
+
 def test_seal_grades_cli_is_write_once(evidence, capsys):
     path = write_jsonl(evidence.parent / "own.jsonl", rows(evidence, set()))
     assert _seal_cli(evidence, path) == 0
