@@ -4960,3 +4960,14 @@ new whole-episode requirement correctly refused it before the cadence check (1 f
 17 passed). Passing the complete source preserved its tick 3/5 assertions; all 18 passed.
 Scoped Ruff and public text passed.
 [Episode identity](../protocols/gate1-source-identity.md)
+
+### Gate 1 · distinguish the returned camera frame from the later snapshot
+
+The saved projection preserves camera object identity and integer host stamps for a
+match. Coverage counts include every matched, unmatched or unknown tick. The
+original camera thresholds still use the post-read snapshot. In a 99-tick race with
+equal pixels, zero matches produced zero exact return-age samples. A historical
+pilot can reproduce its original bytes when its converter omitted all these fields.
+Red: 15 failed, 1 passed; a later canonical-reload test failed. Green: 20 targeted
+tests passed, including the saved/reloaded and historical cases. The identity and
+cadence regressions passed on their complete original episode. [Latency](../protocols/latency-components.md)

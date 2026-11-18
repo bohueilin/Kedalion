@@ -10,7 +10,12 @@ from pathlib import Path
 from kedalion.bringup import data_card, pilot_freeze
 from kedalion.bringup.freeze import FreezeRefused, bound_record
 from kedalion.bringup.gate1_sidecar import NS_PER_S, gate1_ticks
-from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex, strict_json_loads
+from kedalion.evidence.canonical import (
+    canonical_json_bytes,
+    canonical_json_line,
+    sha256_hex,
+    strict_json_loads,
+)
 from kedalion.gates.episode_qa import EpisodeMeta, sidecar_line
 from kedalion.gates.verdicts import Gate1Verdict
 
@@ -143,13 +148,31 @@ def _review_join(pilot, session, session_id, index, raw):
         raise ValueError(f"pilot episode {index} interval differs from the raw sidecar")
     local = session / "gate1" / stem
     converted = gate1_ticks(raw, meta.fps, sorted(meta.cameras))
+    current = b"".join(sidecar_line(tick) for tick in converted)
+    matches = current == ticks_bytes
+    identity_recorded = matches and any(
+        cam.returned_frame is not None for tick in converted for cam in tick.cameras.values()
+    )
+    if not matches:
+        # The earlier converter ignored every camera identity flag. Only this one
+        # whole-episode projection is a historical format; never erase a selective subset.
+        previous = b"".join(
+            canonical_json_line(
+                tick.model_dump(mode="json", exclude={"cameras": {"__all__": {"returned_frame"}}})
+            )
+            for tick in converted
+        )
+        matches = previous == ticks_bytes
     if (
         _read(local / "meta.json") != meta_bytes
         or _read(local / "ticks.jsonl") != ticks_bytes
-        or b"".join(sidecar_line(tick) for tick in converted) != ticks_bytes
+        or not matches
     ):
         raise ValueError(f"pilot episode {index}: Gate 1 conversion differs from saved raw sidecar")
     return {
+        "pilot_returned_frame_evidence": (
+            "recorded_in_projection" if identity_recorded else "unavailable_in_archived_projection"
+        ),
         "pilot_meta_sha256": sha256_hex(meta_bytes),
         "pilot_ticks_sha256": sha256_hex(ticks_bytes),
     }

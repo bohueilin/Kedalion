@@ -10,6 +10,7 @@ one monotonic host clock.
 from __future__ import annotations
 
 import itertools
+import re
 import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -65,6 +66,35 @@ class BusRead(_Record):
     )
 
 
+class ReturnedFrame(_Record):
+    """Object identity observed by the writer and integer host stamps for an exact match."""
+
+    matches_snapshot: bool | None
+    arrival_ns: NonNegativeInt | None = None
+    observation_return_ns: NonNegativeInt | None = None
+
+    @model_validator(mode="after")
+    def _matched_stamps(self) -> ReturnedFrame:
+        if self.matches_snapshot is True:
+            if (
+                self.arrival_ns is None
+                or self.observation_return_ns is None
+                or self.arrival_ns > self.observation_return_ns
+            ):
+                raise ValueError(
+                    "matched frame needs a host arrival at or before observation return"
+                )
+        elif self.arrival_ns is not None or self.observation_return_ns is not None:
+            raise ValueError("unwitnessed returned frame cannot carry matched timestamps")
+        return self
+
+    @property
+    def return_age_ns(self) -> int | None:
+        if self.observation_return_ns is None or self.arrival_ns is None:
+            return None
+        return self.observation_return_ns - self.arrival_ns
+
+
 class CameraTick(_Record):
     """Newest frame of one camera at tick time plus the reader thread's arrival log."""
 
@@ -73,6 +103,23 @@ class CameraTick(_Record):
     frame_hash: str = Field(min_length=1)
     #: Arrival stamps of the frames delivered since the previous tick, oldest first.
     arrivals_s: list[float]
+    returned_frame: ReturnedFrame | None = Field(default=None, exclude_if=lambda x: x is None)
+
+    @model_validator(mode="after")
+    def _matched_snapshot(self) -> CameraTick:
+        proof = self.returned_frame
+        if (
+            proof is not None
+            and proof.matches_snapshot is True
+            and (
+                proof.arrival_ns / 1e9 != self.t_frame_s
+                or not re.fullmatch(r"[0-9a-f]{64}", self.frame_hash)
+            )
+        ):
+            raise ValueError(
+                "matched returned frame needs the same snapshot arrival and its SHA-256"
+            )
+        return self
 
 
 class SidecarTick(_Record):
@@ -348,6 +395,13 @@ def _first_inconsistent_camera_tick(ticks: Sequence[SidecarTick], name: str) -> 
     previous = None
     for tick in ticks:
         cam = tick.cameras[name]
+        proof = cam.returned_frame
+        if proof is not None and proof.matches_snapshot is True:
+            returned = proof.observation_return_ns / 1e9
+            if returned > tick.t_loop_start_s or any(
+                b.t_read_end_s != returned for b in tick.buses.values()
+            ):
+                return tick.frame_index
         log = cam.arrivals_s if previous is None else [previous.t_frame_s, *cam.arrivals_s]
         ordered = all(later > earlier for earlier, later in itertools.pairwise(log))
         if cam.arrivals_s:
@@ -386,7 +440,20 @@ def _camera_checks(
             cfg.duplicate_fraction_floor,
             cfg.duplicate_beat_factor * abs(1.0 - cam_fps / meta.fps),
         )
+        proofs = [tick.cameras[name].returned_frame for tick in ticks]
+        return_ages = [p.return_age_ns / 1e9 for p in proofs if p and p.return_age_ns is not None]
+        matched = len(return_ages)
+        unmatched = sum(p is not None and p.matches_snapshot is False for p in proofs)
+        if return_ages:
+            report.metrics[f"camera_return_age_p99_s.{name}"] = nearest_rank(return_ages, 0.99)
+            report.metrics[f"camera_return_age_max_s.{name}"] = max(return_ages)
         report.metrics |= {
+            f"camera_identity_total_ticks.{name}": float(len(ticks)),
+            f"camera_identity_matched_ticks.{name}": float(matched),
+            f"camera_identity_unmatched_ticks.{name}": float(unmatched),
+            f"camera_identity_unknown_ticks.{name}": float(len(ticks) - matched - unmatched),
+            f"camera_snapshot_age_p99_s.{name}": p99,
+            f"camera_snapshot_age_max_s.{name}": worst,
             f"camera_age_p99_s.{name}": p99,
             f"camera_age_max_s.{name}": worst,
             f"camera_arrival_gap_max_s.{name}": worst_gap,

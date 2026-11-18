@@ -37,6 +37,7 @@ from kedalion.gates.episode_qa import (
     EpisodeQAConfig,
     Gate1Result,
     PhotometricLock,
+    ReturnedFrame,
     SidecarTick,
     evaluate_episode_dir,
     write_sidecar,
@@ -125,10 +126,41 @@ def _bus_reads(raw: Mapping[str, Any]) -> dict[str, BusRead]:
     return reads
 
 
+def _returned_frames(raw: Mapping[str, Any], cameras: Sequence[str]) -> dict[str, ReturnedFrame]:
+    if "returned_frame_matches_snapshot" not in raw:
+        return {}  # Original archives only witnessed the snapshot.
+    flags = raw["returned_frame_matches_snapshot"]
+    streams = {k[6:] for k in raw if k.startswith("t_cam_") and k != "t_cam_snapshot"}
+    if not isinstance(flags, dict) or flags.keys() != set(cameras) or streams != set(cameras):
+        raise ValueError("returned-frame flags must cover exactly the recorded cameras")
+    proofs = {}
+    for name, matched in flags.items():
+        if matched is not None and type(matched) is not bool:
+            raise ValueError(f"{name}: returned-frame identity must be boolean or null")
+        if matched is True:
+            arrival, returned, snapshot = (
+                raw.get(f"t_cam_{name}"),
+                raw.get("t_bus_read_end"),
+                raw.get("t_cam_snapshot"),
+            )
+            if (
+                raw.get("read_error") is not None
+                or any(type(t) is not int or t < 0 for t in (arrival, returned, snapshot))
+                or not arrival <= returned <= snapshot
+            ):
+                raise ValueError(f"{name}: matched frame contradicts host stamps or read result")
+            proofs[name] = ReturnedFrame(
+                matches_snapshot=True, arrival_ns=arrival, observation_return_ns=returned
+            )
+        else:
+            proofs[name] = ReturnedFrame(matches_snapshot=matched)
+    return proofs
+
+
 def gate1_ticks(
     raw_ticks: Sequence[Mapping[str, Any]], fps: int, cameras: Sequence[str]
 ) -> list[SidecarTick]:
-    """One SidecarTick per validated record-phase tick; retain the writer's ordinal."""
+    """One converted row per validated record-phase tick; retain the writer's ordinal."""
     ticks: list[SidecarTick] = []
     last_seq: dict[str, int] = {}
     rows = _complete(raw_ticks)
@@ -145,6 +177,7 @@ def gate1_ticks(
             if reason := evidence.coverage_error():
                 raise ValueError(f"tick {evidence.tick}: {reason}")
         frames = {}
+        returned_frames = _returned_frames(raw, cameras)
         for name in cameras:
             stamp_ns, seq = raw[f"t_cam_{name}"], raw[f"cam_{name}_seq"]
             if stamp_ns is None or raw[f"cam_{name}_hash"] is None:
@@ -156,6 +189,7 @@ def gate1_ticks(
                 seq=seq,
                 frame_hash=raw[f"cam_{name}_hash"],
                 arrivals_s=[stamp] if arrived else [],
+                returned_frame=returned_frames.get(name),
             )
             last_seq[name] = seq
         flags = raw["flags"]
