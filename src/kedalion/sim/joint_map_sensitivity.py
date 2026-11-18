@@ -159,7 +159,9 @@ def _rate(k, n):
     }
 
 
-def _trial(root, model, initial, truth, rules, n, trial, seed, noise, bias, n_audit):
+def _trial(
+    root, model, initial, truth, rules, n, trial, seed, noise, bias, n_audit, owner_refs=None
+):
     rows, audit = _signals(
         model, truth, rules["encoder_step_deg"], n, trial, seed, noise, bias, n_audit
     )
@@ -187,7 +189,19 @@ def _trial(root, model, initial, truth, rules, n, trial, seed, noise, bias, n_au
         "measured_xyz_sha256": canonical_digest([r["gripper_position_m"] for r in rows]),
         "audit_posture_sha256": canonical_digest(audit),
     }
-    owner_measurements(root, "follower_left", owner)
+    if owner_refs is not None:
+        owner.update(owner_refs)
+        try:
+            owner_measurements(root, "follower_left", owner)
+        except ValueError as e:
+            return record | {"reason": "owner_reference", "detail": str(e)}
+        marks = owner["wrist_roll_marks_deg"]
+        # record_map uses the separate owner endpoint observations before fitting the body.
+        initial = initial.model_copy(
+            update={"gripper": type(initial.gripper)(**owner["gripper_endpoints_rad"])}
+        )
+    else:
+        owner_measurements(root, "follower_left", owner)
     try:
         validate_captured_postures(rows, rules)
     except CaptureRefusal as e:
@@ -226,6 +240,20 @@ def _trial(root, model, initial, truth, rules, n, trial, seed, noise, bias, n_au
 
 
 def run_study(root, *, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses):
+    return _run_study(
+        root,
+        seed=seed,
+        trials=trials,
+        audit_poses=audit_poses,
+        noise_sd_mm=noise_sd_mm,
+        bias_mm=bias_mm,
+        max_poses=max_poses,
+    )
+
+
+def _run_study(
+    root, *, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses, references=None
+):
     root = Path(root)
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
@@ -241,11 +269,22 @@ def run_study(root, *, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_pose
         raise ValueError("specify finite XYZ bias and nonnegative independent noise SD in mm")
     with config_snapshot(root, (RULES, MODEL)) as (snapshot, digests):
         return _study(
-            root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses
+            root,
+            snapshot,
+            digests,
+            seed,
+            trials,
+            audit_poses,
+            noise_sd_mm,
+            bias_mm,
+            max_poses,
+            references,
         )
 
 
-def _study(root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses):
+def _study(
+    root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias_mm, max_poses, references
+):
     rules = load_yaml(snapshot / RULES)
     n = rules["min_poses"]
     budget = trials * (2 * n + audit_poses)
@@ -254,6 +293,7 @@ def _study(root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias
     settings = ModelSettings.from_yaml(snapshot / MODEL)
     model, model_inputs = compile_study_model(root / settings.xml, settings, loader=load_arm)
     initial, truth = _maps(model)
+    owner_refs = references(truth) if references is not None else None
     ref = rules["max_residual_mm"]
     rows = [
         _trial(
@@ -268,6 +308,7 @@ def _study(root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias
             noise_sd_mm,
             np.asarray(bias_mm),
             audit_poses,
+            owner_refs,
         )
         for i in range(trials)
     ]
@@ -281,6 +322,7 @@ def _study(root, snapshot, digests, seed, trials, audit_poses, noise_sd_mm, bias
         "threshold_source": RULES
         + " / Table 9 gripperframe residual; audit comparison descriptive",
         "model": {
+            **({"fit_only_owner_reference_inputs": owner_refs} if owner_refs is not None else {}),
             "truth_source": (
                 "test_joint_map_identification.planted body signs and offsets, "
                 "pinned MJCF jaw endpoints"

@@ -5044,3 +5044,15 @@ or during the callback. The interval includes its PARK and excludes subsequent
 cleanup. Red: 9 failures, then 1 stale-identity failure and 4 missing/legacy
 failures. Green: 13 focused and 112 adjacent tests passed. Handling denial and
 expiry remains an owner decision. [Slot clock](../protocols/slot-clock.md)
+
+### F-02 and D-M · vary the wrist-roll marks and jaw endpoint independently
+
+A dated design preceded 256 fresh synthetic fits. Four 64-trial scenarios shared
+the same planted truth, observations and 32 unseen postures per trial. Each
+accepted exactly the same 63 maps. Shifting only the jaw-open endpoint by a
+hypothetical +10° increased worst moving-jaw error from 11.150 to 20.042 mm,
+with 21 of 63 accepted maps crossing the descriptive 15 mm reference. Shifting
+both roll readings by +10° yielded 62/63 camera and 63/63 moving-jaw crossings.
+Neither perturbation establishes an allowable error for the physical marks.
+Red: 8 missing-producer failures, then 1 missing-denominator failure. Green: 11
+targeted and 25 existing map tests passed. [Mark sensitivity](../protocols/map-mark-sensitivity.md)
