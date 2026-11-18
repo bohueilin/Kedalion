@@ -4641,3 +4641,21 @@ from those checked bytes. The returned provenance includes model and map digests
 without local paths or adapter serials. Planted two-unit record_map evidence exercises
 the actual reader. Red: 16 failed before the setup existed. Green: 16 passed in
 42.58 s. Scoped Ruff lint and format passed. Shipped identity maps still refuse.
+
+### D-V · score and reproduce a complete replay report
+
+The score command consumes the prospective receipt and a separately retained input
+index digest. It validates all development and held-out inputs, scores held-out segments
+only, reports exclusions and missing tick IDs alongside the denominator, and records
+model/engine/config and source revision. The verify command recomputes the entire
+report. Existing outputs are preserved. The study outcome and the command exit status
+are separate: a valid report can find FAIL or INSUFFICIENT_EVIDENCE.
+
+Red: 5 CLI tests failed before implementation. Green: 5 passed in 3.36 s against two
+real map-recording code paths using invented test poses and temporary archives. The
+planted held-out error fails its threshold, the development error never enters the score,
+a changed verdict fails reproduction and insufficient compute budget leaves no result.
+Targeted Ruff lint and format passed. No physical comparison was run.
+The complete staged D-V scorer passed the locked offline suite: 1,815 passed, 2 deselected
+in 172.57 s. Lint passed, 373 files passed format, the public-text tree scan found zero
+problems and diff check passed.
