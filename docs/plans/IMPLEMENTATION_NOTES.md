@@ -5002,3 +5002,14 @@ after an older PASS. Missing files cannot supply a digest. Red: 13 failures plus
 one control, then 6 failures on malformed records. Green: 20 targeted and 74
 related tests passed. The depth fixture was corrected to use genuinely unfinished
 JSON. Old ledger rows lack the new snapshot marker. [Ledger guide](../protocols/gate1-admission-ledger.md)
+
+### F-08 · compare declared training episodes with their source session
+
+The single-session report binds the numeric checkpoint and weights, frozen selection
+rule, data-card record, latest Gate 1 verdicts, reviewed pilot where available and
+original raw sidecar digests. Preserved episode numbering requires an explicit
+declaration. A missing, null or empty training selection cannot establish which saved
+episode the trainer consumed. Missing IDs, included quarantined episodes, omissions
+and reviewer differences retain separate denominators. Red: 13 failures on the missing
+producer, then 2 failures on placeholder identities. Green: 15 targeted and 51
+related tests passed. [Dataset membership](../protocols/training-membership.md)
