@@ -226,8 +226,8 @@ def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, tas
     worker thread builds the observation frame with the training dataset's features (lerobot
     build_dataset_frame) and waits for the chunk. Returns (predict, link)."""
     from lerobot.datasets import LeRobotDatasetMetadata
-    from lerobot.utils.constants import OBS_STR
-    from lerobot.utils.feature_utils import build_dataset_frame
+
+    from kedalion.lerobot_adapters.policy_payload import feature_payload
 
     meta = LeRobotDatasetMetadata(train_repo_id, root=train_root)
     kwargs = {
@@ -240,9 +240,12 @@ def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, tas
     link = PolicyLink("kedalion.lerobot_adapters.act_policy:act_chunks", kwargs)
     link.wait_ready()
 
-    def predict(obs: dict) -> list[dict[str, float]]:
-        return link.call(build_dataset_frame(meta.features, obs, prefix=OBS_STR)) or []
+    payload = feature_payload(meta.features)
 
+    def predict(obs: dict) -> list[dict[str, float]]:
+        return link.call(payload(obs)) or []
+
+    predict.payload = payload
     return predict, link
 
 
@@ -601,6 +604,9 @@ def main(argv=None) -> int:
         record = shadow_record(
             tap, horizons, policy.info["checkpoint_sha256"], execution=shadow_execution
         )  # checkpoint as loaded; execution binding retained from capture before streaming
+        from kedalion.bringup.runtime_features import attach_shadow
+
+        attach_shadow(record, predict.payload, policy.info)
         (session / "shadow.json").write_bytes(canonical_json_bytes(record) + b"\n")
         divergence = record["divergence"].items()
         print({h: {k: v["p99"] for k, v in keys.items()} for h, keys in divergence})

@@ -24,8 +24,32 @@ def dataset_features(inner):
 
 def observation_payload(inner):
     """The actual rollout refill payload, including camera arrays sent through the pipe."""
+    return feature_payload(dataset_features(inner))
+
+
+def feature_payload(features):
+    """Build the actual observation and retain layout only at its first completed packing."""
     from lerobot.utils.constants import OBS_STR
     from lerobot.utils.feature_utils import build_dataset_frame
 
-    features = dataset_features(inner)
-    return lambda obs: build_dataset_frame(features, obs, prefix=OBS_STR)
+    def shape(value):
+        dimensions = getattr(value, "shape", None)
+        return list(dimensions) if dimensions is not None else None
+
+    def pack(obs):
+        frame = build_dataset_frame(features, obs, prefix=OBS_STR)
+        if pack.first_frame is None:
+            names = features.get("observation.state", {}).get("names")
+            pack.first_frame = {
+                "state_names": list(names) if names is not None else None,
+                "state_shape": shape(frame.get("observation.state")),
+                "cameras_hwc": [
+                    {"key": key, "shape": shape(value)}
+                    for key, value in frame.items()
+                    if key.startswith("observation.images.")
+                ],
+            }
+        return frame
+
+    pack.first_frame = None
+    return pack

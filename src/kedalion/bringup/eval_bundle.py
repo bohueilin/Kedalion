@@ -37,6 +37,7 @@ from kedalion.bringup import rollout_journal
 from kedalion.bringup.evaluation import hw_session_failure, schedule_failures
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, utc_instant, verify_grade_seals
+from kedalion.bringup.runtime_features import read_worker_features
 from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
 from kedalion.evidence.provenance import seal_hardware_bundle
 from kedalion.experiments.decision import build_decision_record, claim_sentence
@@ -319,6 +320,7 @@ def rollout_record(
             for row in (json.loads(line) for line in edge_bytes.splitlines())
         )
     return {
+        **read_worker_features(sidecar),
         "clamp_rate": rate,
         "clamped": rate > cfg.clamp_rate_max if rate is not None else None,
         "soft_clamp_warnings": warnings,

@@ -27,6 +27,18 @@ from kedalion.bringup.shadow import checkpoint_sha256
 from kedalion.lerobot_adapters.act_checkpoint import load_act_checkpoint
 
 
+def feature_mapper(config, names):
+    """The actual output mapper and declared inputs of the in-memory ACT policy."""
+    state = config.input_features.get("observation.state")
+    return {
+        "action_names": list(names),
+        "state_shape": list(state.shape) if state else None,
+        "cameras_chw": [
+            {"key": k, "shape": list(v.shape)} for k, v in config.image_features.items()
+        ],
+    }
+
+
 def act_chunks(
     policy_path: str,
     task: str,
@@ -75,5 +87,6 @@ def act_chunks(
     act.info = {
         "checkpoint_sha256": checkpoint_sha256(Path(policy_path)),
         "n_action_steps": n_action_steps,
+        "runtime_features": feature_mapper(policy.config, names),
     }
     return act

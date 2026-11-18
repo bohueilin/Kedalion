@@ -5243,3 +5243,17 @@ tick and class. No operating policy or measured rest pose was changed. Red: four
 missing-producer failures. Green: four tests passed, including the pinned draw
 with two acceptable endpoints and a table-link HOLD at command seven.
 [Modeled PARK geometry](../protocols/park-path-study.md)
+
+### ACT feature order · retain the layouts actually used at inference
+
+The ACT child reports the names it uses to map output columns, the expected state
+shape and camera layout. SHADOW and rollout record the state-order and camera
+dimensions when the parent first builds an observation, bound to the session
+trace. The offline comparison reads independently pinned training metadata.
+Legacy receipts leave the comparisons unknown. A recorded mismatch informs
+review and confers no motion authority. Red: five missing cases, then two
+source-binding failures with seven prior passes. Green: nine targeted tests
+passed. A real three-camera CPU ACT fixture detected a two-motor swap under
+identical weights and preserved the other four comparisons. Physical camera
+identity, subsequent frames and processor internals remain separate questions.
+[Runtime feature evidence](../protocols/runtime-feature-order.md)

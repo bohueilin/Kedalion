@@ -29,13 +29,13 @@ def _identity(status):
     return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
 
 
-def _read(path, seen, *, document=False):
+def _read(path, seen, *, document=False, allow_empty=False):
     """Record the identity of the open regular file whose original bytes are digested."""
     # Nonblocking also lets a mistakenly supplied FIFO refuse without waiting for a writer.
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as handle:
         start = os.fstat(handle.fileno())
-        if not stat.S_ISREG(start.st_mode) or not start.st_size:
+        if not stat.S_ISREG(start.st_mode) or (not allow_empty and not start.st_size):
             raise ValueError(f"{path.name}: expected a nonempty regular file")
         value = None
         if document:

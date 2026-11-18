@@ -208,7 +208,7 @@ def main(argv=None) -> int:
         "robot_type": inner.name,
         "action_names": list(dataset.features["action"]["names"]),
     }
-    observation = None
+    observation = payload = None
     n, policy = block1.policy_feed.n_action_steps, None
     try:
         with robot.link.paused():  # loading the checkpoint is a deliberate wait (D-08)
@@ -234,6 +234,7 @@ def main(argv=None) -> int:
         loop_hz = robot.supervisor.liveness.loop_hz
         sidecar = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text())
         _prepare_episode(robot, sidecar["telemetry_every_ticks"] / loop_hz)
+        payload = observation_payload(inner)
         feed = PolicyFeed(
             policy,
             robot.supervisor,
@@ -241,7 +242,7 @@ def main(argv=None) -> int:
             refill_at=int(block1.chunk_inference.budget_factor * n),  # Table 5
             grace_ticks=round(robot.supervisor.cfg.policy_grace_s * loop_hz),
             blend=block1.policy_feed.blend,  # design 3.5 temporal blend (Table 5)
-            payload=observation_payload(inner),
+            payload=payload,
         )
         rt = block1.policy_feed
         callback = _slot(robot, feed, dataset, args, loop_hz)
@@ -271,6 +272,17 @@ def main(argv=None) -> int:
         finally:
             if observation is not None:
                 observation.persist()
+            if payload is not None and info.get("runtime_features") is not None:
+                from kedalion.bringup.runtime_features import persist_rollout
+
+                # Archive after shutdown, outside the control loop. A reporting error cannot
+                # change the slot result or introduce a motion precondition.
+                try:
+                    persist_rollout(
+                        Path(args.session_dir), robot.rollout_index, args.session_id, payload, info
+                    )
+                except (OSError, ValueError) as error:
+                    print(f"Runtime feature receipt unavailable: {error}")
     return 0
 
 
