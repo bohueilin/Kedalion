@@ -1,4 +1,4 @@
-Next: Run 7 is complete; Run 8 N1 (grade validation before unblinding), N2 (reconciled grades bound to one whole sealed grade), N3 (grading proof retained and re-verified in the bundle), N4 (malformed grading inputs refused without tracebacks), N5 (schedule producer bound to the frozen spec) and N6 (rollout timing rederived from retained observations) are done and the remaining Run 8 items follow; next owner steps are the owner-only procedures from handoff step 1 (ready for the owner, not executed; joint-map measurement at step 16 with at least 8 fit + 8 held-out poses); STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance. Task 7.51 is deferred diagnostic work and gates nothing.
+Next: C2. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4377,3 +4377,9 @@ as legacy, not rederived. Full suite after all edits: 1509 passed, 2 deselected.
 What this does not show: the observations are as self-reported as the sidecar; the stdlib-only
 bundle verifier is not extended (the check is a library function). Legacy cached timing stays
 readable but is not rederivable. Next blocker: none for N6 in software.
+
+### C1 — Check reconciled grade bytes against the unblinding record
+
+The shared verifier now checks the digest of the exact grade bytes it parses whenever unblinding binds a reconciliation. Assembly and portable re-evaluation reject a later switch between disagreeing assessors. An empty set of grader seals can still bind a reconciliation while retaining legacy status. Targeted red runs: grade-seal 2 failures and bundle 3 failures. After repair all 60 grade-seal and 53 bundle cases passed on the isolated base.
+
+Verification: 1514 passed, 2 deselected in 109.79s (0:01:49). Lint and format passed. Public-text tree scan: 0 problems.

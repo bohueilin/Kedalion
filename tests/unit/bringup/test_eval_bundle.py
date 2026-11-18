@@ -767,6 +767,65 @@ def test_portable_bundle_retains_and_reverifies_the_grading_proof(root, capsys):
     assert '"verdict":"PROVEN"' in capsys.readouterr().out
 
 
+def test_bundle_writer_refuses_switch_to_another_sealed_grader_after_unblinding(root):
+    from kedalion.bringup.grade_seal import record_unblinding, seal_grades
+
+    blocks, ics = evaluated_blocks(root)
+    folder, grades_path = blocks["evidence_dir"], blocks["grades_path"]
+    favorable = [json.loads(line) for line in grades_path.read_bytes().splitlines()]
+    original = [row | {"success": False} for row in favorable]
+    for label, grades in (("grader-a", original), ("grader-b", favorable)):
+        seal_grades(folder, label, grades, sealed_at_utc="2026-11-17T10:00:00Z")
+    original_bytes = b"".join(canonical_json_bytes(row) + b"\n" for row in original)
+    record_unblinding(
+        folder,
+        at_utc="2026-11-17T11:00:00Z",
+        reconciled_grades_sha256=hashlib.sha256(original_bytes).hexdigest(),
+    )
+    bundle = root / "bundle"
+    with pytest.raises(ValueError, match="reconciled_grades_sha256"):
+        write_eval_bundle(
+            bundle,
+            session_id="stage-a-1",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not bundle.exists()
+
+
+def test_portable_gate_compares_reconciled_bytes_even_after_rehashing(root):
+    bundle = portable_sealed_bundle(root)
+    grades = bundle / "grading/evaluation/grades.jsonl"
+    grades.write_bytes(b" " + grades.read_bytes())  # Same rows, different bound bytes.
+    reseal(bundle)
+    result = evaluate_post_session(bundle, THRESHOLDS)
+    assert (result.verdict, result.driving_finding) == ("INVALID_EVIDENCE", "grading.seals")
+
+
+def test_unsealed_block_retains_and_verifies_reconciliation_binding(root):
+    from kedalion.bringup.grade_seal import record_unblinding
+
+    blocks, ics = evaluated_blocks(root)
+    digest = hashlib.sha256(blocks["grades_path"].read_bytes()).hexdigest()
+    record_unblinding(blocks["evidence_dir"], reconciled_grades_sha256=digest)
+    bundle = root / "bundle"
+    result = write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(root, ics),
+        thresholds=THRESHOLDS,
+        **blocks,
+    )
+    assert result["verdict"] == "PROVEN"
+    standalone = evaluate_post_session(bundle, THRESHOLDS)
+    assert standalone.measurements["grading"]["blocks"]["evaluation"]["status"] == "LEGACY_UNSEALED"
+    grades = bundle / "grading/evaluation/grades.jsonl"
+    grades.write_bytes(b" " + grades.read_bytes())
+    reseal(bundle)
+    assert evaluate_post_session(bundle, THRESHOLDS).driving_finding == "grading.seals"
+
+
 def _rebind_seal(folder, change):
     seal_path = folder / "grades/grader-a.json"
     seal = json.loads(seal_path.read_bytes())

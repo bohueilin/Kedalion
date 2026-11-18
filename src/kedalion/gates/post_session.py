@@ -230,7 +230,7 @@ def _grading_block(bundle_dir: Path, block: str, declared: str, retained: dict) 
         missing += [f"{GRADES_DIR}/{name}" for name in sorted(bound) if name not in names]
         if not seals and not bound:
             missing.append(f"{GRADES_DIR}/<grader>.json")
-    elif declared == "LEGACY_UNSEALED" and (seals or (folder / UNBLINDING).exists()):
+    elif declared == "LEGACY_UNSEALED" and seals:
         raise _layout(f"{block}: declared LEGACY_UNSEALED but carries grade seals")
     if missing:
         raise _layout(f"{block}: required grading input(s) missing: {', '.join(missing)}")

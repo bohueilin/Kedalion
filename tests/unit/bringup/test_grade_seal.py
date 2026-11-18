@@ -233,6 +233,25 @@ def test_seal_verifier_rejects_duplicate_reconciled_rows(evidence):
     assert any("more than once" in f for f in report.failures)
 
 
+@pytest.mark.parametrize("sealed", [True, False])
+def test_unblinding_binds_exact_reconciled_bytes_with_or_without_seals(evidence, sealed):
+    original = rows(evidence, set())
+    replacement = rows(evidence, set(range(27)))
+    if sealed:
+        for label, grades in (("grader-a", original), ("grader-b", replacement)):
+            seal_grades(evidence, label, grades, sealed_at_utc=STAMP)
+    path = write_jsonl(evidence.parent / "grades.jsonl", original)
+    record_unblinding(
+        evidence, at_utc=UNBLINDED, reconciled_grades_sha256=sha256_hex(path.read_bytes())
+    )
+    assert verify_grade_seals(evidence, path).status == ("SEALED" if sealed else "LEGACY_UNSEALED")
+    write_jsonl(path, replacement)
+    result = verify_grade_seals(evidence, path)
+    assert result.status == "INVALID"
+    assert any("reconciled_grades_sha256" in reason for reason in result.failures)
+    assert verify_grade_seals(evidence).status == "INVALID"
+
+
 def test_repeat_summarize_over_identical_bytes_is_explicit_and_writes_nothing(evidence, capsys):
     seal_grades(evidence, "grader-a", rows(evidence, set(range(27))))
     assert summarize(evidence) == 0

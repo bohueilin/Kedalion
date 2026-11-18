@@ -344,6 +344,21 @@ def verify_grade_seals(
     evidence_dir = Path(evidence_dir)
     seals = sorted((evidence_dir / GRADES_DIR).glob("*.json"))
     unblinding, failures = _read_unblinding(evidence_dir)  # Run 8 N4: refused, not raised
+    digest = (unblinding or {}).get("reconciled_grades_sha256")
+    grade_bytes = None
+    if digest is not None:
+        if reconciled_grades is None:
+            failures.append("reconciled_grades_sha256 requires the reconciled grades file")
+        else:
+            try:
+                grade_bytes = Path(reconciled_grades).read_bytes()
+            except OSError as error:
+                failures.append(f"reconciled grades: {error}")
+            else:
+                if sha256_hex(grade_bytes) != digest:
+                    failures.append("reconciled_grades_sha256 differs from supplied grades")
+        if failures:
+            return GradeSealReport(status="INVALID", failures=failures)
     bound = (unblinding or {}).get("grade_seals")
     bound = bound if isinstance(bound, dict) else {}
     if not seals and not bound and not failures:
@@ -376,7 +391,9 @@ def verify_grade_seals(
     ]
     if reconciled_grades is not None:
         try:
-            rows = parse_grade_rows(Path(reconciled_grades).read_bytes())
+            if grade_bytes is None:
+                grade_bytes = Path(reconciled_grades).read_bytes()
+            rows = parse_grade_rows(grade_bytes)
         except (OSError, GradeSealError) as error:
             failures.append(f"reconciled grades: {error}")
         else:
