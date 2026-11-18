@@ -23,7 +23,7 @@ def run_verifier(root: Path, evidence_dir: Path) -> int:
 def seal_measurement(
     evidence_dir: Path,
     payloads: Mapping[str, object],
-    attachments: Mapping[str, Path] | None = None,
+    attachments: Mapping[str, Path | bytes] | None = None,
 ) -> str:
     """Write each payload as canonical JSON + LF, copy attachments (photos, logs) byte for
     byte, then write the manifest and SHA256SUMS (G2 order); returns the SHA256SUMS digest."""
@@ -32,7 +32,10 @@ def seal_measurement(
     for name, payload in payloads.items():
         (evidence_dir / name).write_bytes(canonical_json_bytes(payload) + b"\n")
     for name, source in (attachments or {}).items():
-        shutil.copyfile(source, evidence_dir / name)
+        if isinstance(source, bytes):
+            (evidence_dir / name).write_bytes(source)
+        else:
+            shutil.copyfile(source, evidence_dir / name)
     write_manifest(evidence_dir)
     write_sha256sums(evidence_dir)
     return sha256sums_digest(evidence_dir)

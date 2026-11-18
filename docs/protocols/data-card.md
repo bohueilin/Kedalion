@@ -111,3 +111,9 @@ original metadata/photometric fields, `completeness` and `unverified`. The Markd
 COMPLETE or **INCOMPLETE** prominently. A produced INCOMPLETE card is still a recorded artifact;
 it does not assert that missing observations exist and it does not authorize a later gate.
 Retain its stated limitations in the step-44 report. No dataset or card is uploaded.
+
+The card embeds the exact metadata, photometric and ledger bytes from which it
+computed its counts and source digests. Later amendments remain in the live
+session and can be reviewed separately. The three original files are read in
+sequence, so attributing them to one physical instant requires a closed session
+and independent archive custody.

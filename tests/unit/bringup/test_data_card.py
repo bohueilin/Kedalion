@@ -404,3 +404,39 @@ def test_documented_cell_assignment_through_producer_with_withdrawn_pass(tmp_pat
     assert withdrawn["findings"] == {"camera.age": 1}
     assert cells[example["cells"][2]]["saved"] == 0
     assert card["cells"]["attempts"].startswith("UNAVAILABLE")
+
+
+@pytest.mark.parametrize(
+    "name", ["gate1_ledger.jsonl", "session_metadata.json", "photometric_lock.json"]
+)
+def test_sealed_sources_are_the_exact_bytes_used_to_compute_the_data_card(
+    tmp_path, monkeypatch, name
+):
+    from kedalion.bringup import data_card
+
+    session = sources(tmp_path)
+    original = (session / name).read_bytes()
+    seal = data_card.seal_measurement
+    tool = tmp_path / "tools/verify_bundle.py"
+    tool.parent.mkdir()
+    shutil.copy(ROOT / "tools/verify_bundle.py", tool)
+
+    def change_original_after_projection(*args, **kwargs):
+        if name == "gate1_ledger.jsonl":
+            amended = original + canonical_json_line({"episode_index": 0, "verdict": "HOLD"})
+        elif name == "session_metadata.json":
+            amended = canonical_json_line(json.loads(original) | {"operator": "later entry"})
+        else:
+            amended = canonical_json_line(json.loads(original) | {"locks": {}})
+        (session / name).write_bytes(amended)
+        return seal(*args, **kwargs)
+
+    monkeypatch.setattr(data_card, "seal_measurement", change_original_after_projection)
+    archive = tmp_path / "card"
+    record, _, report = data_card.build(tmp_path, session, archive, "snapshot-1")
+    assert record.outcome == "RECORDED"
+    assert original != (session / name).read_bytes()
+    assert (archive / name).read_bytes() == original
+    assert sha256_hex(original) == report["sources"][name]
+    assert report["admitted_episodes"] == [0]
+    assert verify_bundle(archive) == []

@@ -5385,3 +5385,14 @@ absolute difference was 2.493e-7. Changing the selected first action mean by
 +0.5 produced +0.5000001517209139 against the reconstructed source mean.
 Changing the excluded episode by +10 left the selected results unchanged.
 [Motion mean replay](../protocols/motion-mean-replay.md)
+
+### Seal the same session bytes that produced the data card
+
+A reproduced change between projection and sealing could previously pair the
+old card and old digest with a later ledger, worksheet or photometric file
+inside a formally valid bundle. The card now retains each original byte snapshot
+for both projection and attachment. Reading three separate files still requires
+a closed archive for a coherent session picture. Red: three failures and 33
+passes under controlled file replacement. Green: all 36 data-card tests passed;
+the changed live originals, retained originals, digests and verified bundle are
+checked separately. [Data-card protocol](../protocols/data-card.md)

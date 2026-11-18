@@ -103,9 +103,16 @@ def _range(value):
     )
 
 
+def _source_bytes(session: Path) -> dict[str, bytes]:
+    return {name: (session / name).read_bytes() for name in FILES}
+
+
 def card_report(session: Path) -> dict:
     session = Path(session)
-    raw = {name: (session / name).read_bytes() for name in FILES}
+    return _project(session, _source_bytes(session))
+
+
+def _project(session, raw) -> dict:
     metadata = json.loads(raw[FILES[0]], object_pairs_hook=_unique_object)
     photometric = json.loads(raw[FILES[2]])
     if not isinstance(metadata, dict) or not isinstance(photometric, dict):
@@ -215,7 +222,8 @@ def card_report(session: Path) -> dict:
 
 def build(root: Path, session: Path, evidence: Path, run_id: str):
     root, session, evidence = Path(root), Path(session), Path(evidence)
-    report = card_report(session)
+    original = _source_bytes(session)
+    report = _project(session, original)
     # JSON is the full card; this Markdown is a compact reader index to the sealed sources.
     prose = "# Dataset data card\n\n"
     prose += f"Completeness: {report['completeness']}\n\n"
@@ -232,7 +240,7 @@ def build(root: Path, session: Path, evidence: Path, run_id: str):
         {k: report[k] for k in ("metadata", "photometric")}, ensure_ascii=False, indent=2
     )
     prose += "\n```\n\nSource digests are in data_card.json. Missing facts are never inferred.\n"
-    seal_measurement(evidence, {"data_card.json": report}, {name: session / name for name in FILES})
+    seal_measurement(evidence, {"data_card.json": report}, original)
     # Add the human-readable projection before the final seal, without changing source bytes.
     from kedalion.evidence.bundle import write_manifest, write_sha256sums
 
