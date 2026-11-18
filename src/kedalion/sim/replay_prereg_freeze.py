@@ -119,11 +119,16 @@ def _freeze(args) -> int:
     return 0
 
 
-def _check(args) -> int:
-    data = args.frozen.read_bytes()
-    if sha256_hex(data) != args.sha256:
+def verified_receipt(path: Path, digest: str) -> dict:
+    """Check the exact receipt bytes against the independently retained digest."""
+    data = path.read_bytes()
+    if sha256_hex(data) != digest:
         raise ValueError("receipt SHA-256 differs from the independently retained digest")
-    row = _read(data)
+    return _read(data)
+
+
+def _check(args) -> int:
+    row = verified_receipt(args.frozen, args.sha256)
     status = "chronology unchecked"
     if args.session_start:
         sessions = set(row["spec"]["development_sessions"]) | set(row["spec"]["held_out_sessions"])

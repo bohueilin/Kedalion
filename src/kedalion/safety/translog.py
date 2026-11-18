@@ -17,6 +17,10 @@ def _digest(record: dict[str, Any]) -> str | None:
 
 
 def verify_transition_log(path: Path) -> list[str]:
+    return verify_transition_bytes(Path(path).read_bytes())
+
+
+def verify_transition_bytes(data: bytes) -> list[str]:
     """Return problems as "<kind>:<line index>"; an empty list means internally consistent.
 
     Per line: parses as JSON; sequence equals the line index; previous_hash links to the
@@ -26,7 +30,7 @@ def verify_transition_log(path: Path) -> list[str]:
     problems: list[str] = []
     previous_hash = GENESIS_HASH
     previous_to: object = None
-    for index, line in enumerate(Path(path).read_bytes().splitlines()):
+    for index, line in enumerate(data.splitlines()):
         try:
             record = json.loads(line)
         except json.JSONDecodeError:

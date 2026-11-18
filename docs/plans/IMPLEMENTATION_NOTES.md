@@ -4598,3 +4598,18 @@ Ambiguous chronology refuses the episode. Tests include SidecarRobot writing rec
 in-memory follower replies. Red: missing module, then 3 failed / 53 passed on malformed
 annotations, partial telemetry and suppressed goals; 2 failed / 56 passed on inter-tick
 restart handling. Green: 58 passed. Scoped lint and format passed.
+
+### D-V · bind archive bytes and chronology to the study
+
+The archive reader checks the preregistration digest, every declared session and UTC
+start, sidecar inventory and digests, and the hash-chained supervising state transitions.
+It pairs the retained connection read-backs with the episode, checks the declared mode
+and both followers' RAM profiles, and marks changes inside or between ticks. The source
+contract requires an explicit owner attestation of non-commissioning. The start time
+and no-object annotations remain owner observations. Records with unknown start times,
+overlap, or reused capture bytes cannot supply the score. The original path-based
+transition verifier also accepts a buffer through its new bytes-level entry point.
+Red: 33 failed before the reader, then 3 failures for overlapping or reused evidence
+and inter-tick restarts, then 9 for archive discovery and the owner attestation. Green:
+45 archive tests, 19 receipt tests and 18 transition-log regression tests passed.
+Scoped lint and format passed.
