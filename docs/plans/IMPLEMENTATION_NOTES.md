@@ -1,4 +1,4 @@
-Next: N13. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N14. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -2273,15 +2273,24 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     `block1-07-aa-floor`. Both refer to the selected weight digest and frozen task.
 
     ```sh
+    uv run python -m kedalion.bringup.eval_cli schedule --plan "$ARCHIVE/eval-plans/aa-draft.json" --evidence-dir "$ARCHIVE/eval/aa-draft-schedule"
     uv run python -m kedalion.bringup.eval_cli schedule --plan "$ARCHIVE/eval-plans/stage-a-draft.json" --evidence-dir "$ARCHIVE/eval/stage-a-draft-schedule"
     uv run python -c 'from pathlib import Path; from kedalion.bringup.eval_bundle import rig_calibration_hash; print(rig_calibration_hash(Path(".")))'
-    uv run kedalion prereg freeze experiments/<draft-spec>.json experiments/<frozen-spec>.json
-    shasum -a 256 experiments/<frozen-spec>.json
-    git add experiments/<draft-spec>.json experiments/<frozen-spec>.json
+    ```
+
+    Copy the Stage-A draft IC sequence into the condition schedule and the A/A draft’s
+    alias-a ICs (one per pair) into the chosen `aa_schedule`. Set DRAFT_SPEC and FROZEN_SPEC
+    to the two repository-relative JSON paths under experiments. After editing the draft, run:
+
+    ```sh
+    : "${DRAFT_SPEC:?set the draft spec path}" "${FROZEN_SPEC:?set the frozen spec path}"
+    uv run kedalion prereg freeze "$DRAFT_SPEC" "$FROZEN_SPEC"
+    shasum -a 256 "$FROZEN_SPEC"
+    git add -- "$DRAFT_SPEC" "$FROZEN_SPEC"
     git commit -m "chore(experiments): preregister Task 1 before the A/A pilot"
     ```
 
-    Copy the draft Stage-A slot IC sequence into the spec before freezing. Put the **file-byte
+    Retain the owner-selected extent and seeds for both final plans. Put the **file-byte
     SHA-256** from `shasum` into both final plans' `experiment_spec_sha256`; the digest printed
     by `prereg freeze` is semantic and excludes the file's trailing newline. Recreate schedules
     in fresh final directories from the final plans with unchanged schedule/alias seeds. The
@@ -2295,14 +2304,21 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     ```sh
     uv run python -m kedalion.bringup.eval_cli schedule --plan "$ARCHIVE/eval-plans/aa.json" --evidence-dir "$ARCHIVE/eval/aa"
-    uv run python -m kedalion.bringup.eval_cli run --evidence-dir "$ARCHIVE/eval/aa" --slot <slot index> --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --promotion-verdict-file "$ARCHIVE/promotion/$SHADOW_SESSION/verdict.json" --hw-session "$ARCHIVE/sessions/$SESSION/hw_session.json"
-    uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir "$ARCHIVE/eval/aa" --grades "$ARCHIVE/eval/aa-grades.jsonl" --run-id <preregistered aa-floor id>
+    uv run python -m kedalion.bringup.eval_cli run --evidence-dir "$ARCHIVE/eval/aa" --slot "$SLOT" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --promotion-verdict-file "$ARCHIVE/promotion/$SHADOW_SESSION/verdict.json" --hw-session "$ARCHIVE/sessions/$SESSION/hw_session.json"
+    # Once all slots are graded, run once per grader before summarizing.
+    uv run python -m kedalion.bringup.eval_cli seal-grades --evidence-dir "$ARCHIVE/eval/aa" --grader-id "$GRADER" --grades "$ARCHIVE/eval/aa-$GRADER.jsonl"
+    uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir "$ARCHIVE/eval/aa" --grades "$ARCHIVE/eval/aa-grades.jsonl" --run-id "$AA_FLOOR_ID"
     ```
 
     Any HOLD, including a pedal release or a cage hit, is followed after 60 s by an automatic,
     cage-unscreened PARK; keep the zone clear or press the e-stop.
 
-    Repeat the slot command for the frozen A/A schedule. Two graders score every video before
+    Run the commands at their respective phases. Set SLOT to each next frozen slot’s integer
+    order. Set AA_FLOOR_ID to the preregistered A/A floor identifier. Repeat the slot command
+    through the schedule first. After grading, set GRADER to each preregistered grader
+    label and seal that grader’s complete JSONL once. An existing attempt reservation requires owner disposition
+    after interruption. Preserve the reservation. Local timestamps and grader labels cannot
+    establish human independence. Two graders score every video before
     unblinding and reconcile one line per slot (`order, alias, success, intervened, fault,
     timed_out, duration_s, grader`). Summarize only after all slots are graded; produces
     RECORDED `block1-07-aa-floor`. Actual per-slot records retain sidecar, transitions digest,
@@ -2334,10 +2350,19 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     ```sh
     uv run python -m kedalion.bringup.eval_cli schedule --plan "$ARCHIVE/eval-plans/stage-a.json" --evidence-dir "$ARCHIVE/eval/stage-a"
-    uv run python -m kedalion.bringup.eval_cli run --evidence-dir "$ARCHIVE/eval/stage-a" --slot <slot index> --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --promotion-verdict-file "$ARCHIVE/promotion/$SHADOW_SESSION/verdict.json" --hw-session "$ARCHIVE/sessions/$SESSION/hw_session.json"
+    uv run python -m kedalion.bringup.eval_cli run --evidence-dir "$ARCHIVE/eval/stage-a" --slot "$SLOT" --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --promotion-verdict-file "$ARCHIVE/promotion/$SHADOW_SESSION/verdict.json" --hw-session "$ARCHIVE/sessions/$SESSION/hw_session.json"
+    # Once all slots are graded, run once per grader before summarizing.
+    uv run python -m kedalion.bringup.eval_cli seal-grades --evidence-dir "$ARCHIVE/eval/stage-a" --grader-id "$GRADER" --grades "$ARCHIVE/eval/stage-a-$GRADER.jsonl"
     uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --run-id stage-a-1
-    uv run python -m kedalion.bringup.eval_bundle --session-id stage-a-1 --spec experiments/<frozen-spec>.json --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --aa-evidence-dir "$ARCHIVE/eval/aa" --aa-grades "$ARCHIVE/eval/aa-grades.jsonl" --sessions-dir "$ARCHIVE/sessions" --bundle-dir "$ARCHIVE/eval/stage-a-bundle"
+    uv run python -m kedalion.bringup.eval_bundle --session-id stage-a-1 --spec "$FROZEN_SPEC" --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --aa-evidence-dir "$ARCHIVE/eval/aa" --aa-grades "$ARCHIVE/eval/aa-grades.jsonl" --sessions-dir "$ARCHIVE/sessions" --bundle-dir "$ARCHIVE/eval/stage-a-bundle"
     uv run kedalion gate post-session "$ARCHIVE/eval/stage-a-bundle"
+    ```
+
+    After sealing the bundle, replay its timing observations. Check each class denominator,
+    the unknown counts and any failures alongside the separate promotion verdict.
+
+    ```sh
+    uv run python -c 'import json, sys; from pathlib import Path; from kedalion.bringup.eval_bundle import verify_bundle_timing; report = verify_bundle_timing(Path(sys.argv[1])); print(json.dumps(report)); sys.exit(bool(report["failures"]))' "$ARCHIVE/eval/stage-a-bundle"
     ```
 
     Produces `block1-08-stage-a-id`, the sealed EVAL_ROLLOUT bundle and its adjacent
@@ -4444,3 +4469,9 @@ Full SIMULATION_ONLY comparison on macOS 26.5.2 arm64 with MuJoCo 3.17.0, at 30 
 The fixed-pose fixture uses TELEOP_RECORD with AUTONOMOUS caps, placeholder base placement, immediately responding fake buses and raw observation dicts. Its payload bypasses LeRobot dataset reshaping. Other local tests ran concurrently. It does not measure the close-jaw tail, device I/O, learned inference or physical clearance. D-T and D-U stay with the owner. Raw report SHA-256: bb5ad4b2334b76adcac4b14c5cc8e322a498e65ca434ea456172d27cde5eff32. No physical exit record was issued.
 
 Verification: 1546 passed, 2 deselected in 119.50s (0:01:59). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N13 — Publish the decision brief and verify evaluation handoff commands
+
+The current-state brief links goals, evidence scopes, implementation and owner evidence milestones. It records F-02/03/04/07, D-G and D-15 and the remaining experiment metrics. Steps 42–44 now draw both draft schedules, use the same frozen spec path, reserve slots in order, seal each grader’s rows before unblinding, and show timing replay and the acquisition-source directory for bundle assembly. The commands are documented owner procedures. Tests stop the hardware-facing parser before dispatch. RED: the missing seal commands failed the sequence assertion. The additional draft/decision test then failed on the absent A/A draft. The frozen path check caught shell redirection syntax in the bundle command. GREEN: both command/decision tests passed after correction. Four earlier owner-handoff files also passed (6, 9, 2 and 4 tests).
+
+Verification: 1548 passed, 2 deselected in 120.93s (0:02:00). Lint and format passed. Public-text tree scan: 0 problems.
