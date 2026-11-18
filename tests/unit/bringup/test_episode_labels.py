@@ -99,6 +99,8 @@ def plant(tmp, *, damage=None, parquet=False):
         raw[1]["a_raw"][KEYS[0]] = "nan"
     if damage == "bool_value":
         raw[1]["q_follower"][KEYS[0]] = True
+    if damage == "float32_overflow":
+        raw[1]["a_raw"][KEYS[0]] = 1.0e39
     if damage == "stored_short":
         stored.pop(2)
     if damage == "frame_swap":
@@ -144,9 +146,13 @@ def plant(tmp, *, damage=None, parquet=False):
         entry["sidecar_sha256"] = "0" * 64
     if damage == "legacy_session":
         del entry["session_id"]
-    ledger.write_bytes(
-        canonical_json_line(entry | {"verdict": "PASS"}) + canonical_json_line(entry)
-    )
+    prior = entry | {"verdict": "PASS"}
+    if damage in ("foreign_before_legacy", "matching_before_legacy", "foreign_other_episode"):
+        prior["session_id"] = "s-example" if damage == "matching_before_legacy" else "other"
+        if damage == "foreign_other_episode":
+            prior["episode_index"] = 3
+        del entry["session_id"]
+    ledger.write_bytes(canonical_json_line(prior) + canonical_json_line(entry))
     m = dataset / "meta/episodes/chunk-000/file-003.parquet"
     d = dataset / "data/chunk-001/file-002.parquet"
     if parquet:
@@ -202,7 +208,7 @@ def plant(tmp, *, damage=None, parquet=False):
     ]
 
 
-def invoke(tmp, capsys, monkeypatch, damage=None, *, parquet=False):
+def invoke(tmp, capsys, monkeypatch, damage=None, *, parquet=False, magnitudes=False):
     from kedalion.bringup import episode_labels as labels
 
     if not parquet:
@@ -213,7 +219,8 @@ def invoke(tmp, capsys, monkeypatch, damage=None, *, parquet=False):
                 {k: r[k] for k in columns} for r in json.loads(blob) if r["episode_index"] == index
             ],
         )
-    code = labels.main(plant(tmp, damage=damage, parquet=parquet))
+    args = plant(tmp, damage=damage, parquet=parquet)
+    code = labels.main(args + (["--magnitudes"] if magnitudes else []))
     result = capsys.readouterr()
     return code, json.loads(result.out) if code == 0 else result.err
 
@@ -292,6 +299,43 @@ def test_historical_ledger_without_recorded_session_names_its_limit(tmp_path, ca
     assert code == 0
     assert r["raw_session_identity"] == "LEGACY_SESSION_UNRECORDED"
     assert r["gate1_verdict"] == "HOLD"
+
+
+@pytest.mark.parametrize("magnitudes", [False, True])
+@pytest.mark.parametrize(
+    "damage,reason",
+    [
+        ("foreign_before_legacy", "session"),
+        ("foreign_other_episode", "session"),
+        ("float32_overflow", "float32"),
+    ],
+)
+def test_audit_refuses_conflicting_identity_or_quantization_overflow(
+    tmp_path, capsys, monkeypatch, damage, reason, magnitudes
+):
+    code, detail = invoke(tmp_path, capsys, monkeypatch, damage, magnitudes=magnitudes)
+    assert code == 2
+    assert "refused" in detail and reason in detail
+
+
+def test_consistent_earlier_identity_with_anonymous_amendment_preserves_legacy_scope(
+    tmp_path, capsys, monkeypatch
+):
+    code, r = invoke(tmp_path, capsys, monkeypatch, "matching_before_legacy")
+    assert code == 0 and r["raw_session_identity"] == "LEGACY_SESSION_UNRECORDED"
+
+
+@pytest.mark.parametrize(
+    "damage,digest",
+    [
+        (None, "fc53974dd1252a27683b492e04d21467c38608905bec6520625b7e5d5e055961"),
+        ("legacy_session", "744a500cdddbfdea1829e9bfbea61b4b7e1d2ee4b06cf9add5979f77d2bc680c"),
+    ],
+)
+def test_v1_report_reproduces_prior_canonical_bytes(tmp_path, capsys, monkeypatch, damage, digest):
+    # Independent pins of the same original fixture run against commit b78e407.
+    code, report = invoke(tmp_path, capsys, monkeypatch, damage)
+    assert code == 0 and sha256_hex(canonical_json_line(report)) == digest
 
 
 def test_optional_magnitudes_compare_named_label_and_proposal_with_the_return(

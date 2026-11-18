@@ -36,6 +36,13 @@ uv run --offline --locked --no-sync python -m kedalion.bringup.episode_labels \
 
 The auditor verifies the pinned files, latest ledger row and shared photometric record. It checks the metadata pointer and half-open global index interval, followed by every recorded episode, frame and tick index, read/write interval and vector length. A historical ledger without a session ID retains `LEGACY_SESSION_UNRECORDED`. The numerical comparison can also be run on a quarantined episode. The report names the latest verdict.
 
+When the latest amendment omits its session ID, any explicit identity elsewhere
+in the pinned ledger must still agree with both photometric locks and the input
+manifest. This includes superseded entries and other episode IDs. A matching
+older row leaves the latest row's identity labelled `LEGACY_SESSION_UNRECORDED`.
+Both report versions refuse a motor coordinate that overflows to infinity
+during the writer's float32 conversion, even if the original JSON value is finite.
+
 LeRobot stores each vector in its own feature-name order. Each expected value is rounded once to float32, as in the pinned writer. Whole-frame and per-motor categories distinguish a match to the proposed goal only, the returned goal only, both or neither. A frame that mixes the two representations can be neither at the whole-frame level. When both match, the data cannot identify which field supplied the label. Joint-state matches are counted independently. Unequal finite values are findings in a successfully computed report. Inconsistent sources cause exit 2. Video content, encoder counts at the servo, physical goal attainment, and which samples the optimizer consumed are outside this measurement.
 
 ## How far did the saved label differ from the follower return?

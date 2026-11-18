@@ -5407,3 +5407,13 @@ leaves its verdict and cell unknown. It can show an otherwise empty closed
 ledger with orphan sidecars. The digest is a retrospective observation.
 Red: four failures and 15 passes. Green: all 19 progress cases passed.
 [Collection progress denominators](../protocols/session-cell-progress.md)
+
+### Preserve session origin and reject values outside the action representation
+
+A legacy ledger amendment without session identity could obscure an earlier
+explicit identifier from another session. Both label-report versions now check
+all explicit ledger sessions against the manifest. Ordinary named and wholly
+legacy v1 reports retain their previously observed canonical bytes. A finite
+JSON value that overflows float32 is also refused before numerical comparison
+and serialization. Red: six failures, 30 passes and two optional skips. Green:
+36 passed and two optional skips. [Episode label audit](../protocols/episode-labels.md)

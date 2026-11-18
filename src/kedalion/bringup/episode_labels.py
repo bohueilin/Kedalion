@@ -109,7 +109,13 @@ def _feature(info, key):
 def _f32(value):
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError("motor value must be finite and numeric")
-    return struct.unpack("f", struct.pack("f", value))[0]
+    try:
+        converted = struct.unpack("f", struct.pack("f", value))[0]
+    except OverflowError as exc:
+        raise ValueError("motor value exceeds finite float32 range") from exc
+    if not math.isfinite(converted):
+        raise ValueError("motor value exceeds finite float32 range")
+    return converted
 
 
 def _category(raw, sent):
@@ -219,7 +225,8 @@ def audit(dataset_dir, session_dir, inputs, sha256, *, magnitudes=False):
     pins, index = spec.sha256, spec.episode_index
     if not spec.session_id.strip() or spec.session_id == "TBD-measure":
         raise ValueError("expected a recorded session ID")
-    latest = latest_ledger_entries(_pinned(session_dir, "gate1_ledger.jsonl", pins.ledger))
+    ledger_bytes = _pinned(session_dir, "gate1_ledger.jsonl", pins.ledger)
+    latest = latest_ledger_entries(ledger_bytes)
     ledger_row = latest.get(index)
     if (
         not ledger_row
@@ -227,6 +234,12 @@ def audit(dataset_dir, session_dir, inputs, sha256, *, magnitudes=False):
         or ledger_row.get("session_id", spec.session_id) != spec.session_id
     ):
         raise ValueError("the latest ledger entry does not bind the supplied sidecar and session")
+    if "session_id" not in ledger_row:
+        # The ledger validator checks all explicit identities agree with one
+        # another. An anonymous latest amendment cannot bind them to this archive.
+        for line in ledger_bytes.splitlines():
+            if strict_json_loads(line).get("session_id", spec.session_id) != spec.session_id:
+                raise ValueError("an earlier or other ledger entry names a different session")
     lock = _pinned(dataset_dir, "meta/photometric_lock.json", pins.photometric_lock)
     _pinned(session_dir, "photometric_lock.json", pins.photometric_lock)
     if strict_json_loads(lock)["session_id"] != spec.session_id:
