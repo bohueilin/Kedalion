@@ -34,6 +34,7 @@ def args(root):
         ledger=str(root / "gate1_ledger.jsonl"),
         view_receipt=str(root / "receipt.json"),
         view_receipt_sha256="a" * 64,
+        backbone_sha256="b" * 64,
         runs_dir=str(root / "runs"),
         evidence_dir=str(root / "archive/t4c-1"),
         run_id="block1-t4c-1",
@@ -54,6 +55,15 @@ def test_two_runs_write_two_records(root, capsys, monkeypatch):
 
     assert table4c_cli.run(args(root), runner=fake_runner) == 0
     assert json.loads((root / "archive/t4c-1/table4c.json").read_bytes())["training_view"] == view
+    assert all(
+        command[1:7]
+        == ["-m", "kedalion.lerobot_adapters.local_act_train", "train", "--expect", "b" * 64, "--"]
+        for command in commands
+    )
+    assert (
+        json.loads((root / "archive/t4c-1/table4c.json").read_bytes())["backbone_sha256"]
+        == "b" * 64
+    )
     assert len(commands) == 2
     assert commands[0][-1] == "--dataset.episodes=[0,1,2,3,4,6]"
     out = capsys.readouterr().out
@@ -117,7 +127,9 @@ def test_handoff_requires_verified_stats_for_both_training_paths():
     selected = next(line for line in commands if "EPISODES=$(" in line)
     assert "kedalion.bringup.training_view verify " in selected
     assert "--print-episodes --min-episodes 100" in selected and selected.endswith("&&")
-    stage = next(line for line in commands if "uv run lerobot-train " in line)
+    stage = next(line for line in commands if "local_act_train train " in line)
+    assert '--expect "$BACKBONE_SHA" --' in stage
+    assert '--backbone-sha256 "$BACKBONE_SHA"' in paired
     assert '--dataset.root="$VIEW_ROOT"' in stage and "--dataset.episodes=[$EPISODES]" in stage
 
 

@@ -2144,22 +2144,28 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     ```sh
     uv sync --extra train
+    # Set TRAIN_SEED and TRAIN_STEPS to the chosen study values before the corresponding job.
+    uv run python -m kedalion.lerobot_adapters.local_act_train check
+    # Retain the printed full digest independently and set BACKBONE_SHA to that digest.
+    export BACKBONE_SHA='<verified local Table 4a backbone SHA-256>'
     export LEDGER="$ARCHIVE/sessions/$TRAIN_SESSION/gate1_ledger.jsonl"
     export VIEW="$ARCHIVE/training-view-$TRAIN_SESSION"
     uv run python -m kedalion.bringup.training_view prepare --source "$TRAIN_ROOT" --ledger "$LEDGER" --out "$VIEW"
     # Retain the printed receipt_sha256 independently in the study log, then set it here.
     export VIEW_SHA='<receipt_sha256 from preparation>'
     if test -d "$VIEW/dataset"; then VIEW_ROOT="$VIEW/dataset"; else VIEW_ROOT="$TRAIN_ROOT"; fi
-    uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --view-receipt "$VIEW/receipt.json" --view-receipt-sha256 "$VIEW_SHA" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed <training seed>
+    uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --view-receipt "$VIEW/receipt.json" --view-receipt-sha256 "$VIEW_SHA" --backbone-sha256 "$BACKBONE_SHA" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed "$TRAIN_SEED"
     EPISODES=$(uv run python -m kedalion.bringup.training_view verify --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --print-episodes --min-episodes 100) &&
-      uv run lerobot-train --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$VIEW_ROOT" "--dataset.episodes=[$EPISODES]" --dataset.eval_split=0 --batch_size=8 --steps=<chosen steps> --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed=<training seed>
+      uv run python -m kedalion.lerobot_adapters.local_act_train train --expect "$BACKBONE_SHA" -- --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$VIEW_ROOT" "--dataset.episodes=[$EPISODES]" --dataset.eval_split=0 --batch_size=8 --steps="$TRAIN_STEPS" --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed="$TRAIN_SEED"
     ```
 
     Use a closed, immutable source and a fresh output directory. A mixed ledger needs
     enough space for a private dataset copy with selected-episode statistics. Keep
     that copy and the selected IDs together for both jobs. The original retains
     every recorded episode. Both jobs initialize fresh ACT processors. The default
-    image preprocessing uses ImageNet mean and standard deviation.
+    image preprocessing uses ImageNet mean and standard deviation. The Table 4a
+    initializer also needs the approved local ResNet18 weights. A missing or
+    changed asset stops the job. [Local backbone procedure](../protocols/offline-act-training.md)
 
     Table 4c produces RECORDED `block1-03-act-step-time` and `block1-04-act-step-time-aa` after
     paired 1,500-step runs; investigate a dataloader-bound result before changing the model.
@@ -5171,3 +5177,16 @@ native URL sentinel was reached on a complete checkpoint, and a deleted backbone
 tensor was accepted. Green: three loader and five timing tests passed. On real
 CPU ACT the sentinel saw zero calls, all 24 outputs reproduced and the missing
 tensor was named in the refusal. [Checkpoint artifacts](../protocols/checkpoint-artifacts.md)
+
+### Table 4c and Stage A · use the verified initializer on normal launch
+
+Both Table 4c commands and the documented Stage A command now run the native
+trainer through the local loader and take the same retained SHA-256. Table 4c
+retains that pin with the verified training view. Stage A sets the Hub offline
+before trainer imports, including when called directly. The handoff test now
+requires the local wrapper around the original training arguments because a bare
+trainer can fetch torchvision weights separately. Red: two launch/command failures
+and one environment failure. Green: six launch and six local loader tests passed.
+A separate native test used a seeded synthetic state, its own digest and the real
+TorchVision constructor. It restored all 122 parameters and buffers without a URL
+request. The official enum with an empty cache refused before training.

@@ -76,3 +76,39 @@ def test_actual_loader_reads_the_verified_bytes_after_cache_replacement(tmp_path
         )
     assert api.load_state_dict_from_url is original
     assert sys.argv == previous_argv
+
+
+def test_normal_cli_sets_hub_offline_before_the_trainer(monkeypatch, tmp_path):
+    from types import ModuleType
+
+    local, path, data, digest, url = planted(tmp_path)
+    import os
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "0")
+    monkeypatch.setenv("HF_TOKEN", "unused-fixture")
+    monkeypatch.setenv("HUGGING_FACE_HUB_TOKEN", "unused-alias")
+    for key in (
+        "torch",
+        "torchvision",
+        "torchvision.models",
+        "lerobot",
+        "lerobot.scripts",
+        "lerobot.scripts.lerobot_train",
+    ):
+        monkeypatch.setitem(sys.modules, key, ModuleType(key))
+    torch = sys.modules["torch"]
+    models = sys.modules["torchvision.models"]
+    sys.modules["torchvision"].models = models
+    torch.hub = SimpleNamespace(get_dir=lambda: str(tmp_path))
+    torch.load = lambda *a, **kw: None
+    models.ResNet18_Weights = SimpleNamespace(IMAGENET1K_V1=SimpleNamespace(url=url))
+    models._api = SimpleNamespace(load_state_dict_from_url=None)
+
+    def trainer():
+        assert os.environ["HF_HUB_OFFLINE"] == "1"
+        assert "HF_TOKEN" not in os.environ and "HUGGING_FACE_HUB_TOKEN" not in os.environ
+        assert sys.argv[1:] == ["--policy.type=act"]
+        return 0
+
+    sys.modules["lerobot.scripts.lerobot_train"].main = trainer
+    assert local.main(["train", "--expect", digest, "--", "--policy.type=act"]) == 0

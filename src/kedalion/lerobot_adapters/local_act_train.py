@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import os
 import re
 import sys
 from pathlib import Path
@@ -69,6 +70,11 @@ def main(argv=None) -> int:
     run.add_argument("--expect", required=True)
     run.add_argument("flags", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    # Hugging Face reads its offline setting during import. This entry is also used
+    # directly by the Stage A command, outside the paired benchmark subprocess.
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    for token in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        os.environ.pop(token, None)
     import torch
     from torchvision import models
 
@@ -80,8 +86,12 @@ def main(argv=None) -> int:
             return 0
         if args.flags[:1] != ["--"] or "--policy.type=act" not in args.flags[1:]:
             parser.error("pass -- followed by the Table 4a lerobot-train arguments")
-        from lerobot.scripts.lerobot_train import main as trainer
         from torchvision.models import _api
+
+        def trainer():
+            from lerobot.scripts.lerobot_train import main as train
+
+            return train()
 
         return (
             train_from_cache(hub_dir, url, args.expect, args.flags[1:], _api, torch.load, trainer)

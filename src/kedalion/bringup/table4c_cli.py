@@ -2,7 +2,7 @@
 
 `uv run python -m kedalion.bringup.table4c_cli --repo-id R --dataset-root D --ledger L
  --view-receipt RECEIPT --view-receipt-sha256 DIGEST --runs-dir RUNS
- --evidence-dir E --run-id ID --seed S`
+ --backbone-sha256 SHA --evidence-dir E --run-id ID --seed S`
 Runs lerobot-train as a subprocess (no lerobot import here) with the Hub blocked, keeps each
 full log, and writes block1-03 (median step_s, run A) and block1-04 (A/A difference).
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -73,7 +74,17 @@ def run(
             episodes=episodes,
         )
         log_path = runs_dir / f"t4c-{name}.log"
-        code = runner(command, log_path)
+        local_command = [
+            sys.executable,
+            "-m",
+            "kedalion.lerobot_adapters.local_act_train",
+            "train",
+            "--expect",
+            args.backbone_sha256,
+            "--",
+            *command[1:],
+        ]
+        code = runner(local_command, log_path)
         if code != 0:
             print(f"lerobot-train run {name} exited {code}; see {log_path}")
             return 1
@@ -89,6 +100,7 @@ def run(
             "table4c.json": {
                 "episodes": episodes,
                 "training_view": view,
+                "backbone_sha256": args.backbone_sha256,
                 "reports": reports,
                 "aa_relative_difference": difference,
             },
@@ -121,6 +133,7 @@ def main(argv=None) -> int:
         "--ledger",
         "--view-receipt",
         "--view-receipt-sha256",
+        "--backbone-sha256",
         "--runs-dir",
         "--evidence-dir",
         "--run-id",
