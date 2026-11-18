@@ -4698,3 +4698,14 @@ markers and slot boundaries cannot create a seam or contaminate the baseline. Th
 analyst labels the inference backend. Red: 14 failed before the implementation; the
 initial implementation also exposed a wrong import. Green: 14 passed. Scoped Ruff
 lint and format passed. [Chunk comparisons](../protocols/chunk-seams.md)
+
+### F30 · interventions and rate denominators
+
+The offline report verifies grading and source digests and joins every evaluation slot
+to its launcher, raw rollout and transition records. It reports graded hard-intervention
+episodes with Wilson intervals and five soft causes per 1,000 observed ticks, showing
+coverage by cause. It distinguishes an edge entering HOLD from repeated HOLD samples.
+It leaves physical-stop-by-cause and the intervention tick ratio unavailable because
+the runtime does not record those fields. Red: 13 failed, then 2 more failures for
+grading binding and e-stop attribution, then 1 for an invalid reason string. Green:
+16 tests passed. Ruff passed. [Intervention report](../protocols/intervention-report.md)
