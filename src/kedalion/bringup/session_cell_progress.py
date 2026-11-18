@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ import yaml
 
 from kedalion.bringup.admission import latest_ledger_entries
 from kedalion.bringup.data_card import FILES, _cells
-from kedalion.bringup.training_view import _open, _read
+from kedalion.bringup.training_view import _identity, _open, _path, _read
 from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
 
 
@@ -28,6 +29,32 @@ def _pinned(path, expected):
     if sha256_hex(raw) != expected:
         raise ValueError(f"source digest differs: {path.name}")
     return raw
+
+
+def _unledgered(directory, latest):
+    """Hash finalized writer filenames absent from the ledger. Ignore attempt journals."""
+    directory = _path(directory)
+    before = _identity(directory.stat())
+    found = []
+    for path in directory.iterdir():
+        match = re.fullmatch(r"episode_([0-9]+)\.jsonl", path.name)
+        if match is None:
+            continue
+        index = int(match[1])
+        if path.name != f"episode_{index:06d}.jsonl":
+            raise ValueError(f"noncanonical finalized sidecar name: {path.name}")
+        if index not in latest:
+            with _open(path) as stream:
+                identity = _identity(os.fstat(stream.fileno()))
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                if _identity(_path(path).lstat()) != identity:
+                    raise ValueError(f"unledgered sidecar changed: {path.name}")
+            found.append(
+                {"episode_index": index, "sha256": digest, "verdict": "UNKNOWN", "cell": None}
+            )
+    if before != _identity(_path(directory).stat()):
+        raise ValueError("finalized sidecar inventory changed during review")
+    return sorted(found, key=lambda item: item["episode_index"])
 
 
 def _session(parent, entry, planned, minimum):
@@ -56,9 +83,19 @@ def _session(parent, entry, planned, minimum):
     ):
         raise ValueError("invalid Task 1 cell plan")
     latest = latest_ledger_entries(sources["gate1_ledger.jsonl"])
-    if not latest:
-        raise ValueError("no saved episodes in the closed ledger")
+    unmatched = _unledgered(folder / "sidecar", latest)
+    if not latest and not unmatched:
+        raise ValueError("no saved episodes in the closed ledger or finalized sidecars")
     sheet = metadata.get("episode_cells")
+    if isinstance(sheet, dict) and isinstance(sheet.get("episodes"), dict):
+        # A placement may have been noted before admission was interrupted. Keep
+        # its episode outside the ledger-backed cell denominator in either case.
+        assignments = dict(sheet["episodes"])
+        for item in unmatched:
+            index = str(item["episode_index"])
+            if index in assignments and assignments.pop(index) not in cells:
+                raise ValueError(f"unlisted worksheet cell for unledgered episode {index}")
+        sheet = sheet | {"episodes": assignments}
     interpreted, _ = _cells(sheet, latest)
     if (
         interpreted["status"] != "RECORDED"
@@ -87,6 +124,12 @@ def _session(parent, entry, planned, minimum):
         "session_id": session,
         "sha256": pins,
         "saved": len(latest),
+        "ledger_saved": len(latest),
+        "finalized_sidecars": len(latest) + len(unmatched),
+        "ledger_coverage": "UNLEDGERED_FINALIZED_SIDECARS"
+        if unmatched
+        else "ALL_FINALIZED_IN_LEDGER",
+        "unledgered_finalized": unmatched,
         "latest_pass": sum(len(c["pass_ids"]) for c in per_cell.values()),
         "placement_source": interpreted["source"],
         "per_cell": per_cell,

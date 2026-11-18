@@ -5396,3 +5396,14 @@ a closed archive for a coherent session picture. Red: three failures and 33
 passes under controlled file replacement. Green: all 36 data-card tests passed;
 the changed live originals, retained originals, digests and verified bundle are
 checked separately. [Data-card protocol](../protocols/data-card.md)
+
+### Surface a finalized recording that missed its ledger update
+
+A recording interruption after finalizing the sidecar but before appending the
+Gate 1 verdict can leave a third finalized sidecar beside two ledger entries.
+Collection progress now distinguishes the ledger denominator from observed
+finalized sidecars, reports the unledgered file's original ID and digest, and
+leaves its verdict and cell unknown. It can show an otherwise empty closed
+ledger with orphan sidecars. The digest is a retrospective observation.
+Red: four failures and 15 passes. Green: all 19 progress cases passed.
+[Collection progress denominators](../protocols/session-cell-progress.md)

@@ -159,3 +159,59 @@ def test_a_closed_session_with_no_pass_still_reports_saved_episodes(tmp_path, ca
     (row,) = report["sessions"]
     assert row["latest_pass"] == 0 and row["saved"] == 2
     assert all(c["shortfall"] == 10 for c in row["per_cell"].values())
+
+
+@pytest.mark.parametrize("has_placement", [False, True])
+def test_finalized_sidecar_outside_ledger_is_observed_without_an_admission_or_cell(
+    tmp_path, capsys, has_placement
+):
+    entry = sources(tmp_path, "s-final", [f"cell-{i}" for i in range(10)])
+    folder = tmp_path / entry["directory"]
+    orphan = put(folder / "sidecar/episode_000002.jsonl", {"episode_index": 2, "tick": 0})
+    put(folder / "sidecar/episode_000003.attempt1.jsonl", {"episode_index": 3, "tick": 0})
+    if has_placement:
+        path = folder / "session_metadata.json"
+        meta = json.loads(path.read_bytes())
+        meta["episode_cells"]["episodes"]["2"] = "cell-3"
+        entry["sha256"][path.name] = put(path, meta)
+    rc, report = invoke(tmp_path, [entry], capsys)
+    assert rc == 0, report
+    row = report["sessions"][0]
+    assert row["saved"] == row["ledger_saved"] == 2
+    assert row["finalized_sidecars"] == 3
+    assert row["ledger_coverage"] == "UNLEDGERED_FINALIZED_SIDECARS"
+    assert row["unledgered_finalized"] == [
+        {"episode_index": 2, "sha256": orphan, "verdict": "UNKNOWN", "cell": None}
+    ]
+    assert sum(len(c["saved_ids"]) for c in row["per_cell"].values()) == 2
+    assert row["per_cell"]["cell-3"] == {"saved_ids": [], "pass_ids": [], "shortfall": 10}
+
+
+def test_unobserved_extra_worksheet_id_remains_a_refusal(tmp_path, capsys):
+    entry = sources(tmp_path, "s-extra", [f"cell-{i}" for i in range(10)])
+    path = tmp_path / entry["directory"] / "session_metadata.json"
+    meta = json.loads(path.read_bytes())
+    meta["episode_cells"]["episodes"]["2"] = "cell-0"
+    entry["sha256"][path.name] = put(path, meta)
+    assert invoke(tmp_path, [entry], capsys)[0] == 2
+
+
+def test_completely_ledgered_session_reports_no_orphans(tmp_path, capsys):
+    entry = sources(tmp_path, "s-all", [f"cell-{i}" for i in range(10)])
+    rc, report = invoke(tmp_path, [entry], capsys)
+    row = report["sessions"][0]
+    assert rc == 0 and row["ledger_coverage"] == "ALL_FINALIZED_IN_LEDGER"
+    assert row["unledgered_finalized"] == [] and row["finalized_sidecars"] == row["saved"] == 2
+
+
+def test_empty_closed_ledger_with_finalized_sources_has_unknown_admissions(tmp_path, capsys):
+    entry = sources(tmp_path, "s-empty", [f"cell-{i}" for i in range(10)])
+    path = tmp_path / entry["directory"] / "gate1_ledger.jsonl"
+    path.write_bytes(b"")
+    entry["sha256"][path.name] = sha256_hex(b"")
+    rc, report = invoke(tmp_path, [entry], capsys)
+    assert rc == 0, report
+    row = report["sessions"][0]
+    assert row["ledger_saved"] == row["latest_pass"] == 0
+    assert row["finalized_sidecars"] == 2
+    assert [s["episode_index"] for s in row["unledgered_finalized"]] == [0, 1]

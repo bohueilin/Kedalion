@@ -45,6 +45,23 @@ episodes. Unfinished or discarded attempts and the physical truth of owner
 placement labels require other sources. A successfully computed row can have
 zero admissions and a positive shortfall.
 
+`saved` and `ledger_saved` both count distinct IDs with ledger entries.
+`finalized_sidecars` also counts finalized episode files outside the ledger.
+The writer saves a dataset episode and finalizes its sidecar before appending
+its Gate 1 verdict. An interruption during that interval can leave a finalized
+file with no admission. The report lists each such file under
+`unledgered_finalized` by original ID and SHA-256, with verdict `UNKNOWN`
+and cell `null`. Its placement, if present in the worksheet, cannot supply the
+missing verdict. Only ledger-backed episodes contribute to the per-cell counts
+and shortfalls. Temporary attempt journals remain outside both counts.
+
+Inspect `ledger_coverage` for `UNLEDGERED_FINALIZED_SIDECARS` or
+`ALL_FINALIZED_IN_LEDGER`. These states describe the closed sidecar directory
+at review time. A ledger digest binds its listed sidecars. For an unledgered
+file the reported digest is computed during the review. Retain the review
+output and its digest separately to compare later inventories. Keep the
+session closed during the scan.
+
 Each session keeps its own prospective plan and local numbering. Two identically
 spelled cells across sessions may describe different placements. The report
 leaves equivalence unverified. It supplies no pooled dataset, training episode
