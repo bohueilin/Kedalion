@@ -4796,3 +4796,14 @@ The launcher measures the driver's return; graded task duration is a different i
 Red: 7 tests failed before the report existed, then one failed on missing block
 identification. Green: 9 tests passed with production bundle writers and synthetic
 launches. Scoped Ruff and diff checks passed. [Block chronology](../protocols/block-chronology.md)
+
+### D-V · preserve a camera timeout and its subsequent HOLD write
+
+The production writers can journal a failed camera read immediately and then record an
+unchanged held goal on a second line without an observation index. The replay reader now
+links only a provable adjacent timeout/resend pair, keeps the raw archive digest and
+both payloads, verifies the previous goal and the HOLD-state interval, and excludes
+the failed observation. Its accounting distinguishes a resend from an additional read.
+Red: 1 failed and 8 adversarial examples passed. Green: all 9 passed, plus 64 segment,
+45 archive, 20 index and 5 CLI tests. Ruff and public text passed. Other raw readers
+can still refuse this historical two-line shape. [Replay procedure](../protocols/replay-scorer.md)

@@ -51,6 +51,9 @@ def _report(args):
                     "episode_index": ep.episode_index,
                     "sidecar_sha256": ep.sidecar_sha256,
                     "observed_ticks": len(ep.rows),
+                    "linked_timeout_hold_writes": sum(
+                        "replay_followup_hold_write" in row for row in ep.rows
+                    ),
                     "missing_tick_ids": partition.missing_ticks,
                     "excluded_by_reason": partition.excluded,
                     "eligible_ticks": sum(map(len, partition.segments)),

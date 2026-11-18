@@ -198,7 +198,10 @@ def segment_episode(
         else:
             close_segment()
             excluded[reason] += 1
-        previous_tick = row.tick
+        # The older sidecar increments its counter when the anonymous HOLD resend is
+        # flushed. The binding layer proves this extra source line belongs to the failed
+        # read; it accounts for one id but supplies no additional observation.
+        previous_tick = row.tick + int("replay_followup_hold_write" in raw)
         previous_read = row.t_bus_read_end
         previous_end = row.t_send_end if row.t_send_end is not None else row.t_bus_read_end
     if endpoints:
