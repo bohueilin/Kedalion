@@ -9,10 +9,16 @@ from pathlib import Path
 
 from kedalion.sim import replay_prereg_freeze
 from kedalion.sim.replay_residual_spec import draft_template, load_draft
+from kedalion.sim.replay_study_inputs import ALIGNMENT_RULE, SEGMENT_RULE, SOURCE_RULE
 
 
 def _template(args: argparse.Namespace) -> int:
-    print(json.dumps(draft_template(), indent=2))
+    draft = draft_template()
+    if args.scorer_rules:
+        draft.update(
+            source_rule=SOURCE_RULE, segment_rule=SEGMENT_RULE, alignment_rule=ALIGNMENT_RULE
+        )
+    print(json.dumps(draft, indent=2))
     return 0
 
 
@@ -25,9 +31,11 @@ def _validate(args: argparse.Namespace) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("template", help="print a blank owner draft to stdout").set_defaults(
-        func=_template
+    template = actions.add_parser("template", help="print an owner draft to stdout")
+    template.add_argument(
+        "--scorer-rules", action="store_true", help="pre-fill the three supported replay rule IDs"
     )
+    template.set_defaults(func=_template)
     validate = actions.add_parser("validate", help="check a draft without writing any files")
     validate.add_argument("draft", type=Path)
     validate.set_defaults(func=_validate)

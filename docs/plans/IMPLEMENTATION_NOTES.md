@@ -4659,3 +4659,13 @@ Targeted Ruff lint and format passed. No physical comparison was run.
 The complete staged D-V scorer passed the locked offline suite: 1,815 passed, 2 deselected
 in 172.57 s. Lint passed, 373 files passed format, the public-text tree scan found zero
 problems and diff check passed.
+
+### Table 9 · executable template and owner replay procedure
+
+The template's optional --scorer-rules argument selects the three executable data,
+segmentation and alignment rules. The default template and the owner's numeric choices
+remain blank. The manual includes a runnable annotation example, digest custody, actual
+session starts, and identical-environment reproduction. The documentation test indexes
+two synthetic sessions and checks CLI arguments. Red: 1 failed / 28 passed for the
+option, and the manual test failed before the document existed. Green: 29 draft tests
+and 1 manual test passed. Ruff passed. [Scoring procedure](../protocols/replay-scorer.md)

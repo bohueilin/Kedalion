@@ -99,3 +99,23 @@ def test_rms_threshold_must_exceed_the_encoder_quantization_floor(tmp_path, caps
     path.write_text(json.dumps(residual_draft))
     assert replay_prereg.main(["validate", str(path)]) == 2
     assert "rms_deg" in capsys.readouterr().err
+
+
+def test_scorer_rules_are_opt_in_and_leave_every_owner_choice_blank(tmp_path, capsys):
+    from kedalion.sim.replay_study_inputs import ALIGNMENT_RULE, SEGMENT_RULE, SOURCE_RULE
+
+    assert replay_prereg.main(["template"]) == 0
+    blank = json.loads(capsys.readouterr().out)
+    rules = {
+        "source_rule": SOURCE_RULE,
+        "segment_rule": SEGMENT_RULE,
+        "alignment_rule": ALIGNMENT_RULE,
+    }
+    assert all(blank[field] is None for field in rules)
+    assert replay_prereg.main(["template", "--scorer-rules"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result == blank | rules
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(result))
+    assert replay_prereg.main(["validate", str(path)]) == 2
+    assert list(tmp_path.iterdir()) == [path]
