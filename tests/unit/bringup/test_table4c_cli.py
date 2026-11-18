@@ -125,8 +125,13 @@ def test_handoff_requires_verified_stats_for_both_training_paths():
     paired = next(line for line in commands if "kedalion.bringup.table4c_cli " in line)
     assert '--view-receipt-sha256 "$VIEW_SHA"' in paired and '"$VIEW_ROOT"' in paired
     selected = next(line for line in commands if "EPISODES=$(" in line)
-    assert "kedalion.bringup.training_view verify " in selected
-    assert "--print-episodes --min-episodes 100" in selected and selected.endswith("&&")
+    assert "kedalion.bringup.stage_a_coverage " in selected
+    assert '--cell-plan-sha256 "$CELL_PLAN_SHA"' in selected
+    assert '--metadata-sha256 "$CELL_METADATA_SHA"' in selected
+    assert "--print-episodes" in selected and selected.endswith("&&")
+    collecting = notes.split("34. **Task 1 admitted dataset", 1)[1].split("35. **", 1)[0]
+    assert collecting.index("CELL_PLAN_SHA") < collecting.index("record_driver record")
+    assert collecting.index("CELL_METADATA_SHA") > collecting.index("record_driver record")
     stage = next(line for line in commands if "local_act_train train " in line)
     assert '--expect "$BACKBONE_SHA" --' in stage
     assert '--backbone-sha256 "$BACKBONE_SHA"' in paired

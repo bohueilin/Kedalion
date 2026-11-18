@@ -2069,7 +2069,15 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 34. **Task 1 admitted dataset — at least 100 PASS episodes.** In a new S2/S7 session, record
     ten admitted episodes per cell across ten cells (design 3.14, Table 4a). Choose a saved
     count allowing for the measured rejection rate, repeat any cell whose episode is not PASS,
-    and stop only after the required admitted coverage:
+    and stop only after the required admitted coverage. Before the first episode,
+    create the ten-cell plan for the actual session, set `CELL_PLAN` to that file
+    and retain its printed `CELL_PLAN_SHA` independently. Record each saved
+    original episode ID and its observed cell, including quarantined episodes.
+    [Cell plan and metadata format](../protocols/stage-a-cell-coverage.md)
+
+    ```sh
+    shasum -a 256 "$CELL_PLAN"
+    ```
 
     ```sh
     uv run --with macuvc==0.1.0 python -m kedalion.lerobot_adapters.record_driver record --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --repo-id "local/kd_task1_$SESSION" --dataset-root "$ARCHIVE/datasets/kd_task1_$SESSION" --task "<Task 1 task text>" --episodes <saved episode count>
@@ -2077,6 +2085,11 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     Preserve the data card with cell, lighting, object, operator and calibration evidence;
     set `TRAIN_SESSION`, `TRAIN_REPO_ID` and `TRAIN_ROOT` to this actual immutable dataset.
+    After closing, fill `session_metadata.json.episode_cells` from the worksheet,
+    including `plan_sha256`, then retain `CELL_METADATA_SHA` independently using
+    `shasum -a 256 "$ARCHIVE/sessions/$TRAIN_SESSION/session_metadata.json"`.
+    Step 38 reads these pinned bytes before launching Stage A. The standard
+    Task 7.52 card and RECORDED exit still belong to step 44.
     Gate-1 PASS alone is admitted. An early-ending session begins a new dataset/count; no
     hidden `--resume` changes to a checkpoint's training inputs. Repeat D-18 bytes arithmetic
     on actual saved data, and complete its immutable snapshot and backup.
@@ -2155,7 +2168,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     export VIEW_SHA='<receipt_sha256 from preparation>'
     if test -d "$VIEW/dataset"; then VIEW_ROOT="$VIEW/dataset"; else VIEW_ROOT="$TRAIN_ROOT"; fi
     uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --view-receipt "$VIEW/receipt.json" --view-receipt-sha256 "$VIEW_SHA" --backbone-sha256 "$BACKBONE_SHA" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed "$TRAIN_SEED"
-    EPISODES=$(uv run python -m kedalion.bringup.training_view verify --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --print-episodes --min-episodes 100) &&
+    EPISODES=$(uv run python -m kedalion.bringup.stage_a_coverage --dataset-root "$VIEW_ROOT" --session-dir "$ARCHIVE/sessions/$TRAIN_SESSION" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --cell-plan "$CELL_PLAN" --cell-plan-sha256 "$CELL_PLAN_SHA" --metadata-sha256 "$CELL_METADATA_SHA" --print-episodes) &&
       uv run python -m kedalion.lerobot_adapters.local_act_train train --expect "$BACKBONE_SHA" -- --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$VIEW_ROOT" "--dataset.episodes=[$EPISODES]" --dataset.eval_split=0 --batch_size=8 --steps="$TRAIN_STEPS" --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed="$TRAIN_SEED"
     ```
 
@@ -5201,3 +5214,20 @@ ordering and public interfaces are unchanged. The original import-boundary tests
 remain in force.
 Green: all four original boundary tests and all 35 training-view tests passed. The
 single-episode test patches the version at its new adapter home.
+
+### Stage A collection · verify ten PASS episodes in each of the ten declared cells
+
+The original episode-total guard admitted 100 PASS episodes from a single placement.
+Step 34 now records the owner's prospective ten-cell plan pin and observed original
+episode IDs. Step 38 joins the verified training view to those observations, exact
+sidecars, lock and ledger, and tests the existing design 3.14 / Table 4a minimum
+per cell. An imbalanced fixture reported nine shortfalls and returned no training
+IDs. The balanced control kept 100 of 101 original episodes. The read-only check
+uses Task 7.52 sources and leaves the step-44 exit slot available. Time of plan
+custody and actual placement remain owner attestations.
+
+Red/green: 14 failures to 14 passes, two failing custody cases to 17 passes,
+and one failing normal-handoff case to six passes. The prior command assertion
+used total count as the Stage A criterion; verification now also requires the
+existing per-cell minimum. The Table 4c minimum and filter assertions are retained.
+[Coverage inputs and commands](../protocols/stage-a-cell-coverage.md)
