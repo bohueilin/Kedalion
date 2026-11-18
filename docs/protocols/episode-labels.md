@@ -69,3 +69,7 @@ distinct teleoperator processor the saved coordinate was 21. Read the pilot's
 original episodes to learn how often and how far these signals differ on the
 bench. The follower return is a software observation; perception of actual
 position and task outcome requires separate evidence. D-G remains an owner choice.
+
+To report these gaps across the reviewer-kept Task 7.39 pilot, use the
+[pilot action-gap report](pilot-label-gaps.md). It preserves original episode
+identity and separately reports the subset still admitted by the latest ledger.

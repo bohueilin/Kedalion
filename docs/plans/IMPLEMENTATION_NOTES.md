@@ -5448,3 +5448,16 @@ padding already matched. Four independent verifier controls passed. This was
 a private CPU experiment with zero workers; production training is unchanged.
 The reader-route test was red with one failure and three passes, then passed
 all four. [Training reproducibility study](../protocols/native-training-reproducibility.md)
+
+### Pool the pilot's original action evidence with the correct denominators
+
+The read-only report joins the sealed Task 7.39 reviewer decisions, current ledger,
+original-numbered dataset, known raw sidecars and actual Gate 1 conversions.
+Reviewer-kept and currently admitted populations have separate frame counts,
+per-motor RMS, nonzero counts, and peak episode/global index. In the generated
+integration, ten kept episodes contained 38 frames. Withdrawing a two-frame
+episode reduced current admissions to 36 frames and removed the 4-degree peak.
+Unequal episode lengths retain their actual weight. Red: 11 failures and one
+optional skip. Green: 13 passed and one skipped in base Python, all 14 passed
+with locked PyArrow. No threshold, training target or D-G decision changed.
+[Kept-pilot action evidence](../protocols/pilot-label-gaps.md)
