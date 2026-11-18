@@ -4764,3 +4764,14 @@ and collision-box corners require a physical correspondence that software cannot
 Red: 14 failed with the module absent, then 2 lineage failures and 1 empty-source failure.
 Green: 21 targeted tests passed. Ruff passed. The existing cage gate and the owner's
 margin decision retain their prior behavior. [Landmark witness](../protocols/cage-witness.md)
+
+### F30 · separate the four latency measurements
+
+The view binds the named rollout, checkpoint and camera sources. It reports loop
+completion, host snapshot age per camera, compatible timed policy-forward samples, and
+available rolling-QR observations, each with its own scope and denominator. Unknown
+consumed-frame identity, display dwell and glass-to-host uncertainty remain explicit.
+Historical summaries without checkpoint/warmup provenance cannot establish a slot's
+inference distribution. No end-to-end tail or servo time is inferred. Red: 13 failures
+before the module. Green: 14 tests passed, including the CLI and observer digest.
+Scoped Ruff passed. [Latency components](../protocols/latency-components.md)
