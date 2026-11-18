@@ -4687,3 +4687,14 @@ refill can leave the preceding queue in place. Empty queue ticks carry null and
 cleanup ticks omit the field. Combine the marker with the actual send and guard flags
 before counting actions. Red: 1 failed / 18 passed. Green: 19 policy feed tests passed.
 Scoped lint and format passed. This addition changes telemetry only.
+
+### F30 · report command changes at chunk boundaries
+
+The report binds each supplied launcher and original rollout sidecar by digest. It
+compares the largest absolute first and second differences at a selected queue change
+with the within-chunk nearest-rank p99 per joint and checkpoint. It separates raw goals
+from sent goals and gripper units from arm degrees. HOLD, gaps, historical missing
+markers and slot boundaries cannot create a seam or contaminate the baseline. The
+analyst labels the inference backend. Red: 14 failed before the implementation; the
+initial implementation also exposed a wrong import. Green: 14 passed. Scoped Ruff
+lint and format passed. [Chunk comparisons](../protocols/chunk-seams.md)
