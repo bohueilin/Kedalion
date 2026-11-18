@@ -29,6 +29,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from kedalion.evidence.sidecar_bus import RawBusEvidence
 from kedalion.gates.episode_qa import (
     BusRead,
     CameraTick,
@@ -101,7 +102,19 @@ def gate1_ticks(
     """One SidecarTick per raw tick of one episode, renumbered 0..n-1."""
     ticks: list[SidecarTick] = []
     last_seq: dict[str, int] = {}
-    for index, raw in enumerate(_complete(raw_ticks)):
+    rows = _complete(raw_ticks)
+    current = any("poll_cadence_ticks" in raw for raw in rows)
+    cadence = None
+    for index, raw in enumerate(rows):
+        if current:
+            evidence = RawBusEvidence.model_validate(raw)
+            if evidence.poll_cadence_ticks is None:
+                raise ValueError(f"tick {index}: missing polling cadence in current episode")
+            if cadence is not None and evidence.poll_cadence_ticks != cadence:
+                raise ValueError(f"tick {index}: polling cadence changes within episode")
+            cadence = evidence.poll_cadence_ticks
+            if reason := evidence.coverage_error():
+                raise ValueError(f"tick {evidence.tick}: {reason}")
         frames = {}
         for name in cameras:
             stamp_ns, seq = raw[f"t_cam_{name}"], raw[f"cam_{name}_seq"]

@@ -4903,3 +4903,14 @@ that provenance. Historic results with only summaries remain unaudited at sample
 Red: 6 failures, 1 passed. Green: 7 rank/compatibility tests and 26 timing, Gate 1 and
 forward/view regressions passed. The single-pose study's ten raw series were reanalyzed
 and retain their p99s. A separate archived correction supplies p99.9. [Latency](../protocols/latency-components.md)
+
+### Gate 1 · require complete current bus evidence before episode admission
+
+A production-shaped 12-motor fixture showed that deleting an entire scheduled register
+group or packet replies could still produce a PASS. Gate 1 now checks due groups,
+actual poll attempts and complete reply keys before converting cadence-stamped rows.
+The replay scorer shares the coverage rules. Fully unstamped historical raw files
+retain the older projection, whose register coverage cannot be established retrospectively.
+The earlier small fake now explicitly represents that legacy archive shape; its original
+behavioral assertions remain. Red: 14 failed and 3 controls passed. Green: all 18 and
+126 related regression tests passed. Scoped Ruff passed; no gate threshold changed.

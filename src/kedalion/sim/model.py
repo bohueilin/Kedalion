@@ -18,9 +18,9 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
+from kedalion.evidence.sidecar_bus import MOTOR_NAMES as MOTORS
+
 TIMESTEP_S = 1.0 / 300.0  # Table 9 "Pins": 1/300 s = 10 substeps at 30 Hz
-# LeRobot motor names in qpos order = so101.xml joint names (Table 9 "Model of record").
-MOTORS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 TABLE_GEOM = "table"
 TBD = "TBD-measure"
 _PLANE_GRID_M = 0.05  # rendering-only grid spacing, copied from Menagerie scene.xml's floor plane

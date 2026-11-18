@@ -26,7 +26,12 @@ def record(tmp_path, fake_bimanual, step_clock, ticks=4, frames=True):
         robot.get_observation()
         robot.send_action({"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 10.0})
     robot.close_sidecar()
-    return [json.loads(line) for line in path.read_text().splitlines()], robot
+    # Recreate the historical projection from the two-motor, one-register fixture.
+    # test_gate1_bus_coverage exercises the cadence-stamped full bimanual writer.
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    for row in rows:
+        del row["poll_cadence_ticks"]
+    return rows, robot
 
 
 def meta_fields(robot, **extra):

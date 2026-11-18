@@ -11,30 +11,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from kedalion.sim.model import MOTORS
+from kedalion.evidence.sidecar_bus import MOTOR_NAMES, RawBusEvidence
+from kedalion.evidence.sidecar_bus import REPLIES as REPLIES
+from kedalion.evidence.sidecar_bus import TELEMETRY as TELEMETRY
 
-JOINTS = {f"{arm}_{name}.pos" for arm in ("left", "right") for name in MOTORS}
-REPLIES = {f"{arm}/{name}" for arm in ("left", "right") for name in MOTORS}
-# Sidecar v1 records this batch together (Table 2 addresses 62, 63 and 69).
-TELEMETRY = {"Present_Temperature", "Present_Voltage", "Present_Current"}
+JOINTS = {f"{arm}_{name}.pos" for arm in ("left", "right") for name in MOTOR_NAMES}
 PHASE = {"TELEOP_RECORD": "record", "SHADOW": "record", "AUTONOMOUS_SUPERVISED": "rollout"}
 Raw = Mapping[str, Any]
 Count = Annotated[int, Field(ge=0)]
-Byte = Annotated[int, Field(ge=0, le=255)]
 
 
-class _PollCadence(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    status: int = Field(gt=0)
-    telemetry: int = Field(gt=0)
-
-
-class _Tick(BaseModel):
-    model_config = ConfigDict(strict=True, allow_inf_nan=False)
-
-    tick: Count
+class _Tick(RawBusEvidence):
     episode_index: Count
     phase: str
     t_bus_read_start: Count
@@ -47,11 +36,6 @@ class _Tick(BaseModel):
     clamped: list[str]
     flags: list[str]
     read_error: str | None
-    status_byte: dict[str, Byte] | str | None
-    packet_error: dict[str, Byte]
-    telemetry: dict[str, dict[str, int] | str] | None
-    poll_attempted: bool | None = None
-    poll_cadence_ticks: _PollCadence | None = None
     replay_state: str | None = None
     replay_restart: bool = False
 
@@ -94,24 +78,7 @@ class _Tick(BaseModel):
             return "bus_error"
         if self.t_send_end is None:
             return "no_send"
-        has_status, has_telemetry = self.status_byte is not None, self.telemetry is not None
-        has_poll = has_status or has_telemetry
-        periods = self.poll_cadence_ticks
-        if periods is not None:
-            expected = self.tick % periods.status == 0, self.tick % periods.telemetry == 0
-            if (has_status, has_telemetry) != expected or self.poll_attempted is None:
-                return "incomplete_replies"
-        elif self.tick == 0 and has_status != has_telemetry:
-            # Both independent positive periods divide zero, even in legacy sidecars.
-            return "incomplete_replies"
-        if self.poll_attempted is not None and self.poll_attempted != has_poll:
-            return "incomplete_replies"
-        if self.telemetry is not None and self.telemetry.keys() != TELEMETRY:
-            return "incomplete_replies"
-        replies = [self.packet_error, *(self.telemetry or {}).values()]
-        if self.status_byte is not None:
-            replies.append(self.status_byte)
-        if any(values.keys() != REPLIES for values in replies):
+        if self.coverage_error() is not None:
             return "incomplete_replies"
         if self.replay_state is not None and self.replay_state != recording_mode:
             return "outside_recording_state"

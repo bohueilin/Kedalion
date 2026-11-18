@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -23,6 +24,7 @@ from kedalion.bringup.gate1_sidecar import (
 )
 from kedalion.gates.episode_qa import EpisodeQAConfig, fill_pilot_thresholds
 from kedalion.gates.verdicts import Gate1Verdict
+from kedalion.lerobot_adapters.feetech_bus import SO101_MOTORS
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 
 REPO = Path(__file__).resolve().parents[3]
@@ -46,10 +48,39 @@ class Control:
         self._value = value
 
 
-def record_episode(tmp_path, fake_bimanual, step_clock, baseline=True, ticks=60):
+def record_episode(
+    tmp_path, fake_bimanual, step_clock, baseline=True, ticks=60, periods=(FPS, FPS)
+):
     """SidecarRobot over the fakes: 60 ticks at 30 fps, shoulder_pan moves 20 deg then holds."""
+
+    # Exercise the writer's readRx hook just as GroupSyncRead does for both six-motor buses.
+    class Bus:
+        def __init__(self):
+            self.motors = {name: SimpleNamespace(id=i) for name, i in SO101_MOTORS.items()}
+            self.packet_handler = SimpleNamespace(readRx=lambda *_: ([0], 0, 0))
+
+        def sync_read(self, register, **kwargs):
+            for motor in self.motors.values():
+                self.packet_handler.readRx(None, motor.id, 1)
+            value = {"Present_Temperature": 31, "Present_Voltage": 121}.get(register, 0)
+            return dict.fromkeys(self.motors, value)
+
+    fake_bimanual.left_arm.bus, fake_bimanual.right_arm.bus = Bus(), Bus()
+    original = fake_bimanual.get_observation
+
+    def observe():
+        for arm in (fake_bimanual.left_arm, fake_bimanual.right_arm):
+            arm.bus.sync_read("Present_Position")
+        return original()
+
+    fake_bimanual.get_observation = observe
     step_clock.step = STEP_NS
-    robot = SidecarRobot(fake_bimanual, 1, FPS, ["Present_Temperature"], clock=step_clock)
+    robot = SidecarRobot(
+        fake_bimanual,
+        *periods,
+        ["Present_Temperature", "Present_Voltage", "Present_Current"],
+        clock=step_clock,
+    )
     if baseline:
         robot.read_telemetry()
     step_clock.now += (BASELINE_S + 1) * NS_PER_S
