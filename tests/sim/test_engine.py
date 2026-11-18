@@ -12,6 +12,7 @@ def test_engine_record_names_the_loaded_engine():
     assert record["mujoco_version"] == mujoco.__version__
     assert record["mj_version_string"] == mujoco.mj_versionString()
     assert record["mujoco_distributions"]
+    assert len(record["mujoco_distributions"]) == 1
     assert record["mujoco_distributions"] == sorted(record["mujoco_distributions"])
     assert record["python"] == platform.python_version()
     assert record["platform"] == platform_label()

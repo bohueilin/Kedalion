@@ -42,7 +42,10 @@ def write_session_provenance(
             versions[package] = version(package)
         except PackageNotFoundError:
             versions[package] = None
+    from kedalion.sim.engine import engine_record
+
     packet = capture(root, session, session_id, authorization, versions)
+    packet["env"]["engine"] = engine_record()
     packet["captured_at_utc"] = utc_now()
     if not auth.issued_at <= packet["captured_at_utc"] < auth.expires_at:
         raise ValueError("HW_SESSION is outside its authorization interval at capture")

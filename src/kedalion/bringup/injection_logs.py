@@ -381,7 +381,11 @@ def record_row(
         work = Path(chunk_work_dir)
         chunk = chunk_rows(read_ticks(work / "trials.jsonl"))
         count = row3_missed(rows, chunk, thresholds)
-        summary |= {"jog_trials": len(rows), "chunk_trials": len(chunk)}
+        summary |= {
+            "jog_trials": len(rows),
+            "chunk_trials": len(chunk),
+            "jog_replay_inputs": setup.inputs,
+        }
         files |= {f"chunk_{f.name}": f for f in sorted(work.iterdir()) if f.is_file()}
         rows = rows + chunk
     summary |= {"trials": len(rows), "missed": count}

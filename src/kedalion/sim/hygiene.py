@@ -8,7 +8,7 @@ from typing import Annotated, Any
 import mujoco
 from pydantic import BaseModel, BeforeValidator, ConfigDict
 
-from kedalion.sim.engine import platform_label
+from kedalion.sim.engine import engine_record
 from kedalion.sim.model import (
     TIMESTEP_S,
     TbdFloat,
@@ -68,9 +68,20 @@ def mass_audit(model: mujoco.MjModel, unit: str, settings: MassAuditSettings) ->
     )
 
 
+def _flag_names(value, enum, prefix: str) -> list[str]:
+    # The enums also expose a count sentinel, which is not an option bit.
+    return sorted(
+        name
+        for name, bit in enum.__members__.items()
+        if name.startswith(prefix) and value & int(bit)
+    )
+
+
 def provenance(model: mujoco.MjModel, settings: ModelSettings) -> dict[str, Any]:
     """Fields Table 9 "Determinism and evidence" requires next to every sim output."""
+    engine = engine_record()
     return {
+        "engine": engine,
         "mujoco_version": mujoco.__version__,
         "model_xml": settings.xml,
         "xml_sha256": file_sha256(settings.xml),
@@ -80,7 +91,9 @@ def provenance(model: mujoco.MjModel, settings: ModelSettings) -> dict[str, Any]
         "cone": mujoco.mjtCone(model.opt.cone).name,
         "disableflags": int(model.opt.disableflags),
         "enableflags": int(model.opt.enableflags),
-        "platform": platform_label(),
+        "disableflags_names": _flag_names(model.opt.disableflags, mujoco.mjtDisableBit, "mjDSBL_"),
+        "enableflags_names": _flag_names(model.opt.enableflags, mujoco.mjtEnableBit, "mjENBL_"),
+        "platform": engine["platform"],
     }
 
 
@@ -94,7 +107,11 @@ def hygiene_report(settings: ModelSettings) -> dict[str, Any]:
     mujoco.mj_forward(model, data)  # model zero pose: so101.xml has no keyframes
     units = settings.mass_audit.scale_measured_kg
     audits = [mass_audit(model, unit, settings.mass_audit) for unit in units]
+    nativeccd_bit = getattr(mujoco.mjtDisableBit, "mjDSBL_NATIVECCD", None)
+    if nativeccd_bit is None:
+        raise ValueError("installed MuJoCo engine does not expose mjDSBL_NATIVECCD for hygiene")
     checks = {
+        "nativeccd_enabled": not bool(model.opt.disableflags & int(nativeccd_bit)),
         "xml_sha256_matches": file_sha256(settings.xml) == settings.xml_sha256,
         "zero_compile_warnings": True,  # load_arm raised otherwise
         "timestep_is_pinned": model.opt.timestep == TIMESTEP_S,

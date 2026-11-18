@@ -1,4 +1,4 @@
-Next: N10. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N11. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -1863,12 +1863,14 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     shoulder_pan.pos,shoulder_lift.pos,elbow_flex.pos,wrist_flex.pos,wrist_roll.pos,gripper.pos,x_m,y_m,z_m
     ```
 
-    Compute each residual with the identified unit map, first left then right:
+    Compute both residuals from the fresh measurements and frozen unit maps. Set
+    `MASS_BASE_REPORT` to the mass and base measurement report. The FK report records
+    the engine that evaluated both pose sets and the larger of the two residuals.
 
     ```sh
-    uv run python -c "import csv, sys; from kedalion.bringup.fk_check import gripper_points, max_residual_mm; from kedalion.sim.model import JointMapping, lerobot_to_model, load_arm, load_unit_maps; rows=list(csv.DictReader(open(sys.argv[1], encoding='utf-8'))); mapping=JointMapping.single(load_unit_maps('configs/sim/joint_mapping.yaml')[sys.argv[2]]); fk=gripper_points(load_arm('third_party/menagerie/robotstudio_so101/so101.xml'), [lerobot_to_model(r, mapping) for r in rows]); print(max_residual_mm(fk, [[float(r[a]) for a in ('x_m','y_m','z_m')] for r in rows]))" poses_left.csv left
-    uv run python -c "import csv, sys; from kedalion.bringup.fk_check import gripper_points, max_residual_mm; from kedalion.sim.model import JointMapping, lerobot_to_model, load_arm, load_unit_maps; rows=list(csv.DictReader(open(sys.argv[1], encoding='utf-8'))); mapping=JointMapping.single(load_unit_maps('configs/sim/joint_mapping.yaml')[sys.argv[2]]); fk=gripper_points(load_arm('third_party/menagerie/robotstudio_so101/so101.xml'), [lerobot_to_model(r, mapping) for r in rows]); print(max_residual_mm(fk, [[float(r[a]) for a in ('x_m','y_m','z_m')] for r in rows]))" poses_right.csv right
-    uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach poses_left.csv --attach poses_right.csv --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach <mass and base measurement report>
+    uv run python -m kedalion.bringup.fk_check --left poses_left.csv --right poses_right.csv > cage_acceptance.json &&
+    MAX_RESIDUAL_MM=$(uv run python -c "import json; print(json.load(open('cage_acceptance.json'))['max_residual_mm'])") &&
+    uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach cage_acceptance.json --attach poses_left.csv --attach poses_right.csv --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT" &&
     uv run kedalion exit record --criterion block1-06-cage-acceptance --threshold 15 --comparator '<=' --unit mm --label 'doc-stated appendix Table 9 kill criterion 1' --measured "$MAX_RESIDUAL_MM" --run-id block1-cage-1 --evidence-dir "$ARCHIVE/block1/cage"
     ```
 
@@ -4413,3 +4415,9 @@ Verification: 1523 passed, 2 deselected in 116.85s (0:01:56). Lint and format pa
 The data-card reader validates supplied ledger sidecar digests, session identities, JSON keys and finding records before reporting cell counts. A later withdrawn PASS counts as excluded. Counts for absent source data remain explicitly unavailable. The documented example is exercised through the normal producer. The targeted suite moved from 8 failures and 25 passes to 33 passes.
 
 Verification: 1532 passed, 2 deselected in 116.59s (0:01:56). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N10 — Record the engine behind simulation-derived evidence
+
+Replay inputs, session env, hygiene, row-3 jog/chunk and fresh cage-acceptance reports record the running engine. Hygiene retains flag values and names and checks the installed native CCD disable bit. Step 25 seals the actual residual report. Gripper-gap exact rederivation compares engine identities. Historical unit identification remains readable. A gap artifact without an engine record needs a fresh software measurement from the original sidecars for an exact freeze. RED: ten failures covering hygiene, replay, gap, cage capture and handoff, row 3 and session environment. GREEN: hygiene 6, replay 4, gap 5, FK/handoff 4, injection logs 16, selftest 16, record driver 17, engine 2 and earlier handoff 5 passed on the pinned engine.
+
+Verification: 1538 passed, 2 deselected in 121.25s (0:02:01). Lint and format passed. Public-text tree scan: 0 problems.

@@ -990,6 +990,9 @@ def thermal(args: argparse.Namespace) -> int:
 
 def cage_chunk(args: argparse.Namespace) -> int:
     """Row 3: seeded out-of-cage probe chunks through the policy process, G6's cage on."""
+    from kedalion.sim.engine import engine_record
+
+    engine = engine_record()
     block1, classes = _limits(args)
     robot, supervisor, guards, link, _, _ = _open(args, cage=True)
     seeds = [args.seed + k for k in range(block1.selftest.trials_per_kind)]  # logged per trial
@@ -1016,7 +1019,7 @@ def cage_chunk(args: argparse.Namespace) -> int:
         if feed is not None:
             feed.link.close()
         _close(robot, supervisor, link, None)
-    _append(Path(args.work_dir), trials)
+    _append(Path(args.work_dir), [trial | {"engine": engine} for trial in trials])
     return 0
 
 

@@ -44,9 +44,11 @@ def test_build_replay_checks_frames_and_names_its_inputs(tmp_path, full_turn_cal
     assert setup.cage_response(swung) == "HOLD"
     import mujoco
 
+    from kedalion.sim.engine import engine_record
     from kedalion.sim.hygiene import ModelSettings
 
     assert setup.inputs == {
+        "engine": engine_record(),
         "mujoco_version": mujoco.__version__,
         "menagerie_commit": ModelSettings.from_yaml("configs/sim/cage.yaml").menagerie_commit,
         "xml_sha256": _sha("third_party/menagerie/robotstudio_so101/so101.xml"),

@@ -21,3 +21,52 @@ def test_max_residual_mm():
     assert max_residual_mm(fk, [[0.0, 0.0, 0.003], [0.1, 0.012, 0.0]]) == pytest.approx(12.0)
     with pytest.raises(ValueError):
         max_residual_mm(fk, [[0.0, 0.0, 0.0]])
+
+
+def test_cage_acceptance_writes_residuals_and_engine_in_one_report(tmp_path, monkeypatch, capsys):
+    import csv
+    import json
+
+    from kedalion.bringup import fk_check, joint_map
+    from kedalion.sim.engine import engine_record
+    from kedalion.sim.hygiene import ModelSettings
+    from kedalion.sim.model import MOTORS
+
+    # Focus on the fresh pose calculation. Unit-map evidence is checked by its own tests.
+    seen = []
+    monkeypatch.setattr(
+        joint_map, "require_identified_unit", lambda root, side, unit: seen.append(side)
+    )
+    paths = {}
+    for side, mm in (("left", 3), ("right", 7)):
+        path = tmp_path / (side + ".csv")
+        paths[side] = path
+        with path.open("w", newline="") as out:
+            writer = csv.writer(out)
+            writer.writerow([*(m + ".pos" for m in MOTORS), "x_m", "y_m", "z_m"])
+            for pan in (-30, 0, 30):
+                degrees = [pan, 0, 0, 0, 0, 0]
+                (xyz,) = gripper_points(
+                    mujoco.MjModel.from_xml_path(str(XML)), [np.deg2rad(degrees)]
+                )
+                writer.writerow([*degrees, *(xyz + [0, 0, mm / 1000])])
+    assert fk_check.main(["--left", str(paths["left"]), "--right", str(paths["right"])]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert seen == ["left", "right"]
+    assert report["engine"] == engine_record()
+    settings = ModelSettings.from_yaml("configs/sim/cage.yaml")
+    assert report["xml_sha256"] == settings.xml_sha256
+    assert report["per_unit_max_mm"] == pytest.approx({"left": 3, "right": 7})
+    assert report["max_residual_mm"] == pytest.approx(7)
+
+
+def test_cage_handoff_seals_the_same_report_as_the_recorded_residual():
+    repo = XML.parents[3]
+    for name in ("docs/plans/IMPLEMENTATION_NOTES.md", "docs/protocols/commissioning.md"):
+        text = (repo / name).read_text()
+        assert (
+            "kedalion.bringup.fk_check --left poses_left.csv --right poses_right.csv"
+            " > cage_acceptance.json" in text
+        )
+        assert "--attach cage_acceptance.json" in text
+        assert "json.load(open('cage_acceptance.json'))['max_residual_mm']" in text

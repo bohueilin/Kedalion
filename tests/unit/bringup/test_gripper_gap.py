@@ -148,12 +148,25 @@ def demos(tmp_path, n=100, passed=100):
 
 
 def test_measure_then_freeze_writes_the_minimum_with_a_new_config_version(
-    root, calibrations, tmp_path
+    root, calibrations, tmp_path, monkeypatch
 ):
     evidence = tmp_path / "archive" / "gap"
     record, path, report = measure(root, demos(tmp_path), calibrations, evidence, "block1-gap-1")
     assert (record.outcome, path.name) == ("RECORDED", f"{CRITERION}.json")
     assert report["at"]["episode_index"] == 7 and len(report["episodes"]) == 100
+    from kedalion.bringup.joint_map import require_identified_unit
+    from kedalion.sim import engine
+    from kedalion.sim.model import load_unit_maps
+
+    with monkeypatch.context() as patched:
+        patched.setattr(engine, "platform_label", lambda: "other fixture machine")
+        # Earlier physical map observations still verify on this host.
+        for side, unit in load_unit_maps(root / MAPPING).items():
+            require_identified_unit(root, side, unit)
+        with pytest.raises(FreezeRefused, match=r"changed since: \['engine'\]"):
+            freeze_gap(root, evidence, "R. Roe")
+        assert json.loads(path.read_bytes())["outcome"] == "RECORDED"
+        assert not (root / FREEZE_LOG).exists()
     entry = freeze_gap(root, evidence, "R. Roe")
     cfg = CageConfig.from_yaml(root / CAGE)
     assert entry["version"] == ["cage-v0.1.0", "cage-v0.2.0"]

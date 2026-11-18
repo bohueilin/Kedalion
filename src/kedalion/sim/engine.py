@@ -21,7 +21,7 @@ def platform_label() -> str:
 
 
 def engine_record() -> dict[str, object]:
-    """The loaded engine; recorded for re-fitting sealed samples, compared by no consumer."""
+    """The loaded engine and host used for exact re-derivation of sim results."""
     return {
         "mujoco_version": mujoco.__version__,
         "mj_version_string": mujoco.mj_versionString(),

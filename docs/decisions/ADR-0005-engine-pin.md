@@ -41,8 +41,11 @@ Keep `mujoco==3.17.0` for handoff steps 1–44 (`docs/plans/IMPLEMENTATION_NOTES
 - Code reads the engine version from `mujoco.__version__`, never
   `importlib.metadata.version("mujoco")`: the owner's sim-only MuJoCo 4.0 review found that
   the latter raises `PackageNotFoundError` under the 4.0 `mujoco-core` distribution.
-- No consumer compares the recorded engine. `unit_binding` and `require_identified_unit` do
-  not include it, so a later engine change does not lock an identified unit out.
+- Exact re-derivation of the gripper-gap freeze compares the recorded engine with the
+  replay environment. A record that predates engine capture can still be read, but needs
+  a new measurement from its source sidecars for an exact-engine freeze.
+  `unit_binding` and `require_identified_unit` preserve the physical unit observation
+  across engine changes.
 - Any move to an exact `mujoco-core==4.0.x` pin happens only after handoff step 44, in its
   own owner-approved, hardware-free run with an engine witness. The witness runs seeded,
   corner, edge and near-threshold poses, the planted joint-map fixtures and every sealed

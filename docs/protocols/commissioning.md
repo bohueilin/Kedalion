@@ -226,11 +226,13 @@ built follower and the Task-1 replica; fill model.mass_audit.scale_measured_kg, 
 and measured base transform in configs/sim/cage.yaml. The configured mass-deviation bound
 reopens gravity estimates; the replica obeys S5. Measure at least three fresh FK acceptance
 poses per arm, export calibrated .pos and measured x_m/y_m/z_m into poses_left.csv and
-poses_right.csv, and run step 25's gripper_points/max_residual_mm commands with the frozen map.
-Use the larger fresh residual as MAX_RESIDUAL_MM, with no refit:
+poses_right.csv. The FK report records the engine used on both fresh pose sets and the
+larger residual. Set `MASS_BASE_REPORT` to the mass and base measurement report.
 
 ```sh
-uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach poses_left.csv --attach poses_right.csv --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT"
+uv run python -m kedalion.bringup.fk_check --left poses_left.csv --right poses_right.csv > cage_acceptance.json &&
+MAX_RESIDUAL_MM=$(uv run python -c "import json; print(json.load(open('cage_acceptance.json'))['max_residual_mm'])") &&
+uv run kedalion exit seal --evidence-dir "$ARCHIVE/block1/cage" --value max_residual_mm="$MAX_RESIDUAL_MM" --attach cage_acceptance.json --attach poses_left.csv --attach poses_right.csv --attach configs/sim/cage.yaml --attach configs/sim/joint_mapping.yaml --attach "$MASS_BASE_REPORT" &&
 uv run kedalion exit record --criterion block1-06-cage-acceptance --threshold 15 --comparator '<=' --unit mm --label 'doc-stated appendix Table 9 kill criterion 1' --measured "$MAX_RESIDUAL_MM" --run-id block1-cage-1 --evidence-dir "$ARCHIVE/block1/cage"
 ```
 

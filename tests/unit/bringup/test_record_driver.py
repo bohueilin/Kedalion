@@ -241,6 +241,9 @@ def test_adapter_provenance_requires_live_matching_authorization(tmp_path, monke
         tmp_path, session, "sess-1", auth, "R. Roe", "c" * 64
     )
     assert json.loads((session / "provenance.json").read_bytes()) == packet
+    from kedalion.sim.engine import engine_record
+
+    assert packet["env"]["engine"] == engine_record()
     assert packet["env"]["torch"] == "fixture-version"
     assert packet["captured_at_utc"] == "2026-01-01T12:00:00Z"
     for change in (

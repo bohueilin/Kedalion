@@ -19,6 +19,7 @@ from typing import Any
 import mujoco
 
 from kedalion.sim.cage import CageChecker, CageConfig
+from kedalion.sim.engine import engine_record
 from kedalion.sim.hygiene import ModelSettings
 from kedalion.sim.model import (
     JointMapping,
@@ -107,6 +108,7 @@ def build_replay(
     used = {unit: Path(calibrations[unit]) for unit in prefixes}
     placement |= {"payload_kg": payload}
     inputs = {
+        "engine": engine_record(),
         "mujoco_version": mujoco.__version__,
         "menagerie_commit": settings.menagerie_commit,
         "xml_sha256": file_sha256(settings.xml),

@@ -404,3 +404,26 @@ def test_row3_ends_when_the_policy_process_never_asks_for_the_probe(
             robot, supervisor, feed, GUARDS, [5], wait=wait, max_latency=1, n_actions=25
         )
     assert {s["left_shoulder_pan.pos"] for s in fake_bimanual.sent} == {0.0}  # never written
+
+
+def test_row3_chunk_keeps_engine_of_its_capture(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from kedalion.lerobot_adapters import selftest
+    from kedalion.sim.engine import engine_record
+
+    robot = SimpleNamespace(cage=lambda _: "OK", get_observation=lambda: {}, action_features=())
+    supervisor = SimpleNamespace(liveness=LIVENESS)
+    monkeypatch.setattr(
+        selftest, "_open", lambda *a, **kw: (robot, supervisor, {}, None, None, None)
+    )
+    monkeypatch.setattr(
+        selftest, "_stub_feed", lambda *a: SimpleNamespace(link=SimpleNamespace(close=lambda: None))
+    )
+    monkeypatch.setattr(
+        selftest, "_on_clock", lambda *a: [{"row": 3, "kind": "chunk", "missed": False}]
+    )
+    monkeypatch.setattr(selftest, "_close", lambda *a: None)
+    assert selftest.cage_chunk(SimpleNamespace(root=REPO, work_dir=tmp_path, seed=0)) == 0
+    assert json.loads((tmp_path / "trials.jsonl").read_bytes())["engine"] == engine_record()

@@ -293,3 +293,40 @@ def test_natural_slew_trial_cannot_credit_fk_reduction():
     assert len(rows) == 1
     assert rows[0]["reaction"] is None
     assert rows[0]["reaction_tick"] is None
+
+
+def test_row3_seals_the_engine_used_to_score_jogs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from kedalion.bringup.injection_logs import record_row
+    from kedalion.sim import replay_setup
+    from kedalion.sim.engine import engine_record
+
+    replay_inputs = {"engine": engine_record(), "menagerie_commit": "fixture model"}
+    setup = SimpleNamespace(inputs=replay_inputs, cage_response=lambda _: "OK")
+    monkeypatch.setattr(replay_setup, "build_replay", lambda *a, **kw: setup)
+    root = tmp_path / "repo"
+    for rel in ("tools/verify_bundle.py", DEFAULT_THRESHOLDS_PATH):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / rel, root / rel)
+    work = tmp_path / "chunk-work"
+    work.mkdir()
+    (work / "trials.jsonl").write_bytes(b"")  # legacy chunk work has no engine metadata
+    sidecar = tmp_path / "jogs.jsonl"
+    sidecar.write_text(json.dumps(tick(0)) + "\n")
+    evidence = tmp_path / "row3"
+    record, _ = record_row(
+        root,
+        3,
+        [sidecar],
+        evidence,
+        session_dir=tmp_path,
+        session_id="session",
+        supervising_human="Fixture",
+        run_id="row3-run",
+        chunk_work_dir=work,
+    )
+    assert record.outcome == "FAIL"  # short of the required trials
+    assert (
+        json.loads((evidence / "summary.json").read_bytes())["jog_replay_inputs"] == replay_inputs
+    )
