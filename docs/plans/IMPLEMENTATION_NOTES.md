@@ -5436,3 +5436,15 @@ These model observations leave F-04 open. The reader-routing test requiring
 the new session-progress and motion-mean links was red with one failure and
 three passes, then all four reader routes passed.
 [Project brief](CURRENT_STATE.md) · [PARK model scope](../protocols/park-path-study.md)
+
+### Trace the numerical divergence after an ordinary CPU training resume
+
+On the matched default-dropout synthetic runs, passive RNG snapshots first
+diverged when the resumed PyTorch data iterator consumed a base seed after
+loading the checkpoint. Restoring only the global CPU generator state across
+that constructor preserved the new iterator and recovered the uninterrupted
+weights, optimizer state, serialized RNG and step-two loss. Shuffled rows and
+padding already matched. Four independent verifier controls passed. This was
+a private CPU experiment with zero workers; production training is unchanged.
+The reader-route test was red with one failure and three passes, then passed
+all four. [Training reproducibility study](../protocols/native-training-reproducibility.md)
