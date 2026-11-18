@@ -4573,3 +4573,17 @@ unit tests include unequal segment lengths, the equality edge and complete absen
 Red: 14 failed before the scorer existed. Green: 14 passed. Targeted lint and format passed.
 The isolated staged candidate passed the full offline suite (1,650 passed, 2 deselected in
 121.90 s), lint, format, public-text tree scan and diff check.
+
+### D-V · predict arm motion from applied goals
+
+Two independent single-arm scenes use the pinned SO-101 plant and inherited actuators.
+Each starts from its measured pose with zero velocity. The goal at a grid step is the
+last completed write by that step's start. A read samples the last completed simulation
+step by the host observation end. Jaw state and commands enter the dynamics; the five
+body joints per arm enter the score. Bounded rollout buffers retain the solver warm start.
+The optional computational substep limit refuses a run that exceeds it.
+
+Synthetic tests compare the rollout against independent mj_step stepping with jitter,
+nonidentity maps, jaw commands, large clock epochs and multiple blocks. Future measured
+positions cannot correct an open-loop prediction. Red: 15 failed. Green: 15 passed;
+scoped Ruff lint and format passed. The study covers annotated free space only.
