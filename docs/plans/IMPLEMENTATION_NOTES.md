@@ -1,4 +1,4 @@
-Next: N11. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N12. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4421,3 +4421,9 @@ Verification: 1532 passed, 2 deselected in 116.59s (0:01:56). Lint and format pa
 Replay inputs, session env, hygiene, row-3 jog/chunk and fresh cage-acceptance reports record the running engine. Hygiene retains flag values and names and checks the installed native CCD disable bit. Step 25 seals the actual residual report. Gripper-gap exact rederivation compares engine identities. Historical unit identification remains readable. A gap artifact without an engine record needs a fresh software measurement from the original sidecars for an exact freeze. RED: ten failures covering hygiene, replay, gap, cage capture and handoff, row 3 and session environment. GREEN: hygiene 6, replay 4, gap 5, FK/handoff 4, injection logs 16, selftest 16, record driver 17, engine 2 and earlier handoff 5 passed on the pinned engine.
 
 Verification: 1538 passed, 2 deselected in 121.25s (0:02:01). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N11 — Skip distant bounded pairs in the simulation cage
+
+The vectorized sphere test omits a pair only when both radii are positive and the gap reaches the existing distance cap. Plane queries remain. A reference switch enables comparison. All 12 cage tests passed after 3 initial failures. Complete outputs matched on 2,000 seeded poses across two base transforms and four bisected boundary poses. On this Mac with MuJoCo 3.17.0, paired per-check medians were 375,833.5 ns for the reference and 97,833.5 ns with filtering. These are local CPU simulation observations.
+
+Verification: 1541 passed, 2 deselected in 118.54s (0:01:58). Lint and format passed. Public-text tree scan: 0 problems.

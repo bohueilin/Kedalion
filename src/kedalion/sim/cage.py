@@ -75,9 +75,11 @@ def _arm_of(body_name: str) -> tuple[str, str]:
 
 
 class CageChecker:
-    """check(qpos) writes qpos, zeroes qvel, runs mj_forward, then queries every cage pair."""
+    """check(qpos) queries cage distances after computing kinematics at qpos."""
 
-    def __init__(self, model: mujoco.MjModel, config: CageConfig) -> None:
+    def __init__(
+        self, model: mujoco.MjModel, config: CageConfig, *, prefilter: bool = True
+    ) -> None:
         self.model = model
         self.config = config
         self.data = mujoco.MjData(model)
@@ -113,6 +115,29 @@ class CageChecker:
         self._slow = {cls: config.slow_m(cls) for cls in self.classes}
         self._distmax = max(self._slow.values())
 
+        self.prefilter = prefilter
+        self._geom_a = np.asarray([a for _, a, _ in pairs], dtype=np.intp)
+        self._geom_b = np.asarray([b for _, _, b in pairs], dtype=np.intp)
+
+    def _distance_pairs(self):
+        if not self.prefilter:
+            return self._pairs
+        a, b = self._geom_a, self._geom_b
+        # Read the current bounds from the model, including any geometry edits.
+        radii = self.model.geom_rbound
+        plane = int(mujoco.mjtGeom.mjGEOM_PLANE)
+        bounded = (
+            (radii[a] > 0)
+            & (radii[b] > 0)
+            & (self.model.geom_type[a] != plane)
+            & (self.model.geom_type[b] != plane)
+        )
+        delta = self.data.geom_xpos[a] - self.data.geom_xpos[b]
+        gap = np.linalg.norm(delta, axis=1) - (radii[a] + radii[b])
+        # Unqueried pairs contribute distmax, already the initial class minimum.
+        keep = ~(bounded & (gap >= self._distmax))
+        return (self._pairs[i] for i in np.flatnonzero(keep))
+
     def geom_label(self, g: int) -> str:
         name = self.model.geom(g).name
         return name or f"{self.model.body(self.model.geom_bodyid[g]).name}#{g}"
@@ -128,7 +153,7 @@ class CageChecker:
         mins = dict.fromkeys(self.classes, self._distmax)
         violations: list[str] = []
         slow = False
-        for cls, a, b in self._pairs:
+        for cls, a, b in self._distance_pairs():
             dist = mujoco.mj_geomDistance(m, d, a, b, self._distmax, None)
             mins[cls] = min(mins[cls], dist)
             if dist < self._hold[cls]:

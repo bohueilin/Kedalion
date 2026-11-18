@@ -89,3 +89,55 @@ def test_arms_swung_together_go_slow_then_hold(two_arms, cage_config):
     assert hold.response == "HOLD"
     assert any(v.startswith("gripper_gripper:") for v in hold.violations)
     assert hold.min_distance_m["gripper_gripper"] < cage_config.hold_m("gripper_gripper")
+
+
+@pytest.mark.parametrize(
+    ("offset", "yaw"), [((0.0, -0.4, 0.0), 0.0), ((0.03, -0.38, 0.0), np.pi / 5)]
+)
+def test_sphere_prefilter_matches_all_pairs_at_seeded_and_boundary_poses(
+    so101_xml, cage_config, offset, yaw
+):
+    model = bimanual_model(so101_xml, offset, yaw)
+    reference = CageChecker(model, cage_config, prefilter=False)
+    filtered = CageChecker(model, cage_config, prefilter=True)
+    rng = np.random.default_rng(20261110)
+    poses = list(rng.uniform(model.jnt_range[:, 0], model.jnt_range[:, 1], (1000, model.nq)))
+    if yaw == 0:
+        # Bracket and bisect the jaw HOLD threshold and first contact. Include both sides.
+        for threshold in (cage_config.hold_m("gripper_gripper"), 0.0):
+            lo, hi = 0.45, 0.70
+
+            def clearance(angle):
+                return reference.check(_pan(angle)).min_distance_m["gripper_gripper"]
+
+            assert clearance(lo) > threshold >= clearance(hi)
+            for _ in range(32):
+                mid = (lo + hi) / 2
+                if clearance(mid) > threshold:
+                    lo = mid
+                else:
+                    hi = mid
+            poses.extend((_pan(lo), _pan(hi)))
+    for q in poses:
+        assert filtered.check(q) == reference.check(q)
+
+
+def test_prefilter_reduces_distance_calls_and_preserves_plane_pairs(
+    so101_xml, cage_config, monkeypatch
+):
+    import mujoco
+
+    model = bimanual_model(so101_xml, (0.0, -0.4, 0.0))
+    checker = CageChecker(model, cage_config)
+    original = mujoco.mj_geomDistance
+    calls = []
+
+    def observed(m, d, a, b, distmax, segment):
+        calls.append((a, b))
+        return original(m, d, a, b, distmax, segment)
+
+    monkeypatch.setattr(mujoco, "mj_geomDistance", observed)
+    checker.check(np.zeros(model.nq))
+    all_pairs = [(a, b) for _, a, b in checker._pairs]
+    assert 0 < len(calls) < len(all_pairs)
+    assert all(pair in calls for pair in all_pairs if checker.table_id in pair)
