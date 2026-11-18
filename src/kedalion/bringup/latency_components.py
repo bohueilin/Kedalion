@@ -40,13 +40,32 @@ def _regular_time(value):
     return value
 
 
+def _camera_names(tick):
+    return {
+        k.removeprefix("t_cam_") for k in tick if k.startswith("t_cam_") and k != "t_cam_snapshot"
+    }
+
+
+def _returned_matches(tick):
+    if "returned_frame_matches_snapshot" not in tick:
+        return None
+    matches = tick["returned_frame_matches_snapshot"]
+    if (
+        not isinstance(matches, dict)
+        or matches.keys() != _camera_names(tick)
+        or any(value is not None and type(value) is not bool for value in matches.values())
+    ):
+        raise ValueError("returned-frame identity flags must cover this tick's camera streams")
+    return matches
+
+
 def _slot_windows(ticks, index):
-    cameras = sorted(
-        {k[6:] for tick in ticks for k in tick if k.startswith("t_cam_") and k != "t_cam_snapshot"}
-    )
+    cameras = sorted({name for tick in ticks for name in _camera_names(tick)})
     loop, ages = [], {name: [] for name in cameras}
     loop_missing = Counter()
     missed = {name: Counter() for name in cameras}
+    returned_ages = {name: [] for name in cameras}
+    returned_missing = {name: Counter() for name in cameras}
     previous = None
     for n, tick in enumerate(ticks):
         if (
@@ -83,20 +102,38 @@ def _slot_windows(ticks, index):
             loop_missing["incomplete_write_evidence"] += 1
         else:
             loop.append((end - start) / NS_PER_MS)
+        matches = _returned_matches(tick)
         for name in cameras:
             stamp = _regular_time(tick.get("t_cam_" + name))
             if stamp is not None and snapshot is not None and stamp > snapshot:
                 raise ValueError(f"{name}: arrival stamp follows its snapshot")
-            if tick.get("read_error") is not None:
+            failed = tick.get("read_error") is not None
+            frame_proof = (
+                stamp is not None
+                and snapshot is not None
+                and HEX.fullmatch(str(tick.get(f"cam_{name}_hash", "")))
+            )
+            if failed:
                 missed[name]["failed_observation"] += 1
-            elif (
-                stamp is None
-                or snapshot is None
-                or not HEX.fullmatch(str(tick.get(f"cam_{name}_hash", "")))
-            ):
-                missed[name]["missing_frame_or_stamp"] += 1
-            else:
+            elif frame_proof:
                 ages[name].append((snapshot - stamp) / NS_PER_MS)
+            else:
+                missed[name]["missing_frame_or_stamp"] += 1
+
+            if matches is None:
+                returned_missing[name]["legacy_no_identity"] += 1
+            elif matches.get(name) is True:
+                if failed or not frame_proof or read is None or stamp > read:
+                    raise ValueError(
+                        f"{name}: matched returned frame conflicts with observation timing"
+                    )
+                returned_ages[name].append((read - stamp) / NS_PER_MS)
+            elif failed:
+                returned_missing[name]["failed_observation"] += 1
+            elif matches.get(name) is False:
+                returned_missing[name]["different_returned_array"] += 1
+            else:
+                returned_missing[name]["frame_identity_unavailable"] += 1
     return (
         {
             **_summary(loop),
@@ -106,7 +143,17 @@ def _slot_windows(ticks, index):
         },
         {
             "consumed_frame_identity": "unavailable",
-            "scope": "sidecar latest-frame snapshot after observation read",
+            "scope": "host returned observation and later latest-frame snapshot",
+            "returned_observation_window": "matched host arrival to wrapped observation return",
+            "policy_consumption_age_ms": None,
+            "returned_observation_age_by_camera": {
+                name: {
+                    **_summary(values),
+                    "ticks": len(ticks),
+                    "excluded": dict(returned_missing[name]),
+                }
+                for name, values in returned_ages.items()
+            },
             "camera_inventory": "names observed in the selected sidecar",
             "snapshot_age_by_camera": {
                 name: {**_summary(values), "ticks": len(ticks), "excluded": dict(missed[name])}

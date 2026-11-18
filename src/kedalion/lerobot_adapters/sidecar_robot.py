@@ -219,8 +219,9 @@ class SidecarRobot:
         finally:
             self._camera_freezes.pop(name)
 
-    def _camera_fields(self) -> dict[str, Any]:
+    def _camera_fields(self, observation: dict[str, Any] | None) -> dict[str, Any]:
         fields: dict[str, Any] = {}
+        matches: dict[str, bool | None] = {}
         for name, cam in self.cameras.items():
             with cam.frame_lock:
                 stamp, frame = cam.latest_timestamp, getattr(cam, "latest_frame", None)
@@ -230,10 +231,20 @@ class SidecarRobot:
             if stamp_ns is not None and stamp_ns != self._cam_last.get(name):
                 self._cam_seq[name] = self._cam_seq.get(name, 0) + 1
             self._cam_last[name] = stamp_ns
+            # LeRobot 0.6.1 read_latest returns this array by reference, and the
+            # bimanual follower forwards it unchanged. A newer publication may have
+            # replaced the array before this existing snapshot was taken.
+            returned = observation.get(name) if observation is not None else None
+            matches[name] = (
+                returned is frame
+                if returned is not None and frame is not None and stamp_ns is not None
+                else None
+            )
             fields[f"t_cam_{name}"] = stamp_ns
             fields[f"cam_{name}_seq"] = self._cam_seq.get(name, 0)
             fields[f"cam_{name}_hash"] = None if frame is None else frame_hash(frame, self._stride)
         fields["t_cam_snapshot"] = self._clock()
+        fields["returned_frame_matches_snapshot"] = matches
         return fields
 
     def _registers(self, register: str) -> dict[str, int] | str:
@@ -293,7 +304,7 @@ class SidecarRobot:
             "q_follower": None
             if obs is None
             else {k: float(v) for k, v in obs.items() if k.endswith(".pos")},
-            **self._camera_fields(),
+            **self._camera_fields(obs),
         }
         self._poll_attempted = False
         failed = error is not None

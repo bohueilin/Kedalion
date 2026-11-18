@@ -4848,3 +4848,15 @@ periods; both polls are always due at tick zero, while some later losses remain
 indistinguishable from an intentionally idle register. Red: 13 failures and 4 controls
 passed. Green: 17 focused tests and 100 segment, sidecar, timeout and CPU regressions
 passed. Scoped Ruff, diff and public text were clean. [Replay scorer](../protocols/replay-scorer.md)
+
+### Table 7d · attribute camera age to the actual returned array
+
+LeRobot 0.6.1 publishes an array and arrival stamp under the camera lock. The sidecar
+compares the array returned in the observation by identity at its existing snapshot.
+A match supports age at host observation return. If a newer frame arrived, equal
+pixels, a copy or an absent stamp cannot establish the same measurement. Snapshot
+age is reported separately; policy-subprocess consumption time remains unobserved.
+Red: 13 failures on the missing measurement, then 1 failure on an unstamped frame.
+Green: 14 focused and 58 regression tests passed. Scoped Ruff and public text passed.
+The fake counted locks and hashing and modeled publication during the read.
+[Latency components](../protocols/latency-components.md)
