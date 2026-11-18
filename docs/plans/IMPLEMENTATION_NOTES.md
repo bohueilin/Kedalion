@@ -1,4 +1,4 @@
-Next: N7. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N8 — audit session-end evidence rotation. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4395,3 +4395,9 @@ Verification: 1519 passed, 2 deselected in 113.47s (0:01:53). Lint and format pa
 The seal-grades command returned an OverflowError on a JSON integer beyond floating-point range. The existing numeric validator now returns its ordinary duration refusal, leaving the seal unwritten. test_grade_seal: 1 failed, 58 passed before the change and 59 passed afterward on the isolated base.
 
 Verification: 1520 passed, 2 deselected in 113.82s (0:01:53). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N7 — Classify loop timing by actual arrival and poll attempts
+
+The feed and acquisition wrapper record actual chunk arrivals, refill attempts and accepted requests, and Status/telemetry poll attempts, including a failed batch. Timing reports retain the request view and add actual arrival × poll classes with denominators, raw observations, nearest-rank p50/p99, and explicit unknown counts. Older retained rows can still be replayed. Regressions exercise delayed and rejected deliveries, a declined request, a failed poll, a suppressed action, cleanup and legacy rows. RED: policy feed 2 failed / 16 passed, evaluation bundle 1 failed / 55 passed. GREEN: policy feed 18 passed, evaluation bundle 56 passed, sidecar 22 passed using offline fakes.
+
+Verification: 1523 passed, 2 deselected in 115.13s (0:01:55). Lint and format passed. Public-text tree scan: 0 problems.

@@ -76,6 +76,18 @@ def next_rollout_sidecar(session_dir: Path) -> Path:
 TIMING_CLASSES = ("plain", "refill", "telemetry", "both")
 
 
+def _latency_classes(samples: dict[str, list[int]]) -> dict[str, Any]:
+    return {
+        name: {
+            "n": len(values),
+            "latency_ns": values,
+            "p50_ms": percentile_nearest_rank(values, 0.50) / 1e6 if values else None,
+            "p99_ms": percentile_nearest_rank(values, 0.99) / 1e6 if values else None,
+        }
+        for name, values in samples.items()
+    }
+
+
 def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """F-05, report-only: per-tick latency (t_loop_start to t_send_end, the same window as the
     v3 promotion sources) of one rollout's own sidecar, split by tick class: a refill request
@@ -84,12 +96,24 @@ def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     are kept so a verifier can rederive the nearest-rank tails. No gate reads this."""
     latency: dict[str, list[int]] = {name: [] for name in TIMING_CLASSES}
     unknown = {"no_refill_mark": 0, "no_telemetry_field": 0, "no_timing": 0}
+    arrival_classes = ("plain", "arrival", "poll", "both")
+    arrival_latency: dict[str, list[int]] = {name: [] for name in arrival_classes}
+    arrival_unknown = {"no_arrival_mark": 0, "no_poll_mark": 0, "no_timing": 0}
     for tick in ticks:
         start, end = tick.get("t_loop_start"), tick.get("t_send_end")
         refill = tick.get("refill_requested")
         if not all(type(v) is int for v in (start, end)) or end < start:
             unknown["no_timing"] += 1
-        elif not isinstance(refill, bool):
+            arrival_unknown["no_timing"] += 1
+            continue
+        arrival, poll = tick.get("chunk_arrived"), tick.get("poll_attempted")
+        if not isinstance(arrival, bool):
+            arrival_unknown["no_arrival_mark"] += 1
+        elif not isinstance(poll, bool):
+            arrival_unknown["no_poll_mark"] += 1
+        else:
+            arrival_latency[arrival_classes[arrival + 2 * poll]].append(end - start)
+        if not isinstance(refill, bool):
             unknown["no_refill_mark"] += 1
         elif "telemetry" not in tick:
             unknown["no_telemetry_field"] += 1
@@ -103,15 +127,8 @@ def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "percentile_method": "nearest-rank",
         "ticks": len(ticks),
         "unknown": unknown,
-        "classes": {
-            name: {
-                "n": len(values),
-                "latency_ns": values,
-                "p50_ms": percentile_nearest_rank(values, 0.50) / 1e6 if values else None,
-                "p99_ms": percentile_nearest_rank(values, 0.99) / 1e6 if values else None,
-            }
-            for name, values in latency.items()
-        },
+        "classes": _latency_classes(latency),
+        "arrival": {"unknown": arrival_unknown, "classes": _latency_classes(arrival_latency)},
     }
 
 
@@ -133,6 +150,10 @@ def timing_observations(ticks: Sequence[Mapping[str, Any]]) -> list[dict[str, An
         row["refill_requested"] = refill if isinstance(refill, bool) else None
         if "telemetry" in tick:
             row["telemetry"] = True if tick["telemetry"] is not None else None
+        for field in ("chunk_arrived", "poll_attempted"):
+            if field in tick:
+                value = tick[field]
+                row[field] = value if isinstance(value, bool) else None
         rows.append(row)
     return rows
 
@@ -162,6 +183,15 @@ def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = Non
         derived = rollout_timing(observations)
     except (AttributeError, TypeError):
         return ["retained timing observations are not tick rows"]
+    # N6 observed records carried neither the arrival view nor either of its markers.
+    if (
+        isinstance(timing, dict)
+        and "arrival" not in timing
+        and all(
+            "chunk_arrived" not in tick and "poll_attempted" not in tick for tick in observations
+        )
+    ):
+        derived.pop("arrival")
     if timing != derived:
         failures.append("cached timing differs from a recomputation over its observations")
     if sidecar_bytes is not None:

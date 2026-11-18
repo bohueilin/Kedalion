@@ -186,14 +186,19 @@ class PolicyFeed:
         action = self.queue.pop(tick)
         queued = self.queue.remaining(tick)
         requested = False
-        if queued <= self.refill_at and robot.liveness_reaction != Reaction.SKIP_INFERENCE:
+        attempt = queued <= self.refill_at and robot.liveness_reaction != Reaction.SKIP_INFERENCE
+        if attempt:
             stall_s = stall(queued) if stall is not None else 0.0
             requested = self.link.request(tick, self.payload(obs), stall_s, probe=probe)
             if requested and self._first_request is None:
                 self._first_request = tick
         mark = getattr(robot, "mark", None)  # F-05: the tick's timing class, report-only
         if mark is not None:
-            mark(refill_requested=requested)
+            mark(
+                refill_requested=requested,
+                refill_attempted=attempt,
+                chunk_arrived=delivery is not None,
+            )
         if action is None:
             robot.hold_tick()
         else:

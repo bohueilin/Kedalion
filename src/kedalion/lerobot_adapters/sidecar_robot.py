@@ -110,6 +110,7 @@ class SidecarRobot:
         self._camera_freezes: dict[str, tuple] = {}
         self.last_tick: dict[str, Any] | None = None
         self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
+        self._poll_attempted = False
         self._retries = retry_counter()
         self._tick_retries: dict[str, int] = {}
         self._tick_packet_errors: dict[str, int] = {}
@@ -239,6 +240,7 @@ class SidecarRobot:
         values: dict[str, int] = {}
         for arm, bus in arm_buses(self.inner).items():
             try:
+                self._poll_attempted = True
                 read = bus.sync_read(register, normalize=False, num_retry=1)  # D-K, design 3.5
             except _BUS_ERRORS as error:
                 return f"{type(error).__name__}: {error}"
@@ -288,6 +290,7 @@ class SidecarRobot:
             else {k: float(v) for k, v in obs.items() if k.endswith(".pos")},
             **self._camera_fields(),
         }
+        self._poll_attempted = False
         failed = error is not None
         tick["status_byte"] = (
             ("Skipped: observation read failed" if failed else self._registers("Status"))
@@ -298,6 +301,7 @@ class SidecarRobot:
         tick["telemetry"] = (
             self._telemetry(failed) if self._tick % self._telemetry_every == 0 else None
         )
+        tick["poll_attempted"] = self._poll_attempted
         tick["packet_error"] = dict(self._tick_packet_errors)
         if tick["telemetry"] is not None:
             self.telemetry_log.append((start, tick["telemetry"]))

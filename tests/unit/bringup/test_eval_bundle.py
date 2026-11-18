@@ -561,6 +561,29 @@ def timing_rows(bundle):
     return [json.loads(line) for line in (bundle / "rollout_timing.jsonl").read_text().splitlines()]
 
 
+def test_timing_without_new_markers_replays_old_report_and_counts_unknowns():
+    from kedalion.bringup.eval_bundle import rollout_timing, timing_failures, timing_observations
+
+    old = {"t_loop_start": 1, "t_send_end": 8, "refill_requested": False, "telemetry": None}
+    ticks = [old, old | {"chunk_arrived": False}, old | {"poll_attempted": True}, {}]
+    report = rollout_timing(ticks)
+    assert report["arrival"]["unknown"] == {"no_arrival_mark": 2, "no_poll_mark": 1, "no_timing": 1}
+    assert sum(v["n"] for v in report["arrival"]["classes"].values()) == 0
+    assert report == rollout_timing(timing_observations(ticks))
+
+    # N6 observed rows and cached bytes predate the arrival view.
+    n6_report = rollout_timing([old])
+    del n6_report["arrival"]
+    record = {
+        "timing_source": "OBSERVED",
+        "timing_observations": timing_observations([old]),
+        "timing": n6_report,
+    }
+    assert timing_failures(record) == []
+    record["timing_observations"][0].update(chunk_arrived=True, poll_attempted=False)
+    assert timing_failures(record)  # a marked stream cannot omit the new report
+
+
 def test_cached_timing_is_rederived_from_its_retained_observations(root):
     # Run 8 N6: the launcher retains the minimal per-tick observations it classified, so the
     # bundle and a standalone verifier recompute classes, denominators and tails from them.

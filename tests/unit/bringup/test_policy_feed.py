@@ -131,6 +131,63 @@ def test_each_fed_tick_records_whether_it_requested_a_refill(
     assert [t["tick"] for t in ticks if t["refill_requested"]] == link.requests == [0, 12]
 
 
+def test_arrival_timing_uses_delivery_tick_and_actual_poll(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.eval_bundle import rollout_timing, timing_observations
+    from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+
+    side = SidecarRobot(fake_bimanual, 5, 30, ["Present_Temperature"], clock=step_clock)
+    path = tmp_path / "rollout.jsonl"
+    side.open_sidecar(path, "rollout", 0)
+    robot, _, _, feed = session(tmp_path, side, policy_fakes)
+    steps = run(feed, robot, 5, stall=lambda _: 2.5 * SLOT / 1e9)
+    robot.get_observation()
+    robot.hold_tick()  # cleanup tick 5 polls Status, outside PolicyFeed
+    ticks = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [s.tick for s in steps if s.arrived is not None] == [3]
+    assert [t["tick"] for t in ticks[:5] if t["chunk_arrived"]] == [3]
+    assert ticks[0]["refill_requested"]
+    assert ticks[1]["refill_attempted"] and not ticks[1]["refill_requested"]
+    assert [t["tick"] for t in ticks if t["poll_attempted"]] == [0, 5]
+    assert "chunk_arrived" not in ticks[5]
+    timing = rollout_timing(ticks)
+    assert rollout_timing(timing_observations(ticks)) == timing
+    assert {k: v["n"] for k, v in timing["arrival"]["classes"].items()} == {
+        "plain": 3,
+        "arrival": 1,
+        "poll": 1,
+        "both": 0,
+    }
+    assert timing["arrival"]["unknown"]["no_arrival_mark"] == 1
+    assert timing["arrival"]["classes"]["both"]["p99_ms"] is None
+
+
+def test_refused_delivery_and_failed_poll_are_marked(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.eval_bundle import rollout_timing
+    from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+
+    side = SidecarRobot(fake_bimanual, 1, 30, ["Present_Temperature"], clock=step_clock)
+    path = tmp_path / "fault.jsonl"
+    side.open_sidecar(path, "rollout", 0)
+    robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    link.target = {"left_shoulder_pan.pos": 95.0, "left_gripper.pos": 10.0}
+    steps = run(feed, robot, 2)
+    assert steps[1].refused
+    fake_bimanual.left_arm.bus.fail = True
+    fake_bimanual.left_arm.bus.retries = 1
+    run(feed, robot, 1)
+    ticks = [json.loads(line) for line in path.read_text().splitlines()]
+    assert ticks[1]["chunk_arrived"] and ticks[1]["poll_attempted"]
+    assert ticks[2]["poll_attempted"] and isinstance(ticks[2]["status_byte"], str)
+    assert ticks[2]["t_send_end"] is None
+    report = rollout_timing(ticks)["arrival"]
+    assert report["classes"]["both"]["n"] == 1
+    assert report["unknown"]["no_timing"] == 1
+
+
 def test_a_stalled_policy_plays_the_chunk_out_then_holds_at_the_deadline(
     tmp_path, fake_bimanual, policy_fakes
 ):

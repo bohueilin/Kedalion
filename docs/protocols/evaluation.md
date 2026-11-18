@@ -170,6 +170,16 @@ these inputs until assembly completes. In a transported bundle, `verify_bundle_t
 recomputes the timing report from its retained tick observations. Older cached reports
 keep the LEGACY_CACHED label.
 
+Slot timing covers observation start through completion of the goal write. Pacing afterward
+falls outside that window. `classes` uses accepted refill requests and telemetry readings.
+The additional `arrival` view uses policy deliveries and actual Status or telemetry poll
+attempts, including a read that exhausts its retry. A delivery counts even if the chunk is
+stale or fails screening. A busy policy can reject a refill attempt while an earlier
+request is in flight. The sidecar records both the attempt and whether the link accepted it.
+Each view accounts for every tick through its four classes and its unknown-reason counts.
+Cleanup and legacy ticks without policy marks stay unknown. A suppressed send has no
+end timestamp. These reports do not affect the verdict.
+
 Promotion timing source (D-I): `selftest loop-bench` captures the hold-still stub through
 PolicyFeed using AUTONOMOUS registers/caps, the nominal limiter, cage, pedal, cameras and
 1 Hz Status/telemetry, with no leader reads. It is a bounded commissioning stub in
