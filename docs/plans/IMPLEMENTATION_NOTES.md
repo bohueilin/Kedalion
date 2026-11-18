@@ -5090,3 +5090,16 @@ row-6 scoring rule is preserved and independently checked. Software interpretati
 of a contact cannot establish relay state, distal power or settling. Red: 8 failures,
 then 1 projection and 1 reaction-window mismatch. Green: 14 new and 16 existing
 tests passed. [Host evidence](../protocols/row6-host-review.md)
+
+### Learning provenance · inventory the exact ACT processors and joint order
+
+An offline audit binds the selected model, policy configuration, both ordered
+processor pipelines and their referenced state files, plus the independently
+pinned dataset metadata used for feature order. The optional comparison reports
+component changes. The current HW_SESSION still binds the weights. A real local
+CPU ACT replay using generated images and untrained synthetic weights confirmed
+that changing the action normalization mean by one changed every returned
+coordinate by one with identical model bytes. Reversing the action names
+relabelled the outputs. These fixtures carry no claim about a learned policy.
+Red: 18 missing-module failures. Green: 20 inventory tests, 32 selection and
+15 training-membership tests passed. [Checkpoint artifacts](../protocols/checkpoint-artifacts.md)
