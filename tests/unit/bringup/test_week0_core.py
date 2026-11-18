@@ -40,6 +40,78 @@ def test_storage_row(root, monkeypatch, capsys):
     assert capsys.readouterr().out == "PASS exit/week0-02-storage-free-space.json free_gb=412.5\n"
 
 
+def storage_args(root, evidence, backup="backup volume", run_id="week0-st-1"):
+    return [
+        "storage",
+        "--root",
+        str(root),
+        "--evidence-dir",
+        str(evidence),
+        "--run-id",
+        run_id,
+        "--backup-target",
+        backup,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dataset", "backup", "run_id", "reason"),
+    [
+        ("", "backup volume", "week0-st-1", "HF_LEROBOT_HOME"),
+        ("   ", "backup volume", "week0-st-1", "HF_LEROBOT_HOME"),
+        ("regular-file", "backup volume", "week0-st-1", "directory"),
+        ("missing", "backup volume", "week0-st-1", "directory"),
+        ("dataset link", "", "week0-st-1", "backup"),
+        ("dataset link", "   ", "week0-st-1", "backup"),
+        ("dataset link", "backup volume", "invalid id", "run-id"),
+    ],
+)
+def test_invalid_storage_inputs_leave_evidence_name_available(
+    root, monkeypatch, dataset, backup, run_id, reason
+):
+    monkeypatch.chdir(root)
+    (root / "regular-file").touch()
+    (root / "data volume").mkdir()
+    (root / "dataset link").symlink_to(root / "data volume", target_is_directory=True)
+    monkeypatch.setenv("HF_LEROBOT_HOME", dataset)
+    measured_paths = []
+
+    def sample(path):
+        measured_paths.append(path.resolve())
+        return 130.0
+
+    monkeypatch.setattr(week0_core, "free_gb", sample)
+    evidence = root / "measurement"
+    with pytest.raises(SystemExit, match=reason):
+        week0_core.main(storage_args(root, evidence, backup, run_id))
+    assert measured_paths == []
+    assert not evidence.exists()
+    assert not (root / "exit").exists()
+
+    monkeypatch.setenv("HF_LEROBOT_HOME", "dataset link")
+    assert week0_core.main(storage_args(root, evidence)) == 0
+    assert measured_paths == [root / "data volume"]
+    assert json.loads((evidence / "storage.json").read_bytes())["backup_target"] == "backup volume"
+
+
+def test_storage_remeasurement_preserves_failure_and_stops_at_final_pass(root, monkeypatch):
+    monkeypatch.setenv("HF_LEROBOT_HOME", str(root))
+    samples = iter([99.0, 100.0, 101.0])
+    monkeypatch.setattr(week0_core, "free_gb", lambda path: next(samples))
+    assert week0_core.main(storage_args(root, root / "first")) == 1
+    criterion = "week0-02-storage-free-space"
+    row = root / "exit" / f"{criterion}.json"
+    first = row.read_bytes()
+    assert week0_core.main(storage_args(root, root / "second", run_id="week0-st-2")) == 0
+    assert (root / "exit" / "superseded" / f"{criterion}--1.json").read_bytes() == first
+    passed = row.read_bytes()
+    with pytest.raises(FileExistsError, match="passed row is final"):
+        week0_core.main(storage_args(root, root / "third", run_id="week0-st-3"))
+    assert not (root / "third").exists()
+    assert row.read_bytes() == passed
+    assert next(samples) == 101.0
+
+
 def test_codec_row_fails_until_frozen(root, capsys):
     argv = [
         "codec",

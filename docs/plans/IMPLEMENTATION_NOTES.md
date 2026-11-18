@@ -4489,3 +4489,24 @@ Integrated review found that a draft with an empty initial-condition pool could 
 Injected failures during the second file write and publication exposed partial results. The producer now stages all files in a private sibling directory, reserves the final path exclusively, and renames the complete directory into place. Tests cover corrected retry, cleanup and pre-existing empty destinations. A hard kill between reservation and rename can leave an empty reservation for owner inspection. RED: 2 failed / 20 passed. GREEN: all 22 CLI and 12 evaluation helper tests passed.
 
 Verification: 1581 passed, 2 deselected in 125.84s (0:02:05). Lint and format passed. Public-text tree scan: 0 problems.
+
+## Post-handoff maintenance
+
+### Week-0 row 02 — validate the storage inputs before sealing
+
+The storage command now checks that the configured dataset location is a nonblank, existing
+directory and that the backup destination has a nonblank name. An empty environment value
+previously resolved to the working directory. A regular file also names a filesystem for
+the free-space call. Either could supply a measurement unrelated to the intended dataset
+directory. Invalid run IDs and an already final PASS refuse before creating another bundle.
+The existing final-record check is still applied at publication.
+
+The CLI tests use synthetic free-space samples and temporary directories. They exercise
+correcting the inputs and retrying at the same fresh evidence path, relative symlinks with
+spaces, the 100 decimal GB threshold, retention of a previous FAIL and finality of PASS.
+Targeted RED: 8 failed, 2 passed. Targeted GREEN: 10 passed. Hardware procedures and
+the actual storage observation are ready for the owner, not executed. Checking the SSD
+identity, negotiated link and completed backup remains an owner observation.
+
+Full offline verification: 1,589 passed, 2 deselected in 119.32 s. Lint and format
+passed, and the public-text tree scan returned zero findings.

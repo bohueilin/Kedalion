@@ -7,20 +7,34 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from pathlib import Path
 
 from kedalion.bringup.config import Week0Config
 from kedalion.bringup.evidence import record_measurement, seal_measurement
 from kedalion.bringup.storage import CodecNotFrozen, free_gb, load_recording_config
 from kedalion.evidence.canonical import sha256_hex
+from kedalion.exit_criteria import RUN_ID_PATTERN, exit_record_path, load_exit_record
 
 
 def storage(args: argparse.Namespace) -> int:
     root = Path(args.root)
     cfg = Week0Config.from_yaml(root / "configs/bringup/week0.yaml").storage
-    if args.env_var not in os.environ:  # lerobot falls back to $HF_HOME/lerobot when unset
+    dataset = os.environ.get(args.env_var, "")
+    if not dataset.strip():  # Path("") would measure the current working directory
         raise SystemExit(f"export {args.env_var} (the dataset volume) before the storage row")
-    measured = free_gb(Path(os.environ[args.env_var]))
+    dataset_dir = Path(dataset)
+    if not dataset_dir.is_dir():
+        raise SystemExit(f"{args.env_var} must name an existing dataset directory")
+    if not args.backup_target.strip():
+        raise SystemExit("--backup-target must name the D-18 backup destination")
+    if not re.fullmatch(RUN_ID_PATTERN, args.run_id):
+        raise SystemExit(f"--run-id must match {RUN_ID_PATTERN}")
+    criterion = "week0-02-storage-free-space"
+    previous = exit_record_path(root, criterion)
+    if previous.exists() and load_exit_record(previous).outcome == "PASS":
+        raise FileExistsError(f"{previous.name} already PASS; a passed row is final")
+    measured = free_gb(dataset_dir)
     evidence = Path(args.evidence_dir)
     seal_measurement(
         evidence,
@@ -35,7 +49,7 @@ def storage(args: argparse.Namespace) -> int:
     record, path = record_measurement(
         root,
         evidence,
-        criterion="week0-02-storage-free-space",
+        criterion=criterion,
         threshold=cfg.min_free_gb,
         unit="GB",
         comparator=">=",
