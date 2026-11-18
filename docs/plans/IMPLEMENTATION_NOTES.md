@@ -5476,3 +5476,15 @@ controls reproduced the iterator RNG effect at three additional fixed seeds.
 The reader-route test was red with one failure and three passing cases before
 the study report, then all four cases passed.
 [Held-out imitation](../protocols/synthetic-imitation-study.md) · [Native replay](../protocols/native-training-reproducibility.md)
+
+### Test the simplest predictor for the held-out imitation benchmark
+
+A post-hoc comparator fixed the affine per-horizon model before its own fit,
+using the original ACT split, mask and whole-trajectory permutation. Across the
+same 456 valid held-out slots per coordinate, true-label ordinary least squares
+had lower MAE than ACT on both coordinates, 0.251479 degrees and 0.139670 jaw
+percentage points. Replacing held-out targets did not change the coefficients;
+a second numerical solver reproduced the predictions. This affirmative learning
+fixture cannot establish an advantage for a transformer on real manipulation.
+The reader route was red with one failure and four passes, then all five passed.
+[Controls and scientific scope](../protocols/synthetic-imitation-study.md)

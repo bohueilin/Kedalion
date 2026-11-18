@@ -36,3 +36,25 @@ planted overlapping trajectory ID was refused. The result establishes a
 learnable state-to-command relationship on this synthetic distribution. It
 leaves vision, grasping, bimanual handover, closed-loop stability and transfer
 to the real arms unmeasured.
+
+## A simpler comparator
+
+After seeing the ACT results, an analyst fixed a separate comparison using
+ordinary least squares per forecast horizon. It had the same present arm and
+jaw coordinates and an intercept. It used no trajectory identifier, future
+state or hidden slope. The three fits used 480, 456 and 432 valid training
+targets, respectively. The evaluation kept the original 456 held-out slots
+per coordinate.
+
+| Linear labels | Arm MAE in degrees | Jaw MAE in percentage points |
+| --- | ---: | ---: |
+| Original action rule | 0.251479 | 0.139670 |
+| Same whole-trajectory permutation as ACT | 11.617493 | 7.064928 |
+
+On this affine benchmark the simpler model achieved lower held-out error
+than ACT on both coordinates. At horizon zero it recovered the rule to within
+the rounding of the generated targets. An independent QR calculation agreed
+on predictions to within 4.98e-14 output units, and replacing every held-out
+label left the fitted coefficients unchanged. This comparator was selected
+after the ACT experiment. It establishes a baseline for this synthetic rule;
+choosing an architecture for vision, contact or the real task needs different evidence.

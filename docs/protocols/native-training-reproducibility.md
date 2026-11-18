@@ -32,3 +32,7 @@ same two rows at update two. The stock restart produced different weights,
 optimizer state and RNG; the private iterator control recovered all three
 byte for byte. This replication retains the same generated dataset, CPU stack,
 zero-worker setting and one post-restart update per seed.
+
+For a separate test of what the learner predicts on unseen data, including an
+affine comparator and a whole-trajectory label permutation, see the
+[held-out imitation study](synthetic-imitation-study.md).

@@ -56,6 +56,7 @@ DOCS = Path(__file__).resolve().parents[3] / "docs"
             ],
         ),
         ("protocols/commissioning.md", ["cage-witness"]),
+        ("protocols/native-training-reproducibility.md", ["synthetic-imitation-study"]),
     ],
 )
 def test_normal_reader_can_follow_existing_protocol_links(document, procedures):
