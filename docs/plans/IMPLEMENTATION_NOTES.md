@@ -1,4 +1,4 @@
-Next: N8 — audit session-end evidence rotation. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N9. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4401,3 +4401,9 @@ Verification: 1520 passed, 2 deselected in 113.82s (0:01:53). Lint and format pa
 The feed and acquisition wrapper record actual chunk arrivals, refill attempts and accepted requests, and Status/telemetry poll attempts, including a failed batch. Timing reports retain the request view and add actual arrival × poll classes with denominators, raw observations, nearest-rank p50/p99, and explicit unknown counts. Older retained rows can still be replayed. Regressions exercise delayed and rejected deliveries, a declined request, a failed poll, a suppressed action, cleanup and legacy rows. RED: policy feed 2 failed / 16 passed, evaluation bundle 1 failed / 55 passed. GREEN: policy feed 18 passed, evaluation bundle 56 passed, sidecar 22 passed using offline fakes.
 
 Verification: 1523 passed, 2 deselected in 115.13s (0:01:55). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N8 — Record the session-end sidecar rotation audit
+
+The rollout driver opens a separate PARK log at session end. SidecarRobot closes the rollout before opening the shutdown file exclusively. A synthetic collision still took the existing PARK path without appending shutdown rows to the rollout. A truncated JSONL tail refused before outcome construction. The rotation and truncation probes passed, as did 12 rollout-driver tests, 22 sidecar tests and the launcher record test. No state-machine or scoring change was required.
+
+Verification: 1523 passed, 2 deselected in 116.85s (0:01:56). Lint and format passed. Public-text tree scan: 0 problems.
