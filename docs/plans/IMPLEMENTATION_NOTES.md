@@ -4914,3 +4914,14 @@ retain the older projection, whose register coverage cannot be established retro
 The earlier small fake now explicitly represents that legacy archive shape; its original
 behavioral assertions remain. Red: 14 failed and 3 controls passed. Green: all 18 and
 126 related regression tests passed. Scoped Ruff passed; no gate threshold changed.
+
+### F-04 · reconstruct sampled cleanup geometry from retained sources
+
+The offline diagnostic binds the cleanup sidecar, matching transition log and
+contemporaneous setup by independent digests. It screens observed joint positions
+and completed goal writes separately and reports gaps, resends, terminal events and
+unobserved release. A TELEOP archive lacking the matching setup cannot support this
+reconstruction. The physical PARK decision, obstacle response and path between
+sampled positions remain open. Red: 13 failures on the missing module, followed by
+one uncovered terminal-timestamp case. Green: 14 passed with the production sidecar
+and transition writers on fakes. Scoped Ruff passed. [PARK diagnostic](../protocols/park-diagnostic.md)
