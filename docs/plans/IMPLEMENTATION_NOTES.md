@@ -5369,3 +5369,19 @@ cell equivalence unverified and does not pool training inputs. Red: 14 failures
 before the module existed. Green: 14 passed, including a withdrawn PASS, changed
 plan, mismatching sidecar, repeated session and all-quarantined session.
 [Progress across sessions](../protocols/session-cell-progress.md)
+
+### Replay the selected motion means from the original dense vectors
+
+The independent v2 view diagnostic sums the exact binary32 action and state
+values, then compares each selected episode's means with the saved Parquet
+means. It checks pinned source bytes, physical Arrow dtypes, frame membership
+and custody and prints differences at the original coordinate and denominator.
+No numeric tolerance or new admission rule was introduced. Red: 11 cases failed
+before the module existed; a later custody control failed with 11 passing.
+Green: 12 new and 35 adjacent training-view cases passed.
+
+Native LeRobot replay covered 11 frames and 24 coordinates. Nominal maximum
+absolute difference was 2.493e-7. Changing the selected first action mean by
++0.5 produced +0.5000001517209139 against the reconstructed source mean.
+Changing the excluded episode by +10 left the selected results unchanged.
+[Motion mean replay](../protocols/motion-mean-replay.md)

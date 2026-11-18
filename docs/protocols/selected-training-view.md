@@ -68,3 +68,7 @@ uv run --offline --locked --no-sync pytest tests/contract/test_native_training_v
 ```
 
 A base installation reports those three cases as skipped when LeRobot is absent.
+
+To check an archived per-episode mean with the underlying selected float32 motion
+coordinates, use the [independent motion mean replay](motion-mean-replay.md).
+It reports the actual discrepancy and arithmetic basis for each coordinate.
