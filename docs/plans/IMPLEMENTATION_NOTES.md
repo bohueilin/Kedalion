@@ -4709,3 +4709,13 @@ It leaves physical-stop-by-cause and the intervention tick ratio unavailable bec
 the runtime does not record those fields. Red: 13 failed, then 2 more failures for
 grading binding and e-stop attribution, then 1 for an invalid reason string. Green:
 16 tests passed. Ruff passed. [Intervention report](../protocols/intervention-report.md)
+
+### F30 · primary spectral smoothness statistic
+
+The numerical kernel computes spectral arc length from a uniformly sampled unfiltered
+speed signal with the Table 7d normalized magnitude and maximum frequency. It versions
+the FFT convention, segments movement around the documented relative-speed boundary,
+and distinguishes interior plateau peaks from censored endpoints. Synthetic impulse
+and rectangular-pulse tests compare with independently computed spectral results.
+Red: 8 missing-module failures. Green: all 8 targeted tests passed. Ruff passed.
+No pilot distribution or measured smoothness has been produced.
