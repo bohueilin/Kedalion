@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 from contextlib import suppress
 from pathlib import Path
 
@@ -157,6 +158,9 @@ def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Pa
         "reserved_at_utc": utc_now(),
         "status": "RESERVED",
     }
+    if getattr(args, "observe_clock", False):
+        reservation["clock_observation_requested"] = True
+        reservation["clock_observation_id"] = uuid.uuid4().hex
     try:
         with path.open("xb") as handle:  # O_EXCL: one reservation per slot, across processes
             handle.write(canonical_json_bytes(reservation) + b"\n")
@@ -176,6 +180,12 @@ def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Pa
 def _resolve_attempt(path: Path, **outcome: object) -> None:
     """Record how the reserved attempt ended; the file is replaced atomically, never removed."""
     payload = json.loads(path.read_bytes()) | outcome | {"resolved_at_utc": utc_now()}
+    if payload.get("clock_observation_requested") is True:
+        from kedalion.bringup.slot_clock import receipt_digest
+
+        payload["clock_observation_sha256"] = receipt_digest(
+            path.parent / f"slot_{payload['slot']:03d}.clock.json", payload["clock_observation_id"]
+        )
     scratch = path.with_name(path.name + ".tmp")
     scratch.write_bytes(canonical_json_bytes(payload) + b"\n")
     os.replace(scratch, path)
@@ -231,11 +241,17 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         return 2
     armed = evidence / "logs" / f"slot_{slot['order']:03d}.armed.json"  # read by kedalion_guarded
     guards = dict.fromkeys(sorted(LAUNCHER_GUARDS), True)
+    observation = (
+        {"clock_observation_id": json.loads(attempt.read_bytes())["clock_observation_id"]}
+        if getattr(args, "observe_clock", False)
+        else {}
+    )
     _write(
         armed,
         {
             "session_id": args.session_id,
             "slot": slot["order"],
+            **observation,
             "guards": guards,
             "authorization": authorization,
             "scope": {
@@ -259,6 +275,7 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
             f"--session-id={args.session_id}",
             f"--supervising-human={args.supervising_human}",
             f"--armed-guards={armed}",
+            *(["--observe-clock"] if getattr(args, "observe_clock", False) else []),
         ],
     )
     sidecar = next_rollout_sidecar(Path(args.session_dir))
@@ -440,6 +457,9 @@ def main(argv=None) -> int:
         "--promotion-verdict-file", required=True, help="verdict.json of the Gate 2 bundle"
     )
     r.add_argument("--hw-session", required=True, help="HW_SESSION authorization JSON (Table 8f)")
+    r.add_argument(
+        "--observe-clock", action="store_true", help="record the worker clock observation"
+    )
     r.add_argument("--root", default=".")
     r.set_defaults(func=run_slot)
     g = sub.add_parser("seal-grades")

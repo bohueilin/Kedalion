@@ -94,6 +94,7 @@ def clocked(
     computation_s: float,
     constraint_s: float,
     switch_interval_s: float,
+    on_policy: Callable[[bool], None] | None = None,
 ) -> tuple[Any, bool]:
     """Run fn(stop) on a time-constraint thread; return (its result, policy granted).
 
@@ -105,6 +106,8 @@ def clocked(
     def body() -> None:
         out["granted"] = time_constraint(period_s, computation_s, constraint_s)
         try:
+            if on_policy is not None:
+                on_policy(out["granted"])
             out["result"] = fn(stop)
         except BaseException as error:  # noqa: BLE001 (handed to the calling thread)
             out["error"] = error

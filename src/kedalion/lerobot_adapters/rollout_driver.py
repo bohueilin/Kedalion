@@ -178,6 +178,7 @@ def main(argv=None) -> int:
     parser.add_argument("--fps", type=int, required=True)
     parser.add_argument("--episode-time-s", type=float, required=True)
     parser.add_argument("--root", default=".")
+    parser.add_argument("--observe-clock", action="store_true")
     args = parser.parse_args(argv)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ.pop("HF_TOKEN", None)
@@ -207,6 +208,7 @@ def main(argv=None) -> int:
         "robot_type": inner.name,
         "action_names": list(dataset.features["action"]["names"]),
     }
+    observation = None
     n, policy = block1.policy_feed.n_action_steps, None
     try:
         with robot.link.paused():  # loading the checkpoint is a deliberate wait (D-08)
@@ -218,7 +220,9 @@ def main(argv=None) -> int:
         robot.connect()  # energize check, bring-up, ARM_AUTO (KedalionGuarded)
         from kedalion.lerobot_adapters.provenance import write_session_provenance
 
-        authorization = json.loads(Path(args.armed_guards).read_bytes())["authorization"]
+        armed_bytes = Path(args.armed_guards).read_bytes()
+        armed = json.loads(armed_bytes)
+        authorization = armed["authorization"]
         write_session_provenance(
             root,
             Path(args.session_dir),
@@ -240,18 +244,33 @@ def main(argv=None) -> int:
             payload=observation_payload(inner),
         )
         rt = block1.policy_feed
+        callback = _slot(robot, feed, dataset, args, loop_hz)
+        clock_options = {}
+        if args.observe_clock and armed.get("clock_observation_id") is None:
+            print("Clock observation unavailable: no observation ID from the launcher")
+        elif args.observe_clock:
+            from kedalion.bringup.slot_clock import WorkerObservation
+
+            observation = WorkerObservation(Path(args.armed_guards), armed_bytes)
+            callback = observation.wrap(callback)
+            clock_options["on_policy"] = observation.policy_result
         _, granted = clocked(
-            _slot(robot, feed, dataset, args, loop_hz),
+            callback,
             period_s=1.0 / loop_hz,
             computation_s=rt.computation_s,
             constraint_s=rt.constraint_s,
             switch_interval_s=rt.switch_interval_s,
+            **clock_options,
         )
         if not granted:  # design 3.5 and Table 5: the loop ran on a default thread
             print("NOT CLOCKED: the slot ran without the Mach time-constraint policy (Table 5)")
             return 3
     finally:
-        _finish(robot, policy, dataset)
+        try:
+            _finish(robot, policy, dataset)
+        finally:
+            if observation is not None:
+                observation.persist()
     return 0
 
 

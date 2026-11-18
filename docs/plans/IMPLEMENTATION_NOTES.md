@@ -5034,3 +5034,13 @@ versions and preserve the effective inputs. Earlier reports retain their origina
 digests and narrower provenance. Red: 20 failures, followed by two additional
 input-change failures. Green: 22 dedicated tests passed, with 36 map and cage
 regressions green. [Model input protocol](../protocols/stage0-model-inputs.md)
+
+### F-07 · retain the scheduler response and authorization timing for a slot
+
+The optional clock receipt records the worker's scheduling response and two host
+clock boundaries, bound to its unique attempt and armed source. The reconstruction
+distinguishes a code-3 return, a missing end, or an authorization expiring before
+or during the callback. The interval includes its PARK and excludes subsequent
+cleanup. Red: 9 failures, then 1 stale-identity failure and 4 missing/legacy
+failures. Green: 13 focused and 112 adjacent tests passed. Handling denial and
+expiry remains an owner decision. [Slot clock](../protocols/slot-clock.md)
