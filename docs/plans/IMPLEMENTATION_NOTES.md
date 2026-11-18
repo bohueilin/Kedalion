@@ -4621,3 +4621,13 @@ producer logs its telemetry batch, all three configured register names and the m
 results are required. Independent Status-only polling remains supported. Four new
 regressions failed before the change; all 64 segment tests passed after it. The
 in-memory producer test uses the shipped sidecar configuration. Ruff passed.
+
+### D-V · index annotations and archived source inputs
+
+The local index command enumerates real capture files, requires the owner's annotation
+for each declared session and saved episode (including an explicit empty list), hashes
+the bytes, and runs the study reader against the exact staged index before publishing
+it exclusively. It refuses an output inside the source archive, including a path with
+an outward symlink. Tests exercise refused, conflicting and interrupted publication.
+Red: 19 failed, then 1 failed / 19 passed on output containment. Green: 20 passed.
+Scoped Ruff lint and format passed. The index digest can be retained before scoring.
