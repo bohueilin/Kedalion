@@ -4561,3 +4561,15 @@ Owner handoff step 1 stays open. [Receipt protocol](../protocols/replay-residual
 Full offline check: 1,636 passed, 2 deselected in 122.06 s. Ruff lint passed, 359
 files passed its format check, the public-text tree scan found zero problems and the
 staged diff passed its whitespace check.
+
+### D-V · held-out replay residual scoring
+
+The scorer pools squared angular errors across all eligible held-out predictions for each
+of the ten body joints. Each segment's measured initial pose is excluded from the score.
+A segment contributes its actual number of predictions. Overlapping ticks, training
+sessions and non-finite coordinates refuse. Missing preregistered denominators yield
+INSUFFICIENT_EVIDENCE even when the partial result exceeds a threshold. The independent
+unit tests include unequal segment lengths, the equality edge and complete absence of data.
+Red: 14 failed before the scorer existed. Green: 14 passed. Targeted lint and format passed.
+The isolated staged candidate passed the full offline suite (1,650 passed, 2 deselected in
+121.90 s), lint, format, public-text tree scan and diff check.
