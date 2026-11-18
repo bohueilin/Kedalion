@@ -8,7 +8,6 @@ whole episode. The owner records the actual UTC session start and free-space ann
 
 from __future__ import annotations
 
-import math
 import re
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -19,12 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from kedalion.bringup.grade_seal import utc_instant
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
+from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
 from kedalion.experiments.spec import Sha256
 from kedalion.safety.translog import verify_transition_bytes
 from kedalion.sim.model import MOTORS
 from kedalion.sim.replay_prereg_freeze import verified_receipt
 from kedalion.sim.replay_residual_spec import ReplayResidualSpec, SessionId
-from kedalion.sim.replay_segments import JOINTS
 
 SOURCE_RULE = "session-archive-owner-free-space-v1"
 SEGMENT_RULE = "maximal-contiguous-eligible-v1"
@@ -238,96 +237,6 @@ def _connection(data: bytes, mode: str, started_at: str) -> _Connection:
     return _Connection(first["t_mono_ns"], last, changes, states)
 
 
-_FOLLOWUP = "replay_followup_hold_write"
-
-
-def _goals(value):
-    return (
-        isinstance(value, dict)
-        and value.keys() == JOINTS
-        and all(type(x) in (float, int) and math.isfinite(x) for x in value.values())
-    )
-
-
-class _Resend(_Strict):
-    """The exact action-only record emitted when a HOLD follows an already logged timeout."""
-
-    model_config = ConfigDict(allow_inf_nan=False)
-    a_raw: dict[str, float]
-    a_clamped: dict[str, float]
-    clamped: list[str]
-    flags: list[Literal["HOLD_FRAME_STALE"]]
-    t_send_start: int = Field(ge=0)
-    t_send_end: int = Field(ge=0)
-    read_retry_count: dict[str, int]
-
-
-def _attach_timeout_resend(previous, row, last_goal):
-    resend = _Resend.model_validate(row)
-    if (
-        _FOLLOWUP in previous
-        or type(previous.get("tick")) is not int
-        or not isinstance(previous.get("read_error"), str)
-        or not previous["read_error"].startswith("TimeoutError:")
-        or previous.get("flags") != ["READ_FAIL"]
-        or previous.get("q_follower") is not None
-        or previous.get("a_raw") != {}
-        or previous.get("a_clamped") != {}
-        or previous.get("t_send_end") is not None
-        or previous.get("t_send_start") is not None
-    ):
-        raise ValueError("anonymous write is not immediately preceded by a failed timeout read")
-    if (
-        resend.flags != ["HOLD_FRAME_STALE"]
-        or not _goals(last_goal)
-        or resend.a_clamped != last_goal
-        or (resend.a_raw and resend.a_raw.keys() != JOINTS)
-    ):
-        raise ValueError("timeout follow-up must resend the previously observed complete HOLD goal")
-    if resend.clamped != sorted(k for k, v in resend.a_raw.items() if v != last_goal[k]):
-        raise ValueError("timeout follow-up clamp attribution differs from the retained actions")
-    if (
-        any(v < 0 for v in resend.read_retry_count.values())
-        or resend.read_retry_count != previous.get("read_retry_count")
-        or type(previous.get("t_bus_read_end")) is not int
-        or not previous["t_bus_read_end"] <= resend.t_send_start <= resend.t_send_end
-    ):
-        raise ValueError("timeout follow-up retries or timestamps disagree with the failed read")
-    previous[_FOLLOWUP] = row
-
-
-def _observation_rows(rows):
-    """Keep the durable READ_FAIL and attach only a provable same-tick HOLD resend.
-
-    SidecarRobot flushes a failed read immediately. GuardedRobot can then return its
-    previous observation and resend its last goal. With no pending observation the
-    older sender writes an anonymous action line and advances the tick counter again.
-    The raw bytes remain bound to the study manifest.
-    """
-    observations = []
-    last_goal = None
-    for row in rows:
-        if _FOLLOWUP in row:
-            raise ValueError("raw sidecar contains a reserved replay field")
-        if "tick" in row:
-            if observations and _FOLLOWUP in observations[-1]:
-                before = observations[-1]
-                if (
-                    type(row["tick"]) is not int
-                    or row["tick"] <= before["tick"] + 1
-                    or type(row.get("t_bus_read_start")) is not int
-                    or row["t_bus_read_start"] < before[_FOLLOWUP]["t_send_end"]
-                ):
-                    raise ValueError("next observation overlaps the timeout HOLD resend")
-            if row.get("t_send_end") is not None:
-                last_goal = row.get("a_clamped")
-            observations.append(row)
-            continue
-
-        _attach_timeout_resend(observations[-1] if observations else {}, row, last_goal)
-    return observations
-
-
 def _episode(
     path: Path,
     ep: _Episode,
@@ -337,7 +246,7 @@ def _episode(
     last_episode_end: dict[str, int],
 ) -> BoundEpisode:
     stem = f"{prefix}_{ep.episode_index:06d}"
-    rows = _observation_rows(_rows(_bytes(path, ep.sidecar_sha256), "sidecar"))
+    rows = observation_rows(_rows(_bytes(path, ep.sidecar_sha256), "sidecar"))
     if ep.sidecar_sha256 in used:
         raise ValueError("reused sidecar bytes across replay episodes or sessions")
     used.add(ep.sidecar_sha256)
@@ -363,7 +272,7 @@ def _episode(
             b = row.get("t_bus_read_end")
         if type(a) is not int or type(b) is not int or a < 0 or b < a:
             raise ValueError("sidecar interval cannot be bound to a transition log")
-        intervals.append((a, row[_FOLLOWUP]["t_send_end"] if _FOLLOWUP in row else b))
+        intervals.append((a, row[FOLLOWUP]["t_send_end"] if FOLLOWUP in row else b))
     last = -1
     for bounds in ep.free_space_ticks:
         if len(bounds) != 2 or not (last < bounds[0] <= bounds[1]) or not set(bounds) <= observed:
@@ -389,8 +298,8 @@ def _episode(
         a, b = bisect_right(log.changes, start), bisect_right(log.changes, end)
         if "replay_state" in row or "replay_restart" in row:
             raise ValueError("raw sidecar contains a reserved replay state field")
-        if _FOLLOWUP in row:
-            send = bisect_right(log.changes, row[_FOLLOWUP]["t_send_start"])
+        if FOLLOWUP in row:
+            send = bisect_right(log.changes, row[FOLLOWUP]["t_send_start"])
             if send != b or not send or log.states[send - 1] != "HOLD":
                 raise ValueError("anonymous timeout resend falls outside the recorded HOLD state")
         if prior is not None and a != prior:

@@ -12,7 +12,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from kedalion.bringup import camera_latency
-from kedalion.bringup.intervention_report import _read_bound, _rows, _source_digests
+from kedalion.bringup.intervention_report import _read_bound, _rows, _slot_sources, _source_digests
+from kedalion.bringup.rollout_journal import normalize
 from kedalion.bringup.timing import ACT_FORWARD_SCOPE, NS_PER_MS, summarize
 from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
@@ -358,7 +359,7 @@ def latency_report(
         raise ValueError("requested slot is outside the ordered evaluation block")
     expected = rollouts[slot]
     launcher_file = f"rollouts/slot_{slot:03d}.json"
-    digests, _ = _source_digests(bundle)
+    digests, transition_steps = _source_digests(bundle)
     if launcher_file not in digests:
         raise ValueError("missing evaluation launcher source binding")
     launcher = strict_json_loads(
@@ -377,14 +378,13 @@ def latency_report(
         raise ValueError(
             "requested scope conflicts with the original launcher or evaluated episode"
         )
-    name, digest = launcher.get("sidecar"), launcher.get("sidecar_sha256")
-    ticks, index = [], None
-    if name is not None or digest is not None:
-        match = re.fullmatch(r"rollout_([0-9]+)\.jsonl", str(name))
-        if not match or name != f"rollout_{int(match[1]):06d}.jsonl":
-            raise ValueError("expected a canonical rollout sidecar filename")
-        index = int(match[1])
-        ticks = _rows(_read_bound(sessions_dir.resolve() / session, "sidecar/" + name, digest))
+    digest = launcher.get("sidecar_sha256")
+    sidecar, edge_bytes, index = _slot_sources(
+        launcher, sessions_dir.resolve(), transition_steps, slot, set()
+    )
+    ticks, journal = normalize(
+        _rows(sidecar) if sidecar is not None else [], edge_bytes, expected_episode=index
+    )
     loop, age = _slot_windows(ticks, index)
     return {
         "schema_id": "kedalion.slot-latency-components.v1",
@@ -398,8 +398,10 @@ def latency_report(
             "evaluation_sha256sums_digest": sha256sums_digest(bundle),
             "launcher_sha256": digests[launcher_file],
             "sidecar_sha256": digest,
+            **({"transitions_sha256": launcher.get("transitions_sha256")} if journal else {}),
         },
         "quantile_method": "nearest rank",
+        **({"rollout_journal": journal} if journal else {}),
         "L_loop": loop,
         "L_frame_age": age,
         "L_infer": _inference(inference, checkpoint),

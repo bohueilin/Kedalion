@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from kedalion.bringup import rollout_journal
 from kedalion.bringup.evaluation import hw_session_failure, schedule_failures
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, utc_instant, verify_grade_seals
@@ -132,7 +133,11 @@ def rollout_timing(ticks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-TIMING_SOURCES = ("OBSERVED", "LEGACY_CACHED")  # Run 8 N6; None when no sidecar was written
+TIMING_SOURCES = (
+    "OBSERVED",
+    "LEGACY_CACHED",
+    rollout_journal.SOURCE,
+)  # Run 8 N6; None when no sidecar was written
 
 
 def timing_observations(ticks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -162,7 +167,25 @@ def _sidecar_ticks(data: bytes) -> list[dict[str, Any]]:
     return [json.loads(line) for line in data.decode("utf-8").splitlines()]
 
 
-def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = None) -> list[str]:
+def _journal_observations(raw, transitions, sidecar_name):
+    match = re.fullmatch(r"rollout_([0-9]+)\.jsonl", sidecar_name or "")
+    expected_episode = int(match[1]) if match else None
+    rows, journal = rollout_journal.normalize(raw, transitions, expected_episode=expected_episode)
+    if journal and (match is None or sidecar_name != f"rollout_{expected_episode:06d}.jsonl"):
+        raise ValueError("sparse journal needs its rollout sidecar identity")
+    observations = timing_observations(rows)
+    if journal:
+        for row, obs in zip(rows, observations, strict=True):
+            if rollout_journal.MARK in row:
+                obs[rollout_journal.MARK] = row[rollout_journal.MARK]
+    return observations, journal
+
+
+def timing_failures(
+    record: Mapping[str, Any],
+    sidecar_bytes: bytes | None = None,
+    transitions_bytes: bytes | None = None,
+) -> list[str]:
     """Run 8 N6: does a launcher record's cached timing follow from its claimed observations?
 
     A record (or rollout_timing.jsonl row) with `timing_source` OBSERVED must hold the retained
@@ -177,11 +200,22 @@ def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = Non
             return ["sidecar bytes differ from the recorded sidecar SHA-256"]
         return []
     failures = []
-    if source != "OBSERVED" or not isinstance(observations, list):
+    if source not in ("OBSERVED", rollout_journal.SOURCE) or not isinstance(observations, list):
         return [f"timing source {source!r} without retained observations"]
     try:
         derived = rollout_timing(observations)
-    except (AttributeError, TypeError):
+        if source == rollout_journal.SOURCE:
+            journal = rollout_journal.journal_counts(observations)
+            transition_digest = record.get("transitions_sha256")
+            if journal["unverified"].get("no_transition_source"):
+                if transition_digest is not None:
+                    return ["unverified resend conflicts with bound transitions"]
+            elif not isinstance(transition_digest, str) or not re.fullmatch(
+                r"[0-9a-f]{64}", transition_digest
+            ):
+                return ["normalized timing lacks a valid transition source digest"]
+            derived["rollout_journal"] = journal
+    except (AttributeError, TypeError, ValueError):
         return ["retained timing observations are not tick rows"]
     # N6 observed records carried neither the arrival view nor either of its markers.
     if (
@@ -197,10 +231,24 @@ def timing_failures(record: Mapping[str, Any], sidecar_bytes: bytes | None = Non
     if sidecar_bytes is not None:
         if record.get("sidecar_sha256") != sha256_hex(sidecar_bytes):
             failures.append("sidecar bytes differ from the recorded sidecar SHA-256")
-        elif canonical_json_bytes(
-            timing_observations(_sidecar_ticks(sidecar_bytes))
-        ) != canonical_json_bytes(observations):
-            failures.append("retained timing observations differ from the named sidecar")
+        else:
+            raw = _sidecar_ticks(sidecar_bytes)
+            if source == rollout_journal.SOURCE:
+                actual_transition_digest = (
+                    sha256_hex(transitions_bytes) if transitions_bytes is not None else None
+                )
+                if record.get("transitions_sha256") != actual_transition_digest:
+                    return ["transition bytes differ from the recorded transition SHA-256"]
+                try:
+                    observed, _ = _journal_observations(
+                        raw, transitions_bytes, record.get("sidecar")
+                    )
+                except (ValueError, TypeError, KeyError) as e:
+                    return [f"invalid sparse timing source: {e}"]
+            else:
+                observed = timing_observations(raw)
+            if canonical_json_bytes(observed) != canonical_json_bytes(observations):
+                failures.append("retained timing observations differ from the named sidecar")
     return failures
 
 
@@ -259,20 +307,23 @@ def rollout_record(
     rate = clamped_ticks / streaming if streaming else None
     cfg = EpisodeQAConfig.from_yaml(Path(root) / "configs/gates/episode_qa.yaml")
     transitions = Path(sidecar).parent.parent / "transitions" / Path(sidecar).name
+    edge_bytes = transitions.read_bytes() if transitions.is_file() else None
+    observations, journal = _journal_observations(ticks, edge_bytes, Path(sidecar).name)
+    timing = rollout_timing(observations) if present else None
+    if journal:
+        timing["rollout_journal"] = journal
     warnings = None
-    if transitions.is_file():
+    if edge_bytes is not None:
         warnings = sum(
             row.get("event") == "CLAMP_COUNTER" and row.get("accepted") is True
-            for row in (json.loads(line) for line in transitions.read_text().splitlines())
+            for row in (json.loads(line) for line in edge_bytes.splitlines())
         )
     return {
         "clamp_rate": rate,
         "clamped": rate > cfg.clamp_rate_max if rate is not None else None,
         "soft_clamp_warnings": warnings,
-        "transitions": transitions.name if transitions.is_file() else None,
-        "transitions_sha256": sha256_hex(transitions.read_bytes())
-        if transitions.is_file()
-        else None,
+        "transitions": transitions.name if edge_bytes is not None else None,
+        "transitions_sha256": sha256_hex(edge_bytes) if edge_bytes is not None else None,
         "order": slot["order"],
         "bundle": slot["bundle"],
         "ic_id": slot["ic_id"],
@@ -287,10 +338,10 @@ def rollout_record(
         "max_motor_temp_c": max(temps) if temps else None,
         "hold_flags": sorted(holds),
         "calibration_hash": rig_calibration_hash(root),
-        "timing": rollout_timing(ticks) if present else None,  # F-05, report-only
+        "timing": timing,  # F-05, report-only
         # Run 8 N6: the observations the timing was derived from, so it can be rederived.
-        "timing_source": "OBSERVED" if present else None,
-        "timing_observations": timing_observations(ticks) if present else None,
+        "timing_source": rollout_journal.SOURCE if journal else "OBSERVED" if present else None,
+        "timing_observations": observations if present else None,
     }
 
 
@@ -497,14 +548,17 @@ def _timing_provenance(record: Mapping[str, Any]) -> dict[str, Any]:
     """Run 8 N6: a pre-N6 record's cached timing is carried as LEGACY_CACHED (not rederivable);
     a new record carries its observations; no cached timing stays None, never an observation."""
     if record.get("timing_source") is not None:
-        return {key: record[key] for key in ("timing_source", "timing_observations")}
+        result = {key: record[key] for key in ("timing_source", "timing_observations")}
+        if record["timing_source"] == rollout_journal.SOURCE:
+            result["transitions_sha256"] = record["transitions_sha256"]
+        return result
     source = "LEGACY_CACHED" if record.get("timing") is not None else None
     return {"timing_source": source, "timing_observations": None}
 
 
 def _observed_sidecar(record: Mapping[str, Any], sessions_dir: Path) -> bytes | None:
     """Locate the launcher's source using the hardware session id and rollout filename."""
-    if record.get("timing_source") != "OBSERVED":
+    if record.get("timing_source") not in ("OBSERVED", rollout_journal.SOURCE):
         return None
     session, filename = record.get("session_id"), record.get("sidecar")
     if (
@@ -520,6 +574,23 @@ def _observed_sidecar(record: Mapping[str, Any], sessions_dir: Path) -> bytes | 
     path = base / session / "sidecar" / filename
     if path.resolve() != path:
         raise ValueError("timing source must be a file in the named session")
+    return path.read_bytes()
+
+
+def _observed_resend_log(record, sessions_dir):
+    if (
+        record.get("timing_source") != rollout_journal.SOURCE
+        or record.get("transitions_sha256") is None
+    ):
+        return None
+    if not re.fullmatch(r"rollout_[0-9]+\.jsonl", str(record.get("transitions"))) or record.get(
+        "transitions"
+    ) != record.get("sidecar"):
+        raise ValueError("companion transition log differs from rollout sidecar name")
+    directory = sessions_dir.resolve() / record["session_id"] / "transitions"
+    path = directory / record["transitions"]
+    if path.resolve() != path:
+        raise ValueError("transition source redirects outside its session")
     return path.read_bytes()
 
 
@@ -557,7 +628,11 @@ def write_eval_bundle(
         for slot, record, _ in _joined(folder, grades):  # Run 8 N6: cached timing follows
             label = f"{block}/slot_{slot['order']:03d}"
             try:
-                timing = timing_failures(record, _observed_sidecar(record, sessions_dir))
+                timing = timing_failures(
+                    record,
+                    _observed_sidecar(record, sessions_dir),
+                    _observed_resend_log(record, sessions_dir),
+                )
             except (OSError, TypeError, AttributeError, ValueError) as error:
                 raise ValueError(f"{label}: timing source unreadable: {error}") from error
             if timing:

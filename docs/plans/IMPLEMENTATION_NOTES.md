@@ -4971,3 +4971,14 @@ pilot can reproduce its original bytes when its converter omitted all these fiel
 Red: 15 failed, 1 passed; a later canonical-reload test failed. Green: 20 targeted
 tests passed, including the saved/reloaded and historical cases. The identity and
 cadence regressions passed on their complete original episode. [Latency](../protocols/latency-components.md)
+
+### Evaluation · count a timeout and its corroborated HOLD resend separately
+
+The recorder can emit three keyed observations and four writes to the journal,
+including a timeout and a later unkeyed HOLD resend. Timing and intervention reports
+use the original keyed denominator, and the archive can verify the unchanged goal
+against the prior complete goal and recorded transition. Uncorroborated rows stay
+visible. The sealed historical projection retains its original interpretation.
+Red: 3 failed and 4 passed, then 1 failed on a missing transition pin and 3 failed
+on source identity and chronology. Green: 13 targeted and 112 adjacent tests passed,
+including full 70-slot bundle assembly and verification. [Journal](../protocols/rollout-journal.md)

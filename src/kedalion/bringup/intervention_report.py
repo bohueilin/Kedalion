@@ -8,6 +8,7 @@ import re
 import sys
 from pathlib import Path
 
+from kedalion.bringup.rollout_journal import normalize
 from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
 from kedalion.gates.gate2_common import InvalidEvidence
@@ -69,9 +70,11 @@ def _slot_counts(sidecar, transitions, index):
     counts = dict.fromkeys(CAUSES, 0)
     missing = {}
     hard = set()
-    ticks = _rows(sidecar) if sidecar is not None else []
+    ticks, journal = normalize(
+        _rows(sidecar) if sidecar is not None else [], transitions, expected_episode=index
+    )
     if not ticks:
-        return 0, counts, dict.fromkeys(CAUSES, "missing or empty rollout ticks"), None
+        return 0, counts, dict.fromkeys(CAUSES, "missing or empty rollout ticks"), None, journal
     previous_end = None
     for k, row in enumerate(ticks):
         if (
@@ -107,7 +110,7 @@ def _slot_counts(sidecar, transitions, index):
                 counts[cause] += flag in flags
     if not transitions:
         missing.update(dict.fromkeys(EDGE_CAUSES, "missing or empty transition source"))
-        return len(ticks), counts, missing, None
+        return len(ticks), counts, missing, None, journal
     edges = _rows(transitions)
     if verify_transition_bytes(transitions):
         raise ValueError("invalid transition chain")
@@ -139,8 +142,8 @@ def _slot_counts(sidecar, transitions, index):
         raise ValueError("transition log does not place START_AUTO before rollout ticks")
     if last < previous_end:
         missing.update(dict.fromkeys(EDGE_CAUSES, "transition log ends before final rollout tick"))
-        return len(ticks), counts, missing, None
-    return len(ticks), counts, missing, sorted(hard)
+        return len(ticks), counts, missing, None, journal
+    return len(ticks), counts, missing, sorted(hard), journal
 
 
 def _source_digests(bundle):
@@ -277,7 +280,7 @@ def intervention_report(bundle: Path, evaluation_dir: Path, sessions_dir: Path) 
         side, edges, index = _slot_sources(
             launcher, Path(sessions_dir).resolve(), transition_steps, i, used
         )
-        ticks, counts, missing, hard = _slot_counts(side, edges, index)
+        ticks, counts, missing, hard, journal = _slot_counts(side, edges, index)
         slots.append(
             {
                 "order": i,
@@ -291,6 +294,7 @@ def intervention_report(bundle: Path, evaluation_dir: Path, sessions_dir: Path) 
                 "graded_hard_intervention": row.hard_intervention,
                 "observed_hard_causes": hard,
                 "ticks": ticks,
+                **({"rollout_journal": journal} if journal else {}),
                 "soft_counts": {
                     cause: None if cause in missing else counts[cause] for cause in CAUSES
                 },
