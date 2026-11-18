@@ -32,7 +32,7 @@ uv run --offline --locked --no-sync python -m kedalion.bringup.training_view ver
 if EPISODES="$(uv run --offline --locked --no-sync python -m kedalion.bringup.training_view verify \
     --dataset-root "$TRAIN_ROOT" --ledger "$LEDGER" \
     --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_PIN" \
-    --print-episodes --min-episodes 100)"; then
+    --require-dense --print-episodes --min-episodes 100)"; then
   printf 'Stage A verified original episode IDs: %s\n' "$EPISODES"
 else
   unset EPISODES
@@ -49,3 +49,10 @@ The Stage A launcher verifies the per-cell plan, then supplies both the checked 
 - The receipt binds the session ID, matching locks, exact ledger bytes, original inventory digest, selected IDs and resulting statistics hash. Verification in the base environment rechecks the pinned receipt, both locks, ledger, selection and full selected-root inventory. Source and training roots should remain read-only through the run. Publication refuses an existing output and exposes the result after staged read-back succeeds.
 - These checks describe a supplied input and recorded selection. They do not attest to independent acquisition, sampled batches, optimizer steps or resulting model quality. An actor with edit access can modify a dataset after verification. Keep the independently saved receipt digest together with the actual run configuration, checkpoint and separate membership report.
 - The fresh-training interpretation assumes the lock's normal ACT configuration and no additional evaluation split. Pretrained or resumed processor state, a different training split, custom normalization and relative-action processing can change which numbers the trainer uses. The default 0.6.1 dataset factory replaces RGB camera mean/std with ImageNet values when configured to do so. The checked native processor exercise covers state and action normalization. It supplies no camera or physical measurements.
+
+
+## Dense motion evidence in v2
+
+For each episode selected for training, preparation compares the native `stats/action/count` and `stats/observation.state/count` with the episode's original frame interval. The v3 data shard must contain the entire interval in original order. Every selected row must supply both finite vectors at the widths declared by `meta/info.json`. A missing or null motion column, null coordinate or wrong count stops publication. LeRobot samples camera images for its own statistics, so camera counts retain their native meaning. These checks establish row coverage and denominators. They do not recompute the accuracy of every archived mean, quantile or image statistic.
+
+Table 4c and Stage A require a `kedalion.selected-training-view.v2` receipt with the recorded dense validation method. Re-run `prepare` from the original closed dataset, original session ledger and matching photometric lock into a **fresh** directory to obtain a v2 receipt. Historical v1 receipt pins still verify the original file identities and membership using `verify`. For a prospective training check add `--require-dense`. Keep the original v1 receipt and run logs for historical comparisons.

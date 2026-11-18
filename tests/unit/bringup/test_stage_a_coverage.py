@@ -52,10 +52,19 @@ def archive(inputs, monkeypatch):
                 "dataset_from_index": i,
                 "dataset_to_index": i + 1,
                 "stats/action/count": [1],
+                "stats/observation.state/count": [1],
                 "stats/observation.images.wrist/count": [1],
             }
         )
-        frames.append({"episode_index": i, "index": i, "frame_index": 0})
+        frames.append(
+            {
+                "episode_index": i,
+                "index": i,
+                "frame_index": 0,
+                "action": [0.0],
+                "observation.state": [0.0],
+            }
+        )
         sidecar = put(
             session,
             f"sidecar/episode_{i:06d}.jsonl",
@@ -238,3 +247,15 @@ def test_cli_refuses_ambiguous_or_redirected_operator_sources(archive, capsys, c
         changed_metadata(archive, alter)
     assert cli(archive, "--print-episodes") == 2
     assert not capsys.readouterr().out
+
+
+def test_stage_a_requires_v2_even_for_an_independently_pinned_v1_receipt(archive, capsys):
+    receipt = archive["receipt"]
+    historical = json.loads(receipt.read_bytes())
+    historical["schema_id"] = "kedalion.selected-training-view.v1"
+    historical.pop("dense_validation", None)
+    receipt.write_bytes(canonical_json_line(historical))
+    archive["receipt_sha256"] = digest(receipt)
+    assert cli(archive, "--print-episodes") == 2
+    captured = capsys.readouterr()
+    assert not captured.out and "re-prepare" in captured.err

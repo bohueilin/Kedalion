@@ -57,6 +57,7 @@ def run(
                 Path(args.ledger),
                 Path(args.view_receipt),
                 args.view_receipt_sha256,
+                require_dense=True,
             )
             if view["selected_episode_ids"] != episodes:
                 raise ValueError("view membership differs from the initially admitted episodes")

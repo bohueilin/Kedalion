@@ -36,7 +36,7 @@ def coverage_report(
 ) -> dict:
     """Join the two owner pins and Task 7.52 source projection to the verified session and IDs."""
     ledger = session_dir / "gate1_ledger.jsonl"
-    view = verify_view(dataset_root, ledger, receipt, receipt_sha256)
+    view = verify_view(dataset_root, ledger, receipt, receipt_sha256, require_dense=True)
     recorded = _pin(receipt, receipt_sha256)
     plan = _pin(cell_plan, cell_plan_sha256)
     metadata = _pin(session_dir / "session_metadata.json", metadata_sha256)

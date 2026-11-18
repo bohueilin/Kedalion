@@ -31,7 +31,8 @@ def inputs(tmp_path):
             {
                 "codebase_version": "v3.0",
                 "features": {
-                    "action": {"dtype": "float32"},
+                    "action": {"dtype": "float32", "shape": [1]},
+                    "observation.state": {"dtype": "float32", "shape": [1]},
                     "observation.images.wrist": {"dtype": "video"},
                 },
                 "total_episodes": 2,
@@ -47,6 +48,7 @@ def inputs(tmp_path):
         canonical_json_line(
             {
                 "action": {"count": [3], "mean": [11.0]},
+                "observation.state": {"count": [3], "mean": [11.0]},
                 "observation.images.wrist": {"count": [3], "mean": [[[0.25]], [[0.5]], [[0.75]]]},
             }
         ),
@@ -72,6 +74,8 @@ def inputs(tmp_path):
                 "videos/observation.images.wrist/chunk_index": 0,
                 "videos/observation.images.wrist/file_index": 0,
                 "stats/action/count": [length],
+                "stats/observation.state/count": [length],
+                "stats/observation.state/mean": [mean],
                 "stats/action/mean": [mean],
                 "stats/observation.images.wrist/count": [length],
                 "stats/observation.images.wrist/mean": [[[0.25]], [[0.5]], [[0.75]]],
@@ -83,9 +87,27 @@ def inputs(tmp_path):
         DATA,
         canonical_json_line(
             [
-                {"index": 0, "episode_index": 0, "frame_index": 0},
-                {"index": 1, "episode_index": 0, "frame_index": 1},
-                {"index": 2, "episode_index": 1, "frame_index": 0},
+                {
+                    "index": 0,
+                    "action": [2.0],
+                    "observation.state": [2.0],
+                    "episode_index": 0,
+                    "frame_index": 0,
+                },
+                {
+                    "index": 1,
+                    "action": [2.0],
+                    "observation.state": [2.0],
+                    "episode_index": 0,
+                    "frame_index": 1,
+                },
+                {
+                    "index": 2,
+                    "action": [29.0],
+                    "observation.state": [29.0],
+                    "episode_index": 1,
+                    "frame_index": 0,
+                },
             ]
         ),
     )
@@ -103,7 +125,7 @@ def native_fake(monkeypatch):
 
     def rows(path, columns):
         for row in json.loads(path.read_bytes()):
-            yield row if columns is None else {k: row[k] for k in columns}
+            yield row if columns is None else {k: row[k] for k in columns if k in row}
 
     def aggregate(stats):
         n = sum(s["action"]["count"][0] for s in stats)
@@ -111,6 +133,16 @@ def native_fake(monkeypatch):
             "observation.images.wrist": {
                 "count": [n],
                 "mean": stats[0]["observation.images.wrist"]["mean"],
+            },
+            "observation.state": {
+                "count": [n],
+                "mean": [
+                    sum(
+                        s["observation.state"]["count"][0] * s["observation.state"]["mean"][0]
+                        for s in stats
+                    )
+                    / n
+                ],
             },
             "action": {
                 "count": [n],
@@ -441,8 +473,15 @@ def test_declared_state_required_even_if_missing_from_both_statistics_sources(in
     src, ledger, out = inputs
     # Existing selected and original archives agree with each other and each silently omits state.
     doc = json.loads((src / "meta/info.json").read_bytes())
-    doc["features"]["observation.state"] = {"dtype": "float32"}
-    put(src, "meta/info.json", canonical_json_line(doc))
+    assert "observation.state" in doc["features"]
+    global_stats = json.loads((src / "meta/stats.json").read_bytes())
+    del global_stats["observation.state"]
+    put(src, "meta/stats.json", canonical_json_line(global_stats))
+    episodes = json.loads((src / EP).read_bytes())
+    for ep in episodes:
+        for field in ("count", "mean"):
+            del ep["stats/observation.state/" + field]
+    put(src, EP, canonical_json_line(episodes))
     with pytest.raises(ValueError, match="feature"):
         view.prepare(src, ledger, out)
     assert not out.exists()

@@ -45,7 +45,7 @@ def args(root):
 
 def test_two_runs_write_two_records(root, capsys, monkeypatch):
     view = {"selected_episode_ids": [0, 1, 2, 3, 4, 6], "receipt_sha256": "a" * 64}
-    monkeypatch.setattr(table4c_cli, "verify_view", lambda *args: view)
+    monkeypatch.setattr(table4c_cli, "verify_view", lambda *args, **kwargs: view)
     commands = []
 
     def fake_runner(command, log_path):
@@ -94,7 +94,8 @@ def test_changed_view_between_paired_runs_never_launches_b_or_seals(root, monkey
     options.view_receipt_sha256 = "a" * 64
     calls = []
 
-    def verify(dataset, ledger, receipt, pin):
+    def verify(dataset, ledger, receipt, pin, *, require_dense):
+        assert require_dense
         assert (dataset, ledger, receipt, pin) == (
             Path(options.dataset_root),
             Path(options.ledger),
@@ -146,8 +147,22 @@ def test_mismatched_verified_selection_keeps_both_processes_closed(root, monkeyp
     monkeypatch.setattr(
         table4c_cli,
         "verify_view",
-        lambda *args: {"selected_episode_ids": [0, 1, 2, 3, 4, 5]},
+        lambda *args, **kwargs: {"selected_episode_ids": [0, 1, 2, 3, 4, 5]},
     )
     assert table4c_cli.run(args(root), runner=lambda *_: pytest.fail("wrong episodes")) == 2
     assert "membership differs" in capsys.readouterr().out
     assert not Path(args(root).runs_dir).exists()
+
+
+def test_no_table4c_process_can_start_from_a_historical_view(root, monkeypatch, capsys):
+    opts = args(root)
+
+    def historical(*args, require_dense=False):
+        if require_dense:
+            raise ValueError("historical receipt; re-prepare")
+        return {"selected_episode_ids": [0, 1, 2, 3, 4, 6]}
+
+    monkeypatch.setattr(table4c_cli, "verify_view", historical)
+    commands = []
+    assert table4c_cli.run(opts, runner=lambda *a: commands.append(a) or 1) == 2
+    assert not commands and "re-prepare" in capsys.readouterr().out

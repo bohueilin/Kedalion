@@ -5279,3 +5279,21 @@ The prior handoff test asserted a shell transfer of verified IDs; the new normal
 command passes the same pins into one launcher. Tests preserve the exact native
 episode list and hyperparameters and exercise concurrent and abruptly terminated
 test processes. [Training attempt](../protocols/stage-a-training-attempt.md)
+
+### Dense training evidence · check actual frame columns and per-episode counts
+
+A replay of a genuine v3 archive changed a saved episode's declared action count
+from 11 to one. The old normalizer admitted 18 actual frames but pooled action
+statistics as if there were eight. Removing the original state column also passed
+old preparation until a native training batch failed. Receipt v2 requires a finite,
+declared-width dense action and state for each saved frame and a matching integral
+episode count for the dense statistics. Image statistics keep LeRobot's sampling
+semantics. Historical v1 inventories remain verifiable under their original scope.
+Fresh Table 4c and Stage A launches require v2 and direct the owner to re-prepare.
+
+Red: 14 dense-source failures and one each for both normal eligibility paths.
+Green: 14 dense tests, 35 training-view, 18 coverage, seven Table 4c and 15 Stage A
+tests passed. The synthetic source fixtures now carry real dense values rather
+than only frame identity columns. Data custody and the truth of the originally
+recorded numeric samples remain separate.
+[Training-view evidence](../protocols/selected-training-view.md)
