@@ -14,6 +14,7 @@ from kedalion.bringup.grade_seal import (
     GRADES_DIR,
     OUTCOME_FIELDS,
     UNBLINDING,
+    GradeSealReport,
     verify_grade_seals,
 )
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
@@ -72,8 +73,10 @@ def _snapshot(block: Path, grades: Path | None, destination: Path) -> dict[str, 
     return files
 
 
-def grader_agreement(evidence_dir: Path, reconciled_grades: Path | None = None) -> dict:
-    """Verify this block's seal set and group only individual first votes by slot order."""
+def verified_grading_inputs(
+    evidence_dir: Path, reconciled_grades: Path | None = None
+) -> tuple[dict[str, bytes], GradeSealReport]:
+    """Snapshot and verify the same bytes for the reporting-only grading consumers."""
     with TemporaryDirectory(prefix="grader-agreement-") as tmp:
         checked = Path(tmp)
         files = _snapshot(evidence_dir, reconciled_grades, checked)
@@ -81,6 +84,12 @@ def grader_agreement(evidence_dir: Path, reconciled_grades: Path | None = None) 
         proof = verify_grade_seals(checked, reconciled)
     if proof.status == "INVALID":
         raise ValueError("; ".join(proof.failures))
+    return files, proof
+
+
+def grader_agreement(evidence_dir: Path, reconciled_grades: Path | None = None) -> dict:
+    """Verify this block's seal set and group only individual first votes by slot order."""
+    files, proof = verified_grading_inputs(evidence_dir, reconciled_grades)
     # LEGACY_UNSEALED with no grades file can precede the verifier's schedule checks.
     schedule = strict_json_loads(files["schedule.json"])
     if not isinstance(schedule, list):

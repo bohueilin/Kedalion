@@ -4719,3 +4719,15 @@ and distinguishes interior plateau peaks from censored endpoints. Synthetic impu
 and rectangular-pulse tests compare with independently computed spectral results.
 Red: 8 missing-module failures. Green: all 8 targeted tests passed. Ruff passed.
 No pilot distribution or measured smoothness has been produced.
+
+### F30 · cumulative Task 1 milestones and adjudication
+
+The owner can freeze the four-stage Task 1 rubric. The report checks the exact rubric
+bytes, the launch plan's canonical spec bytes in the supplied local commit, and their
+declared dates against this block's starts. It counts explicit cumulative votes for
+grasp, handover, seating and rotation per slot and alias. A reconciled tuple must match
+one full, sealed grade and the reconciliation digest retained at unblinding. Missing
+legacy tuples stay unavailable. Independent human judgement, custody of the local
+clock and earlier block chronology remain owner evidence. Red: 18 failures before the
+module. Green: 18 targeted tests, 12 agreement tests and 63 grade-seal tests passed.
+Scoped Ruff passed. [Task 1 milestone procedure](../protocols/task1-milestones.md)
