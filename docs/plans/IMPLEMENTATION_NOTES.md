@@ -4669,3 +4669,12 @@ session starts, and identical-environment reproduction. The documentation test i
 two synthetic sessions and checks CLI arguments. Red: 1 failed / 28 passed for the
 option, and the manual test failed before the document existed. Green: 29 draft tests
 and 1 manual test passed. Ruff passed. [Scoring procedure](../protocols/replay-scorer.md)
+
+### F30 · agreement on individual grader votes
+
+A reporting-only command verifies the retained pre-unblinding seals and calculates
+pairwise percent agreement, a Wilson interval and Cohen's kappa per binary field
+and alias. Solo/legacy records and undefined kappa have explicit coverage. The source
+digests refer to the same bytes used in the calculation. Red: 12 failures before the
+report existed. Green: all 12 agreement tests and 63 existing seal regressions passed.
+Scoped lint and format passed. [Grader agreement](../protocols/grader-agreement.md)
