@@ -160,9 +160,15 @@ jog and the out-of-cage chunk trials (plan Task 7.47).
 5. After Stage A is graded, write the EVAL_ROLLOUT bundle from both blocks:
    `uv run python -m kedalion.bringup.eval_bundle --session-id <run-id> --spec
    experiments/<spec>.json --evidence-dir $ARCHIVE/eval/<run-id> --grades grades.jsonl
-   --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --bundle-dir
+   --aa-evidence-dir $ARCHIVE/eval/<aa run-id> --aa-grades aa_grades.jsonl --sessions-dir "$ARCHIVE/sessions" --bundle-dir
    $ARCHIVE/eval/<run-id>-bundle` prints G3's post-session verdict and seals the bundle; only
    PROVEN moves the evidence ladder (`uv run kedalion gate post-session <bundle>` re-derives it).
+
+During assembly, each OBSERVED timing report is checked against the original rollout file
+under the supplied sessions directory, using the launcher's hardware session id. Preserve
+these inputs until assembly completes. In a transported bundle, `verify_bundle_timing`
+recomputes the timing report from its retained tick observations. Older cached reports
+keep the LEGACY_CACHED label.
 
 Promotion timing source (D-I): `selftest loop-bench` captures the hold-still stub through
 PolicyFeed using AUTONOMOUS registers/caps, the nominal limiter, cage, pedal, cameras and

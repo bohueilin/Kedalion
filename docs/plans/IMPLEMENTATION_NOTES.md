@@ -1,4 +1,4 @@
-Next: C2. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: C3. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -2334,7 +2334,7 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
     uv run python -m kedalion.bringup.eval_cli schedule --plan "$ARCHIVE/eval-plans/stage-a.json" --evidence-dir "$ARCHIVE/eval/stage-a"
     uv run python -m kedalion.bringup.eval_cli run --evidence-dir "$ARCHIVE/eval/stage-a" --slot <slot index> --session-dir "$ARCHIVE/sessions/$SESSION" --session-id "$SESSION" --supervising-human "$SUPERVISOR" --promotion-verdict-file "$ARCHIVE/promotion/$SHADOW_SESSION/verdict.json" --hw-session "$ARCHIVE/sessions/$SESSION/hw_session.json"
     uv run python -m kedalion.bringup.eval_cli summarize --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --run-id stage-a-1
-    uv run python -m kedalion.bringup.eval_bundle --session-id stage-a-1 --spec experiments/<frozen-spec>.json --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --aa-evidence-dir "$ARCHIVE/eval/aa" --aa-grades "$ARCHIVE/eval/aa-grades.jsonl" --bundle-dir "$ARCHIVE/eval/stage-a-bundle"
+    uv run python -m kedalion.bringup.eval_bundle --session-id stage-a-1 --spec experiments/<frozen-spec>.json --evidence-dir "$ARCHIVE/eval/stage-a" --grades "$ARCHIVE/eval/stage-a-grades.jsonl" --aa-evidence-dir "$ARCHIVE/eval/aa" --aa-grades "$ARCHIVE/eval/aa-grades.jsonl" --sessions-dir "$ARCHIVE/sessions" --bundle-dir "$ARCHIVE/eval/stage-a-bundle"
     uv run kedalion gate post-session "$ARCHIVE/eval/stage-a-bundle"
     ```
 
@@ -4383,3 +4383,9 @@ readable but is not rederivable. Next blocker: none for N6 in software.
 The shared verifier now checks the digest of the exact grade bytes it parses whenever unblinding binds a reconciliation. Assembly and portable re-evaluation reject a later switch between disagreeing assessors. An empty set of grader seals can still bind a reconciliation while retaining legacy status. Targeted red runs: grade-seal 2 failures and bundle 3 failures. After repair all 60 grade-seal and 53 bundle cases passed on the isolated base.
 
 Verification: 1514 passed, 2 deselected in 109.79s (0:01:49). Lint and format passed. Public-text tree scan: 0 problems.
+
+### C2 — Verify rollout timing against the recorded session sidecar
+
+Bundle assembly now reads the named rollout file for each OBSERVED slot in both blocks and compares its digest and timing observations before publishing. The portable report replays those checked observations. Legacy cached rows retain their source label. test_eval_bundle: 3 failed, 50 passed before the source fix; two additional filename cases failed before path validation. All 55 passed after the repair. The owner command now names the session archive.
+
+Verification: 1519 passed, 2 deselected in 113.47s (0:01:53). Lint and format passed. Public-text tree scan: 0 problems.

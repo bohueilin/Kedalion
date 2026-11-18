@@ -635,6 +635,76 @@ def test_bundle_refuses_cached_timing_its_observations_do_not_give(root, change)
     assert not bundle.exists()
 
 
+@pytest.mark.parametrize("which", ["evaluation", "aa"])
+def test_writer_checks_observations_against_named_slot_sidecar(root, which):
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    evidence = blocks["evidence_dir" if which == "evaluation" else "aa_evidence_dir"]
+    path = evidence / "rollouts/slot_000.json"
+    record = json.loads(path.read_bytes())
+    source = root / "sessions" / record["session_id"] / "sidecar" / record["sidecar"]
+    changed = source.read_bytes().replace(b'"refill_requested": false', b'"refill_requested": true')
+    assert changed != source.read_bytes()
+    source.write_bytes(changed)
+    record["sidecar_sha256"] = hashlib.sha256(changed).hexdigest()
+    path.write_bytes(canonical_json_bytes(record))
+    bundle = root / "refused"
+    with pytest.raises(ValueError, match=which + "/slot_000.*observations differ"):
+        write_eval_bundle(
+            bundle,
+            session_id="run-id",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not bundle.exists()
+
+
+@pytest.mark.parametrize("field", ["sidecar", "session_id"])
+def test_timing_source_name_must_stay_in_its_session(root, field):
+    blocks, ics = evaluated_blocks(root)
+    path = blocks["evidence_dir"] / "rollouts/slot_000.json"
+    record = json.loads(path.read_bytes())
+    record[field] = "../" + record[field]
+    path.write_bytes(canonical_json_bytes(record))
+    with pytest.raises(ValueError, match="timing.*source"):
+        write_eval_bundle(
+            root / "bad",
+            session_id="s",
+            spec_path=frozen_spec(root, ics),
+            thresholds=THRESHOLDS,
+            **blocks,
+        )
+    assert not (root / "bad").exists()
+
+
+def test_assembly_uses_explicit_sessions_archive_and_refuses_missing_observed_source(root):
+    from kedalion.bringup import eval_bundle
+
+    blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
+    sessions = (root / "sessions").rename(root / "relocated-sessions")
+    argv = [
+        "--session-id",
+        "eval-result",
+        "--spec",
+        str(frozen_spec(root, ics)),
+        "--evidence-dir",
+        str(blocks["evidence_dir"]),
+        "--grades",
+        str(blocks["grades_path"]),
+        "--aa-evidence-dir",
+        str(blocks["aa_evidence_dir"]),
+        "--aa-grades",
+        str(blocks["aa_grades_path"]),
+        "--sessions-dir",
+        str(sessions),
+    ]
+    assert eval_bundle.main([*argv, "--bundle-dir", str(root / "ok")]) == 0
+    rec = json.loads((blocks["aa_evidence_dir"] / "rollouts/slot_000.json").read_bytes())
+    (sessions / rec["session_id"] / "sidecar" / rec["sidecar"]).unlink()
+    assert eval_bundle.main([*argv, "--bundle-dir", str(root / "refused")]) == 2
+    assert not (root / "refused").exists()
+
+
 def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
     from kedalion.bringup.eval_bundle import rollout_record
 

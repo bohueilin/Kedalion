@@ -20,13 +20,14 @@ schedule_seed (a hardware rollout has no environment seed). A/A rows carry the c
 and map the two aliases, sorted, to AA_1 and AA_2 (Table 7b).
 
 `uv run python -m kedalion.bringup.eval_bundle --session-id ID --spec experiments/<id>.json
- --evidence-dir E --grades G --aa-evidence-dir E2 --aa-grades G2 --bundle-dir B`
+ --evidence-dir E --grades G --aa-evidence-dir E2 --aa-grades G2 --sessions-dir S --bundle-dir B`
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -463,6 +464,27 @@ def _timing_provenance(record: Mapping[str, Any]) -> dict[str, Any]:
     return {"timing_source": source, "timing_observations": None}
 
 
+def _observed_sidecar(record: Mapping[str, Any], sessions_dir: Path) -> bytes | None:
+    """Locate the launcher's source using the hardware session id and rollout filename."""
+    if record.get("timing_source") != "OBSERVED":
+        return None
+    session, filename = record.get("session_id"), record.get("sidecar")
+    if (
+        not isinstance(session, str)
+        or not session
+        or Path(session).name != session
+        or session in (".", "..")
+        or not isinstance(filename, str)
+        or not re.fullmatch(r"rollout_[0-9]+\.jsonl", filename)
+    ):
+        raise ValueError("invalid timing source session or rollout filename")
+    base = sessions_dir.resolve()
+    path = base / session / "sidecar" / filename
+    if path.resolve() != path:
+        raise ValueError("timing source must be a file in the named session")
+    return path.read_bytes()
+
+
 def write_eval_bundle(
     bundle_dir: Path,
     *,
@@ -473,11 +495,13 @@ def write_eval_bundle(
     aa_evidence_dir: Path,
     aa_grades_path: Path,
     thresholds: Gate2Thresholds,
+    sessions_dir: Path = Path("sessions"),
 ) -> dict[str, Any]:
     """Write and seal the EVAL_ROLLOUT bundle; returns the stored post-session verdict."""
     spec = load_spec(spec_path)
     check_frozen(spec, spec_path)  # the frozen file holds exactly this spec's canonical bytes
     statuses = {}
+    timing_rows = []
     for block, folder, grades in (
         ("evaluation", evidence_dir, grades_path),
         ("aa", aa_evidence_dir, aa_grades_path),
@@ -493,9 +517,18 @@ def write_eval_bundle(
         if failures:
             raise ValueError(f"{block} block: {'; '.join(failures)}")
         for slot, record, _ in _joined(folder, grades):  # Run 8 N6: cached timing follows
-            timing = timing_failures(record)
+            label = f"{block}/slot_{slot['order']:03d}"
+            try:
+                timing = timing_failures(record, _observed_sidecar(record, sessions_dir))
+            except (OSError, TypeError, AttributeError, ValueError) as error:
+                raise ValueError(f"{label}: timing source unreadable: {error}") from error
             if timing:
-                raise ValueError(f"{block}/slot_{slot['order']:03d}: timing: {timing[0]}")
+                raise ValueError(f"{label}: timing: {timing[0]}")
+            timing_rows.append(
+                {"block": block, "order": slot["order"]}
+                | {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
+                | _timing_provenance(record)
+            )
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)
@@ -518,16 +551,7 @@ def write_eval_bundle(
     _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
     _write_jsonl(  # F-05: report-only; not a POST_SESSION_FILES input, sealed with the bundle
         bundle_dir / "rollout_timing.jsonl",
-        [
-            {"block": block, "order": slot["order"]}
-            | {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
-            | _timing_provenance(record)
-            for block, folder, grades in (
-                ("evaluation", evidence_dir, grades_path),
-                ("aa", aa_evidence_dir, aa_grades_path),
-            )
-            for slot, record, _ in _joined(folder, grades)
-        ],
+        timing_rows,
     )
     spec_sha256 = sha256_hex(Path(spec_path).read_bytes())
     steps = [
@@ -557,6 +581,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.add_argument(flag, required=True)
     parser.add_argument("--aa-evidence-dir", required=True)
     parser.add_argument("--aa-grades", required=True)
+    parser.add_argument(
+        "--sessions-dir", type=Path, help="Parent directory of the hardware sessions"
+    )
     parser.add_argument("--root", default=".")
     args = parser.parse_args(argv)
     root = Path(args.root)
@@ -570,6 +597,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             aa_evidence_dir=Path(args.aa_evidence_dir),
             aa_grades_path=Path(args.aa_grades),
             thresholds=Gate2Thresholds.from_yaml(root / DEFAULT_THRESHOLDS_PATH),
+            sessions_dir=args.sessions_dir or root / "sessions",
         )
     except (OSError, ValueError, KeyError, FrozenSpecMismatch) as error:
         print(f"eval_bundle: {error}")
