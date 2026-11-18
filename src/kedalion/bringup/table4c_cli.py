@@ -37,7 +37,11 @@ def run(
 ) -> int:
     root = Path(args.root)
     cfg = Table4cConfig.from_yaml(root / "configs/bringup/table4c.yaml")
-    episodes = admitted_episodes(Path(args.ledger))
+    try:
+        episodes = admitted_episodes(Path(args.ledger))
+    except (OSError, ValueError) as exc:
+        print(f"training admission refused: {exc}")
+        return 2
     if len(episodes) < cfg.min_episodes:
         print(f"only {len(episodes)} admitted episodes; Table 4c needs {cfg.min_episodes}")
         return 1

@@ -545,6 +545,7 @@ def main(argv=None) -> int:
                             qa_snapshot,
                             ledger,
                             _evaluate(episode_dir, fields),
+                            session_id=args.session_id,
                         )
                         print(f"episode {k}: Gate 1 {verdict}")
                 saved, attempt = saved + 1, 1

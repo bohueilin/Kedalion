@@ -8,3 +8,11 @@ For each saved episode the recording driver runs Gate 1 and appends its decision
 * Every raw line must be a UTF-8 JSON object. A malformed line, duplicate key, nonfinite number, blank row or empty file yields a critical `sidecar.parse` finding with the digest of the entire retained input. A decoded row that fails conversion can yield `sidecar.convert`. When either occurs the new ledger entry is `INVALID_EVIDENCE`, including when an earlier entry for the episode was `PASS`. The original recording remains available for inspection.
 
 The ledger contains application-computed hashes. Authenticating an archive, independently verifying the source of the observations, and preserving an external digest of the ledger are separate evidence tasks.
+
+The recorder includes its session ID in each new ledger entry. Both the admitted
+episode list and the session totals read the complete ledger with strict JSON.
+Only nonnegative integer episode indices and Gate 1 verdicts are accepted. A
+conflicting explicit session ID or ambiguous JSON anywhere in the file prevents
+the Table 4c launcher from starting training. Valid amendments still use the latest
+verdict per episode. Older rows may lack the session ID; verify their folder, data
+card and sidecars when comparing them with the checkpoint's declared training data.

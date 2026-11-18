@@ -6,7 +6,6 @@ out of training through the admitted-episode list (lerobot-train --dataset.episo
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +15,7 @@ import yaml
 
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex, strict_json_loads
 from kedalion.gates.episode_qa import EpisodeQAConfig
+from kedalion.gates.verdicts import Gate1Verdict
 
 
 def attempt_path(session_dir: Path, phase: str, episode_index: int, attempt: int) -> Path:
@@ -80,8 +80,14 @@ def admit_episode(
     ledger: Path,
     evaluate: Callable[[list, Any, Any], Any],
     make_tick: Callable[[dict], Any] = lambda raw: raw,
+    *,
+    session_id: str | None = None,
 ) -> str:
     """Bind the raw bytes evaluated and quarantine the entire attempt on a parse failure."""
+    if type(episode_index) is not int or episode_index < 0:
+        raise ValueError("episode index must be a nonnegative integer")
+    if session_id is not None and (not isinstance(session_id, str) or not session_id.strip()):
+        raise ValueError("expected a nonempty session_id")
     raw = Path(sidecar).read_bytes()
     if isinstance(qa_config_path, Gate1ConfigSnapshot):
         if cfg is not None:
@@ -106,7 +112,8 @@ def admit_episode(
         ]
     entry = {
         "episode_index": episode_index,
-        "verdict": verdict,
+        "verdict": Gate1Verdict(verdict).value,
+        **({"session_id": session_id} if session_id is not None else {}),
         "findings": findings,
         "sidecar_sha256": sha256_hex(raw),
         "qa_config_sha256": sha256_hex(config_bytes),
@@ -117,22 +124,39 @@ def admit_episode(
     return verdict
 
 
+def _latest_verdicts(ledger: Path) -> dict[int, str]:
+    latest = {}
+    session = None
+    for line_no, line in enumerate(Path(ledger).read_bytes().splitlines(), 1):
+        try:
+            row = strict_json_loads(line.decode("utf-8"))
+            if not isinstance(row, dict):
+                raise ValueError("expected an object")
+            index = row.get("episode_index")
+            if type(index) is not int or index < 0:
+                raise ValueError("episode_index must be a nonnegative integer")
+            if "session_id" in row:
+                recorded = row["session_id"]
+                if not isinstance(recorded, str) or not recorded.strip():
+                    raise ValueError("expected a nonempty session_id")
+                if session is not None and recorded != session:
+                    raise ValueError("multiple recorded session identities")
+                session = recorded
+            latest[index] = Gate1Verdict(row.get("verdict")).value
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"ledger line {line_no}: {exc}") from exc
+    return latest
+
+
 def admitted_episodes(ledger: Path, accept: Iterable[str] = ("PASS",)) -> list[int]:
     """Episode indices whose latest ledger verdict is in accept (default: PASS only)."""
-    latest: dict[int, str] = {}
-    for line in Path(ledger).read_text(encoding="utf-8").splitlines():
-        entry = json.loads(line)
-        latest[entry["episode_index"]] = entry["verdict"]
     allowed = set(accept)
-    return sorted(k for k, verdict in latest.items() if verdict in allowed)
+    return sorted(k for k, v in _latest_verdicts(ledger).items() if v in allowed)
 
 
 def session_counts(ledger: Path) -> dict[str, int]:
     """Recorded-vs-kept counts per session (Table 6 gate governance)."""
-    latest: dict[int, str] = {}
-    for line in Path(ledger).read_text(encoding="utf-8").splitlines():
-        entry = json.loads(line)
-        latest[entry["episode_index"]] = entry["verdict"]
+    latest = _latest_verdicts(ledger)
     counts = {"recorded": len(latest)}
     for verdict in latest.values():
         counts[verdict] = counts.get(verdict, 0) + 1

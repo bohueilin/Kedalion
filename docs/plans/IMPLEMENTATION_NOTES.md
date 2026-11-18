@@ -5013,3 +5013,14 @@ episode the trainer consumed. Missing IDs, included quarantined episodes, omissi
 and reviewer differences retain separate denominators. Red: 13 failures on the missing
 producer, then 2 failures on placeholder identities. Green: 15 targeted and 51
 related tests passed. [Dataset membership](../protocols/training-membership.md)
+
+### F-08 · refuse ambiguous training ledger rows before starting the learner
+
+A duplicate verdict field could turn an apparent HOLD into a PASS at the training
+launcher, and a Boolean episode key could overwrite integer episode 1. The admission
+list and session counts now read one strict ledger, including superseded entries.
+New recording entries name their session. Training refuses ambiguous evidence
+before running either job or creating an evidence directory. Valid amendments
+and historical rows without a session ID remain readable. Red: 19 failed and
+1 passed; adding the producer check yielded 20 failed and 1 passed. Green: 21
+targeted and 42 related tests passed. [Admission ledger](../protocols/gate1-admission-ledger.md)
