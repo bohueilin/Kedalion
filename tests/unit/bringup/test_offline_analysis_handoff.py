@@ -34,6 +34,8 @@ DOCS = Path(__file__).resolve().parents[3] / "docs"
                 "stage-a-cell-coverage",
                 "stage-a-training-attempt",
                 "stage-a-checkpoint-lineage",
+                "session-cell-progress",
+                "motion-mean-replay",
                 "checkpoint-artifacts",
                 "runtime-feature-order",
             ],

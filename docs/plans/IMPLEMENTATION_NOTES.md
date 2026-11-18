@@ -5417,3 +5417,22 @@ legacy v1 reports retain their previously observed canonical bytes. A finite
 JSON value that overflows float32 is also refused before numerical comparison
 and serialization. Red: six failures, 30 passes and two optional skips. Green:
 36 passed and two optional skips. [Episode label audit](../protocols/episode-labels.md)
+
+### Hand off native optimizer replay and matched PARK sensitivities
+
+A generated native CPU batch witness joined the actual ACT forward and completed
+optimizer step to two original rows, 7 and 17, and their boundary padding. The
+weights matched the uninstrumented control. After an interruption from an
+identical first numeric checkpoint, step two consumed rows 16 and 15 in both
+arms. Weights agreed with dropout disabled and differed at the locked default
+dropout of 0.1. These demonstrations used a synthetic initializer and dataset.
+
+The independent geometry experiments kept the original 54 eligible PARK paths.
+Inserting three samples into 6,281 command intervals added no affected path, but
+eight of the eleven first crossings appeared earlier. A small synthetic
+jaw-radius sphere in either of two predefined placements produced no sampled
+tip intersection, while the planted intersection produced 1.500 mm penetration.
+These model observations leave F-04 open. The reader-routing test requiring
+the new session-progress and motion-mean links was red with one failure and
+three passes, then all four reader routes passed.
+[Project brief](CURRENT_STATE.md) · [PARK model scope](../protocols/park-path-study.md)

@@ -25,3 +25,23 @@ With blocked jaws, draw 45 first entered the inter-arm HOLD band at response
 reconstruction checked all 162 trajectory digests. The planted behavior
 illustrates why a commanded pose alone cannot establish when a physical response
 crossed a clearance threshold. F-04 remains an owner decision.
+
+
+### What additional samples and obstacles showed
+
+A matched check retained the same 54 commanded paths and all 6,281 adjacent
+command intervals. Three equally spaced interior samples per interval, evaluated
+with all S9 geometry pairs, added 18,843 modeled postures. No additional path
+entered HOLD in this cohort. Of the 11 previously flagged paths, eight showed
+an earlier first HOLD sample and three had the same onset. The largest shift was
+three quarters of a command interval. Linear interpolation in commanded joint
+coordinates describes a synthetic path between samples.
+
+A separate obstacle study placed a sphere with the shipped jaw-tip radius of
+0.75 mm at the midpoint of the start and rest positions of one named fixed tip.
+It tested the left and right placements separately against all twelve jaw-tip
+spheres on the same generated goal, lagged and blocked-jaw paths. None of the
+54 paths intersected either placement at its sampled poses in any of the three
+variants. The smallest surface gap was 2.128 mm. A planted intersecting control
+gave a 1.500 mm penetration. Actual objects, full arm geometry against those
+objects, intermediate physical motion and contact forces require other evidence.
