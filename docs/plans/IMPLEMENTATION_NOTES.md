@@ -4828,3 +4828,13 @@ The local experiment retained 100,000 calls; nearest-rank filtered p99 rose from
 0.121 ms at rest to 0.778 ms just above modeled contact. This isolates a single
 geometry check on one host. Physical clearances and whole-loop tails need their own
 evidence. [Fixture, results and command](../decisions/ADR-0006-staged-loop-bench.md)
+
+### F-08 · reconstruct collection and pilot selection by planned cell
+
+An opt-in reader joins the Task 7.52 data card, Gate 1 ledger and archived raw episodes
+with the optional Task 7.39 reviewer selection. Discarded or unfinished attempts keep
+their own coverage. An assigned discard cell must name the observed raw bytes.
+Reviewer reasons and pre-recording thermal stops remain unknown when no source records
+them. Red: 15 tests failed before the module; four more exposed double counting,
+orphan attempts and an altered capture interval. Green: all 19 passed with clean Ruff
+and public text. [Collection selection](../protocols/collection-selection.md)
