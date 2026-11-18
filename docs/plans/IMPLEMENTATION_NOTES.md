@@ -5115,3 +5115,22 @@ deserializer still received the original bytes. Red: five missing-module failure
 Green: five cached, missing, corrupted, wrong-pin and isolated-load cases passed.
 The real Table 4a backbone and admitted physical data remain owner inputs.
 [Offline initialization](../protocols/offline-act-training.md)
+
+### Training eligibility · bind normalization to the same PASS episodes as sampling
+
+The native 0.6.1 sampler restricts frames while its processors initialize from
+dataset-wide statistics. A seven-frame control selected four samples but retained
+the seven-frame processor state. The new producer joins original episode and frame
+indices, both copies of the session lock and the full latest-verdict ledger. It
+aggregates selected per-episode statistics in writer order. The independently
+pinned receipt identifies every retained data, video and metadata file. A mixed
+source uses a private copy. The original can be used directly only when all
+episodes pass and its statistics equal the reconstruction exactly. A real all-PASS
+fixture differed slightly after Parquet serialization and took the private-copy path.
+
+Red/green: 20 missing-producer failures to 20 passed, 10 failing lock/CLI cases
+to 30 passed, 3 failing read-integrity cases to 34 passed, and one missing-feature
+failure to 35 passed. Native two-episode controls preserved the original indices
+and all 24 selected state/action normalization coordinates. Latest verdicts and the
+underlying per-episode statistics still need trustworthy source acquisition.
+[Selected training view](../protocols/selected-training-view.md)
