@@ -5079,3 +5079,14 @@ uses the writer's pending-frame flag at a keyboard stop. The synthetic CLI retai
 the unused attempt, saved the first real attempt and admitted only its own frames.
 Red: 3 failed with 1 control, then 1 each for cleanup and an empty keyboard stop.
 Green: 6 normal-path and 56 adjacent tests passed. Physical recording awaits commissioning.
+
+### F-03 · reconstruct recorded commands and faults in a bus-loss trial
+
+An offline examiner follows a selected row-6 trial back to its pinned aggregate,
+sibling sidecars and original transition chain. It distinguishes a completed goal
+write, a recorded start without completion, and a write whose interval crosses
+the first failed read. A driver exception can leave neither marker. The existing
+row-6 scoring rule is preserved and independently checked. Software interpretation
+of a contact cannot establish relay state, distal power or settling. Red: 8 failures,
+then 1 projection and 1 reaction-window mismatch. Green: 14 new and 16 existing
+tests passed. [Host evidence](../protocols/row6-host-review.md)

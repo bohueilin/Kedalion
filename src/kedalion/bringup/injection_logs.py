@@ -140,6 +140,26 @@ def camera_rows(ticks: Sequence[Mapping[str, Any]], camera: str, hold_s: float) 
     return rows
 
 
+def row6_failed_read(t):
+    return (
+        t.get("read_error") is not None
+        or isinstance(t.get("status_byte"), str)
+        or any(isinstance(v, str) for v in (t.get("telemetry") or {}).values())
+    )
+
+
+def row6_reaction(ticks, transitions, t0, state):
+    """Locate the first accepted transition whose timestamp is bracketed by two loop starts."""
+    for event in transitions:
+        if event.get("accepted") is not True or event.get("to") != state or event["t_mono_ns"] < t0:
+            continue
+        stamp = event["t_mono_ns"]
+        for i, (before, after) in enumerate(zip(ticks, ticks[1:], strict=False)):
+            if before["t_loop_start"] <= stamp < after["t_loop_start"]:
+                return i, stamp
+    return None, None
+
+
 def bus_loss_trial(ticks, transitions, liveness, *, timeout_s, timeout_reads):
     """One session's first failed bus read; ticks are chronological across its sidecars.
 
@@ -149,34 +169,13 @@ def bus_loss_trial(ticks, transitions, liveness, *, timeout_s, timeout_reads):
     """
     ticks = sorted(ticks, key=lambda t: t["t_loop_start"])
 
-    def failed(t):
-        return (
-            t.get("read_error") is not None
-            or isinstance(t.get("status_byte"), str)
-            or any(isinstance(v, str) for v in (t.get("telemetry") or {}).values())
-        )
-
-    deadline = next((i for i, t in enumerate(ticks) if failed(t)), None)
+    deadline = next((i for i, t in enumerate(ticks) if row6_failed_read(t)), None)
     if deadline is None:
         return None
     t0 = ticks[deadline]["t_bus_read_start"]
 
-    def reaction(state):
-        for event in transitions:
-            if (
-                event.get("accepted") is not True
-                or event.get("to") != state
-                or event["t_mono_ns"] < t0
-            ):
-                continue
-            stamp = event["t_mono_ns"]
-            for i, (before, after) in enumerate(zip(ticks, ticks[1:], strict=False)):
-                if before["t_loop_start"] <= stamp < after["t_loop_start"]:
-                    return i, stamp
-        return None, None
-
-    hold_tick, hold_ns = reaction("HOLD")
-    fault_tick, _ = reaction("FAULT_LATCHED")
+    hold_tick, hold_ns = row6_reaction(ticks, transitions, t0, "HOLD")
+    fault_tick, _ = row6_reaction(ticks, transitions, t0, "FAULT_LATCHED")
     writes = sum(
         bool(t.get("a_clamped")) or t.get("t_send_start") is not None for t in ticks[deadline:]
     )
