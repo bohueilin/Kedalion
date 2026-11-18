@@ -4936,3 +4936,14 @@ and last offending indices. Red: 6 initial failures, 2 on setup provenance and 1
 the p99.9 rank. Green: 8 targeted tests passed with clean Ruff and public text.
 All 100 summary statistics were independently rederived from 20 raw arrays. The
 measured window excludes the rest of the loop. [Chunk benchmark](../protocols/cage-chunk-bench.md)
+
+### D-P and D-Q · retain paired selection and positional effects
+
+Matched synthetic study comparisons preserve refusals and compute positional change
+only on jointly accepted trials. Raw source digests, generator and pose identities
+must agree with the pairing. Red: 10 failures on the missing comparator; a later
+test exposed acceptance of different measurement draws under identical inputs.
+Green: 12 passed. In three matched 64-trial scenarios with 32 unseen poses per trial,
+3 mm independent per-axis SD admitted 63/64 and 5 mm admitted 39/64. The higher-noise
+set lost 24 trials and gained zero. No synthetic result changes the physical criteria.
+[Paired study](../protocols/joint-map-sensitivity.md)

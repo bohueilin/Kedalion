@@ -37,3 +37,28 @@ For longer experiments, set `--max-poses` to at least `trials × (2 × min_poses
 `accepted_given_eligible` divides accepted maps by eligible trials. The two `accepted_audit_*_above_reference` summaries count accepted **trials** with any audit discrepancy above the configured Table 9 gripperframe reference. One summary includes only the gripperframe and the other includes all 23 landmarks. This second comparison is descriptive. D-P does not gate physical jaw or camera-corner errors at 15 mm. Each rate includes the numerator, denominator, and two-sided 95% Wilson interval over trials. A zero denominator produces a null rate and interval. Poses and neighboring landmarks within a trial share the same estimated map.
 
 The result identifies the seed, generator, planted transform, noise, engine, MJCF, rule file and implementation digests. The rates apply to this specified generator. The owner's historical Monte Carlo used a different experimental setup. Replication would require its pose generator, noise model, trial definitions, counters and exact inputs. Physical map acceptance remains an owner measurement, ready for the owner, not executed.
+
+## Compare trials that shared the same draws
+
+Pass the two saved reports in the intended order. The comparison checks the model,
+runtime, source hashes, seed, posture digests, trial indices, coverage and accepted
+landmark sets. It reports all four acceptance combinations. Its positional change
+uses only the trials accepted in both scenarios, with sign second minus first.
+A larger error can cause a difficult trial to disappear from the accepted group.
+Comparing only the two unconditional maxima would hide this selection effect.
+
+```sh
+uv run --offline --locked python -m kedalion.sim.map_sensitivity_pairs first.json second.json
+```
+
+One local exploratory study used seed 1904, 64 trials per scenario and 32 unseen
+poses per trial. Each fit and validation set contained eight poses. At 3 mm per-axis
+Gaussian SD and zero bias, 63/64 maps were accepted. With the same noise draws
+and a +4 mm X translation, the same 63 were accepted. The median paired change in
+worst unseen landmark error was +0.479 mm. Increasing SD to 5 mm at zero bias
+left 39/64 accepted. Among the 39 shared acceptances, median worst error increased
+by 1.843 mm. All 24 discordant trials passed only at 3 mm. None of the accepted
+trials in any scenario exceeded the 15 mm reference at the sampled unseen landmarks.
+The per-scenario Wilson 95% upper bounds were 5.75% (0/63) and 8.97% (0/39).
+Interpreting these as rates for the real rig would require evidence about actual
+measurement errors, physical datum independence and pose sampling.
