@@ -4631,3 +4631,13 @@ it exclusively. It refuses an output inside the source archive, including a path
 an outward symlink. Tests exercise refused, conflicting and interrupted publication.
 Red: 19 failed, then 1 failed / 19 passed on output containment. Green: 20 passed.
 Scoped Ruff lint and format passed. The index digest can be retained before scoring.
+
+### D-V · bind the pinned plant and accepted per-unit maps
+
+Before scoring, verify both joint-map PASS records, their sealed reports, the mirrored
+follower calibrations and the canonical four-arm calibration manifest named by each
+session. Verify the pinned XML, asset bytes and MuJoCo runtime. Compile the plant
+from those checked bytes. The returned provenance includes model and map digests
+without local paths or adapter serials. Planted two-unit record_map evidence exercises
+the actual reader. Red: 16 failed before the setup existed. Green: 16 passed in
+42.58 s. Scoped Ruff lint and format passed. Shipped identity maps still refuse.
