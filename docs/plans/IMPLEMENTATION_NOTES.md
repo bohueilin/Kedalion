@@ -5069,3 +5069,13 @@ value outside float32 representation; quantizing it preserved the intended misma
 Green: 26 in the base environment, plus both optional native cases (28/28 with locked
 PyArrow 26.0.1). The observer leaves the learner and admission decision unchanged.
 [Dataset action labels](../protocols/episode-labels.md)
+
+### First demonstration · handle an empty LeRobot writer as a present dataset
+
+In LeRobot 0.6.1 a write-mode dataset's truth value uses the saved frame count.
+Before its first save, eight presence checks could skip the encoder manager, locks,
+discard, save and Gate 1. The recorder now checks explicitly for a dataset and
+uses the writer's pending-frame flag at a keyboard stop. The synthetic CLI retained
+the unused attempt, saved the first real attempt and admitted only its own frames.
+Red: 3 failed with 1 control, then 1 each for cleanup and an empty keyboard stop.
+Green: 6 normal-path and 56 adjacent tests passed. Physical recording awaits commissioning.

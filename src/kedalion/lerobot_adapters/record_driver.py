@@ -444,13 +444,13 @@ def main(argv=None) -> int:
                 "captured_at_utc": packet["captured_at_utc"],
                 "provenance_sha256": sha256_hex(canonical_json_line(packet)),
             }
-        if dataset:  # Table 6: meta/photometric_lock.json present in the dataset
+        if dataset is not None:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()
-        with VideoEncodingManager(dataset) if dataset else _null():
+        with VideoEncodingManager(dataset) if dataset is not None else _null():
             saved, attempt = 0, 1
             while saved < args.episodes and not events["stop_recording"]:
-                k = dataset.num_episodes if dataset else saved
+                k = dataset.num_episodes if dataset is not None else saved
                 path = attempt_path(session, "episode", k, attempt)
                 try:
                     with link.paused():
@@ -505,17 +505,24 @@ def main(argv=None) -> int:
                     sidecar.close_sidecar()
                 if events["rerecord_episode"] or robot.holding:
                     events["rerecord_episode"] = events["exit_early"] = False
-                    if dataset:
+                    if dataset is not None:
                         dataset.clear_episode_buffer()
                     finalize_attempt(path, saved=False)
                     attempt += 1
                     continue
                 with link.paused():  # saving, decoding and Gate 1 are a deliberate wait
-                    if dataset:
+                    if dataset is not None:
+                        if not dataset.has_pending_frames():
+                            # A keyboard stop can precede the first frame in record_loop.
+                            finalize_attempt(path, saved=False)
+                            print(
+                                "recording ended without a dataset frame; retained the raw attempt"
+                            )
+                            break
                         dataset.save_episode()
                         recorded, decoded = episode_decode_counts(dataset)
                     final = finalize_attempt(path, saved=True)
-                    if dataset:
+                    if dataset is not None:
                         after = {
                             name: read_camera(lock.uvc_name, lock.uvc_serial, list(written[name]))
                             for name, lock in locks.items()
@@ -555,7 +562,7 @@ def main(argv=None) -> int:
             with _park_on_exit(robot, sidecar, supervisor, shutdown_log, 1.0 / recording.fps):
                 with link.paused() if link is not None else _null():
                     sidecar.close_sidecar()
-                    if dataset:
+                    if dataset is not None:
                         dataset.finalize()
         finally:
             # Table 8c: torque off only in PARKED, IDLE (machine not started) or E_STOP_ACTIVE
@@ -584,8 +591,11 @@ def main(argv=None) -> int:
                 link.close()
             if listener is not None:
                 listener.stop()
-    if dataset:
-        print(session_counts(ledger))
+    if dataset is not None:
+        # LeRobot counts persisted frames. A normal first-episode refusal has no ledger yet.
+        print(
+            session_counts(ledger) if dataset.num_episodes or ledger.exists() else {"recorded": 0}
+        )
     if tap is not None:
         horizons = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").shadow.horizons
         record = shadow_record(
