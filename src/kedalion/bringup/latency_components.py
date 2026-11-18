@@ -188,6 +188,24 @@ def _reference(args, criterion):
     )
 
 
+def forward_summary_method(values, stored, method):
+    """Reproduce the archived summary before attributing the underlying samples."""
+    exact_method = "exact-decimal-nearest-rank"
+    if method not in (None, exact_method):
+        raise ValueError("unknown archived forward timing percentile method")
+    if asdict(summarize(values)) == stored:
+        return exact_method if method else "unversioned-agrees-with-exact-rank"
+    if method is None:
+        # Pre-method v2 used the binary-float order of operations shown here.
+        ordered = sorted(values)
+        historical = {"n": len(values), "max": ordered[-1]}
+        for key, percent in (("p50", 50), ("p99", 99), ("p999", 99.9)):
+            historical[key] = ordered[math.ceil(percent / 100 * len(ordered)) - 1]
+        if historical == stored:
+            return "historical-float-nearest-rank"
+    raise ValueError("forward summary differs from the recorded durations and rank method")
+
+
 def _inference(pair, checkpoint):
     if pair is None:
         return {
@@ -243,11 +261,12 @@ def _inference(pair, checkpoint):
             isinstance(v, bool) or not isinstance(v, (float, int)) or not math.isfinite(v) or v < 0
             for v in values
         )
-        or asdict(summarize(values)) != ms
     ):
         raise ValueError("Table 7d needs at least 1,000 forward calls and an exact derived summary")
+    method = forward_summary_method(values, ms, payload.get("percentile_method"))
     return {
         **_summary(values),
+        "archive_percentile_method": method,
         "status": "MEASURED_OFFLINE",
         "source": source,
         "checkpoint_sha256": checkpoint,

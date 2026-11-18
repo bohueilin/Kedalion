@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import pairwise
+
+from kedalion.stats import percentile_nearest_rank
 
 NS_PER_MS = 1_000_000
 
@@ -28,8 +30,7 @@ def percentile(values: Sequence[float], q: float) -> float:
         raise ValueError("no samples")
     if not 0 < q <= 100:
         raise ValueError("q must be in (0, 100]")
-    ordered = sorted(values)
-    return ordered[math.ceil(q / 100 * len(ordered)) - 1]
+    return percentile_nearest_rank(values, Fraction(str(q)) / 100)
 
 
 @dataclass(frozen=True)

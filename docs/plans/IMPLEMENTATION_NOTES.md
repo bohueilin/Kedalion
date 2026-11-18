@@ -4892,3 +4892,14 @@ Zero of six exceedances gives a Wilson interval of 0–39.03 percent, insufficie
 rare-event estimate. This generator differs from the owner's earlier simulation.
 Red: 12 absent-module failures and a subsequent missing source digest. Green: 13 passed
 with clean scoped Ruff. [Sensitivity experiment](../protocols/joint-map-sensitivity.md)
+
+### Table 5 and Table 7d · use the exact decimal rank for latency tails
+
+An outlying final sample exposed binary rounding of the p99.9 rank at 1,000 and 10,000
+calls. A separate Gate 1 helper rounded fractional ranks to nine places. Both adapters
+now use the existing exact-decimal statistic. New ACT timing carries its method. The
+reader recognizes only the exact older calculation on unversioned v2 samples and reports
+that provenance. Historic results with only summaries remain unaudited at sample level.
+Red: 6 failures, 1 passed. Green: 7 rank/compatibility tests and 26 timing, Gate 1 and
+forward/view regressions passed. The single-pose study's ten raw series were reanalyzed
+and retain their p99s. A separate archived correction supplies p99.9. [Latency](../protocols/latency-components.md)

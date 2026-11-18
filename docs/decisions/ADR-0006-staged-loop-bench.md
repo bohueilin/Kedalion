@@ -55,3 +55,5 @@ The raw local report has SHA-256 `60c2c40be65dcf56f0cdd1d40638a85a93d90c53a4b983
 uv run --offline --locked python -m kedalion.sim.cage_pose_bench \
   --samples-per-pose 10000 --out close-pose-cpu.json
 ```
+
+A subsequent exact-rank check found that the first 10,000-sample-per-pose report selected rank 9,991 for p99.9. The retained samples give the correct rank 9,990. For example, just above jaw contact, the prefilter's corrected p99.9 is 1.073166 ms. Every p50, p99 and maximum in this study reproduced, including the p99 table above. The original raw report and its digest remain available.

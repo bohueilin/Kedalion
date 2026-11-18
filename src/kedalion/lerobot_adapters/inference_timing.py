@@ -89,6 +89,7 @@ def main(argv=None) -> int:
         {
             "inference_timing.json": {
                 "schema_id": "kedalion.act-forward-timing.v2",
+                "percentile_method": "exact-decimal-nearest-rank",
                 "checkpoint_sha256": digest,
                 "scope": ACT_FORWARD_SCOPE,
                 "warmup_calls": warmups,

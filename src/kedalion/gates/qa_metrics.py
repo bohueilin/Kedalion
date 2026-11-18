@@ -7,8 +7,9 @@ here so the stdlib verifier can re-derive every number from the stored sidecar b
 from __future__ import annotations
 
 import itertools
-import math
 from collections.abc import Iterable, Mapping, Sequence
+
+from kedalion.stats import percentile_nearest_rank
 
 
 def nearest_rank(values: Sequence[float], q: float) -> float:
@@ -17,9 +18,7 @@ def nearest_rank(values: Sequence[float], q: float) -> float:
         raise ValueError("nearest_rank needs at least one value")
     if not 0.0 < q <= 1.0:
         raise ValueError("q must satisfy 0 < q <= 1")
-    ordered = sorted(values)
-    rank = max(1, math.ceil(round(q * len(ordered), 9)))
-    return ordered[rank - 1]
+    return percentile_nearest_rank(values, q)
 
 
 def intervals(stamps: Sequence[float]) -> list[float]:
