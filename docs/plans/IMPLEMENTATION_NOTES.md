@@ -4587,3 +4587,14 @@ Synthetic tests compare the rollout against independent mj_step stepping with ji
 nonidentity maps, jaw commands, large clock epochs and multiple blocks. Future measured
 positions cannot correct an open-loop prediction. Red: 15 failed. Green: 15 passed;
 scoped Ruff lint and format passed. The study covers annotated free space only.
+
+### D-V · select eligible free-space segments
+
+The extractor uses explicit inclusive owner tick ranges, completed observations and
+sends from both arms, packet replies and supervisor state. Missing tick IDs, transitions
+between reads, HOLD, clamp and other ineligible rows split a segment. It reconciles every
+observed row to retained or excluded rows and reports unobserved tick IDs separately.
+Ambiguous chronology refuses the episode. Tests include SidecarRobot writing records from
+in-memory follower replies. Red: missing module, then 3 failed / 53 passed on malformed
+annotations, partial telemetry and suppressed goals; 2 failed / 56 passed on inter-tick
+restart handling. Green: 58 passed. Scoped lint and format passed.
