@@ -5103,3 +5103,15 @@ coordinate by one with identical model bytes. Reversing the action names
 relabelled the outputs. These fixtures carry no claim about a learned policy.
 Red: 18 missing-module failures. Green: 20 inventory tests, 32 selection and
 15 training-membership tests passed. [Checkpoint artifacts](../protocols/checkpoint-artifacts.md)
+
+### Local Table 4a initialization · verify the bytes passed to the backbone
+
+TorchVision’s ResNet18 loader can request its own pretrained weights even when the
+Hub is offline. The local ACT entry checks the installed enum’s published hash prefix
+and the owner-retained full digest. It passes a snapshot of those exact bytes to
+the pinned weight loader and refuses other URLs. The training source and optimizer
+stay with LeRobot. A test replaced the cache file during the call and verified the
+deserializer still received the original bytes. Red: five missing-module failures.
+Green: five cached, missing, corrupted, wrong-pin and isolated-load cases passed.
+The real Table 4a backbone and admitted physical data remain owner inputs.
+[Offline initialization](../protocols/offline-act-training.md)
