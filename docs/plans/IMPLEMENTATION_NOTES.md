@@ -4738,3 +4738,17 @@ For some sample counts floating-point FFT frequencies label the exact 10 Hz ceil
 as slightly larger. Compare the integer bin index to the rational cutoff before
 converting to Hz. A 69-sample impulse failed before the correction (1 failed, 8
 passed); all 9 numerical tests and 22 report tests passed afterward. Ruff passed.
+
+### F30 · compare measured body-joint motion by source group
+
+The offline report derives five-joint speed per arm from observed read times, partitions
+the data by a named sampling and bout rule, reports SPARC and velocity peaks per
+movement, and gives medians and quartiles with counts per source group. Missing or
+jitter-displaced samples and bus errors have explicit accounting. Source bytes and code
+are digest-bound; group labels and completeness are analyst declarations.
+Red: 16 failed without the module; a decimal fixture intended as a constant plateau
+introduced an extra floating-point peak. The fixture uses an exactly representable
+tail with the same assertions. Additional bus regressions failed 4 times and the manual
+test failed before documentation existed. Green: all 22 report tests passed, including
+the tested CLI; Ruff passed. The LDLJ normalization and filter choice remain open.
+[Trajectory smoothness](../protocols/trajectory-smoothness.md)
