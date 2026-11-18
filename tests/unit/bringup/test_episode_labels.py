@@ -292,3 +292,45 @@ def test_historical_ledger_without_recorded_session_names_its_limit(tmp_path, ca
     assert code == 0
     assert r["raw_session_identity"] == "LEGACY_SESSION_UNRECORDED"
     assert r["gate1_verdict"] == "HOLD"
+
+
+def test_optional_magnitudes_compare_named_label_and_proposal_with_the_return(
+    tmp_path, capsys, monkeypatch
+):
+    from kedalion.bringup import episode_labels as labels
+
+    def decoded(blob, columns, index):
+        return [{k: r[k] for k in columns} for r in json.loads(blob) if r["episode_index"] == index]
+
+    monkeypatch.setattr(labels, "_parquet_episode", decoded)
+    args = plant(tmp_path)
+    assert labels.main(args) == 0
+    historical = json.loads(capsys.readouterr().out)
+    assert "magnitudes" not in historical
+    assert historical["schema_id"] == "kedalion.episode-label-report.v1"
+    assert labels.main([*args, "--magnitudes"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["schema_id"] == "kedalion.episode-label-report.v2"
+    assert historical["actions"] == report["actions"]
+    gaps = report["magnitudes"]["by_joint"]
+    assert set(gaps) == set(KEYS)
+    motor = gaps[KEYS[0]]
+    assert motor["unit"] == "degree" and motor["frames"] == 4
+    raw = motor["proposed_minus_returned"]
+    assert raw["nonzero_frames"] == 3
+    assert raw["rms"] == pytest.approx((3 * 2.25**2 / 4) ** 0.5)
+    assert raw["max_abs"] == pytest.approx(2.25)
+    label = motor["stored_minus_returned"]
+    assert label["nonzero_frames"] == 2
+    assert label["rms"] == pytest.approx(((2.25**2 + 2.75**2) / 4) ** 0.5)
+    assert label["max_abs"] == pytest.approx(2.75)
+    assert label["first_peak_global_index"] == 20
+    for k in KEYS[1:]:
+        assert gaps[k]["unit"] == ("gripper_percent" if k.endswith("gripper.pos") else "degree")
+        for grouping in ("proposed_minus_returned", "stored_minus_returned"):
+            assert gaps[k][grouping] == {
+                "nonzero_frames": 0,
+                "rms": 0.0,
+                "max_abs": 0.0,
+                "first_peak_global_index": None,
+            }

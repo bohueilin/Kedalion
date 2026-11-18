@@ -37,3 +37,28 @@ uv run --offline --locked --no-sync python -m kedalion.bringup.episode_labels \
 The auditor verifies the pinned files, latest ledger row and shared photometric record. It checks the metadata pointer and half-open global index interval, followed by every recorded episode, frame and tick index, read/write interval and vector length. A historical ledger without a session ID retains `LEGACY_SESSION_UNRECORDED`. The numerical comparison can also be run on a quarantined episode. The report names the latest verdict.
 
 LeRobot stores each vector in its own feature-name order. Each expected value is rounded once to float32, as in the pinned writer. Whole-frame and per-motor categories distinguish a match to the proposed goal only, the returned goal only, both or neither. A frame that mixes the two representations can be neither at the whole-frame level. When both match, the data cannot identify which field supplied the label. Joint-state matches are counted independently. Unequal finite values are findings in a successfully computed report. Inconsistent sources cause exit 2. Video content, encoder counts at the servo, physical goal attainment, and which samples the optimizer consumed are outside this measurement.
+
+## How far did the saved label differ from the follower return?
+
+Add `--magnitudes` to the invocation above to request the v2 report. The default
+output retains the v1 schema. Both use the same pinned source files, named motor
+orders, read/write completeness checks and latest ledger verdict.
+
+For each of twelve named coordinates, v2 compares the stored label and the
+sidecar proposal separately with the follower-interface return. All three are
+expressed in the dataset's float32 action representation. The report includes
+the number of nonzero differences, RMS over **every verified frame** including
+zeros, maximum absolute gap, and the original global index of its first
+occurrence. An all-zero series has no peak index. Each body coordinate is in
+degrees and each gripper is in percent of its calibrated range. The output keeps
+these coordinates separate. A 100-frame episode with one large disagreement and
+a 100-frame episode with many small ones can have the same RMS; inspect both the
+frame count and the peak.
+
+In a file-only run of the pinned native record loop, the default processors passed
+a synthetic shoulder proposal of 24 through to the saved label. The limiter sent
+5 to an in-memory follower, whose deliberately different return was 2.5. With a
+distinct teleoperator processor the saved coordinate was 21. Read the pilot's
+original episodes to learn how often and how far these signals differ on the
+bench. The follower return is a software observation; perception of actual
+position and task outcome requires separate evidence. D-G remains an owner choice.

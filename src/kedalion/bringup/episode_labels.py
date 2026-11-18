@@ -178,7 +178,42 @@ def _compare(data, raw, info, index, first):
     }
 
 
-def audit(dataset_dir, session_dir, inputs, sha256):
+def _gap_summary(differences, first):
+    norm = peak = 0.0
+    peak_index = None
+    nonzero = count = 0
+    for offset, gap in enumerate(differences):
+        norm = math.hypot(norm, gap)
+        count += 1
+        nonzero += gap != 0
+        if abs(gap) > peak:
+            peak, peak_index = abs(gap), first + offset
+    return {
+        "nonzero_frames": nonzero,
+        "rms": norm / math.sqrt(count),
+        "max_abs": peak,
+        "first_peak_global_index": peak_index,
+    }
+
+
+def _magnitudes(stored, raw, info, first):
+    by_joint = {}
+    for column, motor in enumerate(_feature(info, "action")):
+        proposed_gaps = (_f32(t["a_raw"][motor]) - _f32(t["a_clamped"][motor]) for t in raw)
+        stored_gaps = (
+            frame["action"][column] - _f32(t["a_clamped"][motor])
+            for frame, t in zip(stored, raw, strict=True)
+        )
+        by_joint[motor] = {
+            "frames": len(raw),
+            "unit": "gripper_percent" if motor.endswith("gripper.pos") else "degree",
+            "proposed_minus_returned": _gap_summary(proposed_gaps, first),
+            "stored_minus_returned": _gap_summary(stored_gaps, first),
+        }
+    return {"representation": "float32_action_coordinates", "by_joint": by_joint}
+
+
+def audit(dataset_dir, session_dir, inputs, sha256, *, magnitudes=False):
     manifest = _pinned(inputs.parent, inputs.name, sha256)
     spec = _Inputs.model_validate(strict_json_loads(manifest))
     pins, index = spec.sha256, spec.episode_index
@@ -227,7 +262,7 @@ def audit(dataset_dir, session_dir, inputs, sha256):
     ]
     if len(stored) != record["length"] or len(raw) != len(stored):
         raise ValueError("episode metadata, data shard and raw sidecar counts differ")
-    return {
+    report = {
         "schema_id": "kedalion.episode-label-report.v1",
         "session_id": spec.session_id,
         "episode_index": index,
@@ -245,6 +280,10 @@ def audit(dataset_dir, session_dir, inputs, sha256):
         "training_consumption": "UNVERIFIED",
         **_compare(stored, raw, info, index, record["dataset_from_index"]),
     }
+    if magnitudes:
+        report["schema_id"] = "kedalion.episode-label-report.v2"
+        report["magnitudes"] = _magnitudes(stored, raw, info, record["dataset_from_index"])
+    return report
 
 
 def main(argv=None):
@@ -253,6 +292,7 @@ def main(argv=None):
     parser.add_argument("--session-dir", required=True, type=Path)
     parser.add_argument("--inputs", required=True, type=Path)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--magnitudes", action="store_true", help="report per-motor action gaps")
     args = parser.parse_args(argv)
     try:
         report = audit(**vars(args))

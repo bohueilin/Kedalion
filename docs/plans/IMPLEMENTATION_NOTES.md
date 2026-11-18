@@ -5341,3 +5341,20 @@ hashes. Eleven paths crossed a modeled HOLD band in each condition. On draw 45 a
 blocked aperture advanced the first modeled response crossing by eight intervals.
 Real response timing, force and clearance remain owner evidence.
 [PARK study](../protocols/park-path-study.md) · [Project brief](CURRENT_STATE.md)
+
+### Quantify the action a demonstration teaches ACT
+
+An in-process LeRobot 0.6.1 recorder replay used the actual Kedalion limit and
+sidecar wrappers around in-memory endpoints. The native writer saved the
+teleoperator processor output on all twelve named columns. On one shoulder
+the default example saved 24 degrees, the limit sent 5 and the synthetic
+follower returned 2.5. With distinct teleop and robot processors, the saved
+coordinate moved with the former. The physical incidence is unmeasured.
+
+The optional v2 episode-label report gives per-motor sample counts, nonzero
+counts, RMS, peak magnitude and its first original index for each of the
+stored and proposed signals relative to the returned command. It respects
+the original feature order and gripper units. Existing v1 reports keep their
+original shape. Red: one failure, 26 passed and two optional skips because the
+CLI lacked the requested report. Green: 27 passed and two optional skips.
+[Actions stored in an original episode](../protocols/episode-labels.md)
