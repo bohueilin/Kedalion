@@ -5231,3 +5231,15 @@ and one failing normal-handoff case to six passes. The prior command assertion
 used total count as the Stage A criterion; verification now also requires the
 existing per-cell minimum. The Table 4c minimum and filter assertions are retained.
 [Coverage inputs and commands](../protocols/stage-a-cell-coverage.md)
+
+### F-04 · test intermediate PARK commands on the pinned model
+
+For seed 1904, 74 of 128 synthetic starts were already in HOLD. Of the 54
+remaining starts, 11 crossed an S9 HOLD on the way to the modeled rest pose,
+43 cleared the sampled commands and none timed out. An independent calculation
+reconstructed the goal sequence directly from start, cap and tick and checked
+all 6,409 model positions with all geometry pairs. It reproduced every crossing
+tick and class. No operating policy or measured rest pose was changed. Red: four
+missing-producer failures. Green: four tests passed, including the pinned draw
+with two acceptable endpoints and a table-link HOLD at command seven.
+[Modeled PARK geometry](../protocols/park-path-study.md)
