@@ -5297,3 +5297,17 @@ tests passed. The synthetic source fixtures now carry real dense values rather
 than only frame identity columns. Data custody and the truth of the originally
 recorded numeric samples remain separate.
 [Training-view evidence](../protocols/selected-training-view.md)
+
+### Compare the Stage A invocation with the checkpoint selected for evaluation
+
+The offline lineage report checks the independently pinned rule, spec, attempt and
+result, then compares the original episode order, paths, seed, trainer and policy
+configuration with the selected numeric checkpoint. An interrupted attempt keeps
+an unknown process outcome even when a checkpoint survived. Historical v1 training
+views disclose their original scope. Missing checkpoint fields are named. Matching
+settings leave actual batch consumption and causal process identity unverified.
+
+Red: 30 new cases failed before implementation. Four more cases failed with 30
+passing, and one later case failed with 36 passing. Green: all 37 lineage cases
+and 32 neighboring checkpoint-selection cases passed in focused verification.
+[Stage A lineage protocol](../protocols/stage-a-checkpoint-lineage.md)

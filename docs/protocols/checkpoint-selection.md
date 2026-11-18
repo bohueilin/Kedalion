@@ -65,3 +65,6 @@ The writer updates a separate symlink named `last`. This audit ignores that poin
 `FIXED_STEP_AND_WEIGHTS_LINKED` means the supplied rule and frozen spec hashes, numeric checkpoint, saved metadata, weights and explicit rule citation agree. `WEIGHTS_MATCH_RULE_UNLINKED` means the weights agree but the existing spec has no exact citation to that rule. A missing or contradictory input yields status 2 and a diagnostic on stderr.
 
 Chronology and independent custody remain unverified in both cases. These unsigned files could have been created or copied later. Their job, seed and dataset identifiers do not identify a unique historical training run or attest to the underlying dataset bytes. The training state does not bind the weights cryptographically to its step. The audit does not run a forward pass, inspect processor behavior, reconstruct a resumed lineage or establish the training software version; 0.6.1 identifies the inspected writer layout. A matching report changes no gate or authorization.
+
+When a Stage A attempt journal exists, compare its pinned inputs and invocation with
+the settings saved at this numeric checkpoint. [Training attempt and checkpoint comparison](stage-a-checkpoint-lineage.md)

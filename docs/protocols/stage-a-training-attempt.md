@@ -32,3 +32,6 @@ For the command above, the journal is `$ARCHIVE/runs/stage-a.attempt/`. Open the
 Input refusals happen before a journal or trainer output is created. A successful reservation becomes visible atomically. Only the winning invocation can launch against the same output name through this wrapper. If the process disappears after reservation, an absent result leaves process completion unknown. Inspect the journal, any existing checkpoints and process state before deciding whether to try a new output name. Keep the prior attempt intact. The launcher performs no automatic retry or resume.
 
 Exit zero records the trainer process's return. Model quality, sampled batches, checkpoint selection and physical performance require their own evidence. The local archive and its inputs must remain read-only during the run. Process logs, digests and the owner's prospective pin custody do not independently authenticate the recording.
+
+After training or an interruption, a second analyst can compare the attempt and
+its log with the selected checkpoint. [Offline checkpoint comparison](stage-a-checkpoint-lineage.md)
