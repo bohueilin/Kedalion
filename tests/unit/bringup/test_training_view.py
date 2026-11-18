@@ -348,7 +348,9 @@ def test_single_episode_also_uses_lerobots_stat_validator_and_aggregator(monkeyp
     from kedalion.bringup import training_view as view
 
     called = []
-    monkeypatch.setattr(view, "version", lambda d: "0.6.1")
+    from kedalion.lerobot_adapters import training_stats
+
+    monkeypatch.setattr(training_stats, "version", lambda d: "0.6.1")
 
     def native(values):
         called.append(values)

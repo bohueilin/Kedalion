@@ -5190,3 +5190,14 @@ and one environment failure. Green: six launch and six local loader tests passed
 A separate native test used a seeded synthetic state, its own digest and the real
 TorchVision constructor. It restored all 122 parameters and buffers without a URL
 request. The official enum with an empty cache refused before training.
+
+### Training view · keep the native estimator inside the LeRobot adapter
+
+An immutable full run caught two function-local LeRobot imports in the core
+training-view module (one failure, 2,417 passes). The adapter now owns all native
+format-specific estimation. Only explicit preparation opens the adapter; verifying
+an existing receipt uses the core verifier. The estimator, selected-episode
+ordering and public interfaces are unchanged. The original import-boundary tests
+remain in force.
+Green: all four original boundary tests and all 35 training-view tests passed. The
+single-episode test patches the version at its new adapter home.
