@@ -1,4 +1,4 @@
-Next: N12. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: N13. Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -4427,3 +4427,20 @@ Verification: 1538 passed, 2 deselected in 121.25s (0:02:01). Lint and format pa
 The vectorized sphere test omits a pair only when both radii are positive and the gap reaches the existing distance cap. Plane queries remain. A reference switch enables comparison. All 12 cage tests passed after 3 initial failures. Complete outputs matched on 2,000 seeded poses across two base transforms and four bisected boundary poses. On this Mac with MuJoCo 3.17.0, paired per-check medians were 375,833.5 ns for the reference and 97,833.5 ns with filtering. These are local CPU simulation observations.
 
 Verification: 1541 passed, 2 deselected in 118.54s (0:01:58). Lint and format passed. Public-text tree scan: 0 problems.
+
+### N12 — Measure simulated control-loop CPU timing by tick class
+
+The offline producer runs two real paced PolicyLink children over an in-memory follower, synthetic rig-sized RGB arrays and the real cage. It records engine identity, scheduler grant and the arrival and poll classes at the goal-return endpoint. A short run is explicitly SMOKE_ONLY. RED: smoke collection failed because cpu_loop_bench did not exist. GREEN: 5 smoke cases, including denial handling, and all 4 core-import boundary tests passed.
+
+Full SIMULATION_ONLY comparison on macOS 26.5.2 arm64 with MuJoCo 3.17.0, at 30 Hz, baseline then prefilter. Both requests for Mach time-constraint policy were granted. Each mode recorded 10,000 ticks, including 9,999 played actions and zero unknown ticks. The table reports nearest-rank p99.
+
+| Tick class | n in each run | All pairs, ms | Prefilter, ms |
+| --- | ---: | ---: | ---: |
+| Plain | 8,832 | 1.889041 | 3.037542 |
+| Chunk arrived | 834 | 21.697583 | 8.723834 |
+| Poll attempted | 334 | 2.686333 | 4.958375 |
+| Both | 0 | unavailable | unavailable |
+
+The fixed-pose fixture uses TELEOP_RECORD with AUTONOMOUS caps, placeholder base placement, immediately responding fake buses and raw observation dicts. Its payload bypasses LeRobot dataset reshaping. Other local tests ran concurrently. It does not measure the close-jaw tail, device I/O, learned inference or physical clearance. D-T and D-U stay with the owner. Raw report SHA-256: bb5ad4b2334b76adcac4b14c5cc8e322a498e65ca434ea456172d27cde5eff32. No physical exit record was issued.
+
+Verification: 1546 passed, 2 deselected in 119.50s (0:01:59). Lint and format passed. Public-text tree scan: 0 problems.
