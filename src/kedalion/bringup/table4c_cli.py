@@ -1,7 +1,8 @@
 """Appendix Table 4c: two identical lerobot-train runs (A/A) on the admitted episodes.
 
 `uv run python -m kedalion.bringup.table4c_cli --repo-id R --dataset-root D --ledger L
- --runs-dir RUNS --evidence-dir E --run-id ID --seed S`
+ --view-receipt RECEIPT --view-receipt-sha256 DIGEST --runs-dir RUNS
+ --evidence-dir E --run-id ID --seed S`
 Runs lerobot-train as a subprocess (no lerobot import here) with the Hub blocked, keeps each
 full log, and writes block1-03 (median step_s, run A) and block1-04 (A/A difference).
 """
@@ -17,6 +18,7 @@ from pathlib import Path
 from kedalion.bringup.admission import admitted_episodes
 from kedalion.bringup.commands import offline_env, train_command
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.training_view import verify_view
 from kedalion.bringup.trainlog import (
     Table4cConfig,
     aa_relative_difference,
@@ -46,9 +48,21 @@ def run(
         print(f"only {len(episodes)} admitted episodes; Table 4c needs {cfg.min_episodes}")
         return 1
     runs_dir = Path(args.runs_dir)
-    runs_dir.mkdir(parents=True, exist_ok=True)
     reports, logs = {}, {}
     for name in ("a", "b"):
+        try:
+            view = verify_view(
+                Path(args.dataset_root),
+                Path(args.ledger),
+                Path(args.view_receipt),
+                args.view_receipt_sha256,
+            )
+            if view["selected_episode_ids"] != episodes:
+                raise ValueError("view membership differs from the initially admitted episodes")
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            print(f"training view refused before run {name}: {exc}")
+            return 2
+        runs_dir.mkdir(parents=True, exist_ok=True)
         command = train_command(
             cfg,
             repo_id=args.repo_id,
@@ -74,6 +88,7 @@ def run(
         {
             "table4c.json": {
                 "episodes": episodes,
+                "training_view": view,
                 "reports": reports,
                 "aa_relative_difference": difference,
             },
@@ -104,6 +119,8 @@ def main(argv=None) -> int:
         "--repo-id",
         "--dataset-root",
         "--ledger",
+        "--view-receipt",
+        "--view-receipt-sha256",
         "--runs-dir",
         "--evidence-dir",
         "--run-id",

@@ -2144,11 +2144,22 @@ or `git add -A`. Keep `push_to_hub=false` throughout.
 
     ```sh
     uv sync --extra train
-    uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$TRAIN_ROOT" --ledger "$ARCHIVE/sessions/$TRAIN_SESSION/gate1_ledger.jsonl" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed <training seed>
-    export TRAIN_SESSION TRAIN_REPO_ID TRAIN_ROOT
-    EPISODES=$(uv run python -c 'import os; from pathlib import Path; from kedalion.bringup.admission import admitted_episodes; e=admitted_episodes(Path(os.environ["ARCHIVE"])/"sessions"/os.environ["TRAIN_SESSION"]/"gate1_ledger.jsonl"); assert len(e)>=100; print(",".join(map(str,e)))')
-    test -n "$EPISODES" && uv run lerobot-train --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$TRAIN_ROOT" "--dataset.episodes=[$EPISODES]" --batch_size=8 --steps=<chosen steps> --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed=<training seed>
+    export LEDGER="$ARCHIVE/sessions/$TRAIN_SESSION/gate1_ledger.jsonl"
+    export VIEW="$ARCHIVE/training-view-$TRAIN_SESSION"
+    uv run python -m kedalion.bringup.training_view prepare --source "$TRAIN_ROOT" --ledger "$LEDGER" --out "$VIEW"
+    # Retain the printed receipt_sha256 independently in the study log, then set it here.
+    export VIEW_SHA='<receipt_sha256 from preparation>'
+    if test -d "$VIEW/dataset"; then VIEW_ROOT="$VIEW/dataset"; else VIEW_ROOT="$TRAIN_ROOT"; fi
+    uv run python -m kedalion.bringup.table4c_cli --repo-id "$TRAIN_REPO_ID" --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --view-receipt "$VIEW/receipt.json" --view-receipt-sha256 "$VIEW_SHA" --runs-dir "$ARCHIVE/runs/t4c" --evidence-dir "$ARCHIVE/block1/t4c" --run-id block1-t4c-1 --seed <training seed>
+    EPISODES=$(uv run python -m kedalion.bringup.training_view verify --dataset-root "$VIEW_ROOT" --ledger "$LEDGER" --receipt "$VIEW/receipt.json" --receipt-sha256 "$VIEW_SHA" --print-episodes --min-episodes 100) &&
+      uv run lerobot-train --policy.type=act --policy.device=mps --policy.push_to_hub=false --wandb.enable=false --dataset.repo_id="$TRAIN_REPO_ID" --dataset.root="$VIEW_ROOT" "--dataset.episodes=[$EPISODES]" --dataset.eval_split=0 --batch_size=8 --steps=<chosen steps> --save_freq=5000 --policy.chunk_size=50 --policy.n_action_steps=25 --output_dir="$ARCHIVE/runs/stage-a" --job_name=stage-a --seed=<training seed>
     ```
+
+    Use a closed, immutable source and a fresh output directory. A mixed ledger needs
+    enough space for a private dataset copy with selected-episode statistics. Keep
+    that copy and the selected IDs together for both jobs. The original retains
+    every recorded episode. Both jobs initialize fresh ACT processors. The default
+    image preprocessing uses ImageNet mean and standard deviation.
 
     Table 4c produces RECORDED `block1-03-act-step-time` and `block1-04-act-step-time-aa` after
     paired 1,500-step runs; investigate a dataloader-bound result before changing the model.
@@ -5134,3 +5145,14 @@ failure to 35 passed. Native two-episode controls preserved the original indices
 and all 24 selected state/action normalization coordinates. Latest verdicts and the
 underlying per-episode statistics still need trustworthy source acquisition.
 [Selected training view](../protocols/selected-training-view.md)
+
+### Normal training commands · check the selected view before launching
+
+At step 38, Table 4c verifies the independent receipt against the dataset and ledger
+before each training process and retains the custody summary alongside the paired
+result. A change between A and B keeps B closed and prevents sealing a pair. Stage A
+launches with the verified root and the verifier’s original episode numbers only
+after it confirms the existing 100-episode requirement. Red: three failures and two
+prior passes, including a launch with an absent receipt. Green: six Table 4c and
+handoff checks passed. The original success test now supplies a verified selection
+at the test boundary and preserves its command, logs and both exit-record assertions.

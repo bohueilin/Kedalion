@@ -32,6 +32,8 @@ def args(root):
         repo_id="local/kd_task1",
         dataset_root="data/kd_task1",
         ledger=str(root / "gate1_ledger.jsonl"),
+        view_receipt=str(root / "receipt.json"),
+        view_receipt_sha256="a" * 64,
         runs_dir=str(root / "runs"),
         evidence_dir=str(root / "archive/t4c-1"),
         run_id="block1-t4c-1",
@@ -40,7 +42,9 @@ def args(root):
     )
 
 
-def test_two_runs_write_two_records(root, capsys):
+def test_two_runs_write_two_records(root, capsys, monkeypatch):
+    view = {"selected_episode_ids": [0, 1, 2, 3, 4, 6], "receipt_sha256": "a" * 64}
+    monkeypatch.setattr(table4c_cli, "verify_view", lambda *args: view)
     commands = []
 
     def fake_runner(command, log_path):
@@ -49,6 +53,7 @@ def test_two_runs_write_two_records(root, capsys):
         return 0
 
     assert table4c_cli.run(args(root), runner=fake_runner) == 0
+    assert json.loads((root / "archive/t4c-1/table4c.json").read_bytes())["training_view"] == view
     assert len(commands) == 2
     assert commands[0][-1] == "--dataset.episodes=[0,1,2,3,4,6]"
     out = capsys.readouterr().out
@@ -62,3 +67,66 @@ def test_refuses_with_too_few_admitted_episodes(root, capsys):
     )
     assert table4c_cli.run(args(root), runner=lambda c, p: 0) == 1
     assert "needs 5" in capsys.readouterr().out
+
+
+def test_missing_stats_receipt_refuses_before_first_training_process(root, capsys):
+    options = args(root)
+    options.view_receipt = root / "missing.json"
+    options.view_receipt_sha256 = "d" * 64
+    assert table4c_cli.run(options, runner=lambda *_: pytest.fail("unverified training")) == 2
+    assert "training view" in capsys.readouterr().out
+    assert not (root / "runs").exists()
+
+
+def test_changed_view_between_paired_runs_never_launches_b_or_seals(root, monkeypatch, capsys):
+    options = args(root)
+    options.view_receipt = root / "receipt.json"
+    options.view_receipt_sha256 = "a" * 64
+    calls = []
+
+    def verify(dataset, ledger, receipt, pin):
+        assert (dataset, ledger, receipt, pin) == (
+            Path(options.dataset_root),
+            Path(options.ledger),
+            options.view_receipt,
+            options.view_receipt_sha256,
+        )
+        if calls:
+            raise ValueError("dataset bytes changed")
+        return {"selected_episode_ids": [0, 1, 2, 3, 4, 6], "receipt_sha256": pin}
+
+    def runner(command, path):
+        calls.append(command)
+        path.write_text(LOG)
+        return 0
+
+    monkeypatch.setattr(table4c_cli, "verify_view", verify, raising=False)
+    assert table4c_cli.run(options, runner=runner) == 2
+    assert len(calls) == 1 and "--job_name=t4c-a" in calls[0]
+    assert "dataset bytes changed" in capsys.readouterr().out
+    assert not Path(options.evidence_dir).exists()
+
+
+def test_handoff_requires_verified_stats_for_both_training_paths():
+    notes = (REPO / "docs/plans/IMPLEMENTATION_NOTES.md").read_text()
+    step = notes.split("38. **Table 4c", 1)[1].split("39. **", 1)[0]
+    commands = [line.strip() for line in step.splitlines()]
+    assert any("kedalion.bringup.training_view prepare " in line for line in commands)
+    paired = next(line for line in commands if "kedalion.bringup.table4c_cli " in line)
+    assert '--view-receipt-sha256 "$VIEW_SHA"' in paired and '"$VIEW_ROOT"' in paired
+    selected = next(line for line in commands if "EPISODES=$(" in line)
+    assert "kedalion.bringup.training_view verify " in selected
+    assert "--print-episodes --min-episodes 100" in selected and selected.endswith("&&")
+    stage = next(line for line in commands if "uv run lerobot-train " in line)
+    assert '--dataset.root="$VIEW_ROOT"' in stage and "--dataset.episodes=[$EPISODES]" in stage
+
+
+def test_mismatched_verified_selection_keeps_both_processes_closed(root, monkeypatch, capsys):
+    monkeypatch.setattr(
+        table4c_cli,
+        "verify_view",
+        lambda *args: {"selected_episode_ids": [0, 1, 2, 3, 4, 5]},
+    )
+    assert table4c_cli.run(args(root), runner=lambda *_: pytest.fail("wrong episodes")) == 2
+    assert "membership differs" in capsys.readouterr().out
+    assert not Path(args(root).runs_dir).exists()
