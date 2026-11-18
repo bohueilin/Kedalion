@@ -22,7 +22,10 @@ _MODEL_SUMS = "30fe8a03c15c5fe6096d7e4ae0eeac32d4e24d0de5032db1a0e85e1342320bc4"
 _XML = Path("third_party/menagerie/robotstudio_so101/so101.xml")
 
 
-def _compile_pinned_model(xml_path, settings):
+def compile_pinned_model(xml_path, settings, loader=load_arm):
+    """Compile from a private copy of the model-of-record bytes, including its meshes."""
+    if settings.xml != _XML.as_posix() or settings.menagerie_commit != _MODEL_COMMIT:
+        raise ValueError("expected the Table 9 model of record")
     directory = xml_path.parent
     sums = (directory / "SHA256SUMS").read_bytes()
     if sha256_hex(sums) != _MODEL_SUMS:
@@ -42,7 +45,7 @@ def _compile_pinned_model(xml_path, settings):
                 target = snapshot / filename
                 target.parent.mkdir(exist_ok=True)
                 target.write_bytes(data)
-        return load_arm(snapshot / xml_path.name)
+        return loader(snapshot / xml_path.name)
 
 
 def _calibration(root, expected_hashes):
@@ -121,7 +124,7 @@ def prepare_model(root: Path, calibration_hashes: set[str]):
         raise ValueError("expected a map for each of the two followers")
     cal, manifest_digest, manifest_file_sha = _calibration(root, calibration_hashes)
     proofs = {side: _map_proof(root, side, units[side], cal[side]) for side in ("left", "right")}
-    model = _compile_pinned_model(root / _XML, settings)
+    model = compile_pinned_model(root / _XML, settings)
     if file_sha256(root / MAPPING) != map_sha or file_sha256(root / MODEL) != config_sha:
         raise ValueError("model or joint mapping configuration changed during verification")
     return (

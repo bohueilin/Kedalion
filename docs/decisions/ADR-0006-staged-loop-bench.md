@@ -34,3 +34,24 @@ uv run --offline --locked python -m kedalion.sim.cpu_loop_bench --out stage0-cpu
 ```
 
 For a short software check, add `--smoke-ticks 32`. Its report is labelled `SMOKE_ONLY`. Use the full run for the 10,000-tick comparison. The driver uses raw in-memory camera arrays and a hold-still target. Camera acquisition and decoding, LeRobot dataset reshaping, hardware I/O and learned inference are outside this timing window.
+
+## Close-pose geometry cost on the same host
+
+The supplementary D-T benchmark times one complete `CageChecker.check`, including forward kinematics and geometry distances. It uses the fixed synthetic base placement above, a rest configuration and two bisections in model radians. The bisections straddle the configured gripper–gripper HOLD boundary and the modeled contact boundary. The overall response can already be HOLD because another geometry pair is closer. The fixture measures checker cost on both sides without executing an action.
+
+Each row below has 10,000 wall-time samples per method, collected on this Mac with MuJoCo 3.17.0. Every pair agreed on all class minima, violations and the response. Pose order rotated and the first method alternated by repetition. All values are nearest-rank p99 in milliseconds.
+
+| Synthetic pose | All pairs | Prefilter |
+| --- | ---: | ---: |
+| Rest | 0.442 | 0.121 |
+| Above jaw HOLD | 0.507 | 0.381 |
+| At or below jaw HOLD | 0.515 | 0.383 |
+| Above jaw contact | 0.839 | 0.778 |
+| At or below jaw contact | 0.844 | 0.775 |
+
+The raw local report has SHA-256 `60c2c40be65dcf56f0cdd1d40638a85a93d90c53a4b983221225ee9461bfe8e8`. It retains model coordinates, source hashes and every sample in nanoseconds. Samples reuse the same synthetic poses on a general-purpose host during other software work. A real action chunk can check many distinct poses and shares CPU time with the rest of the loop. Estimating its tail requires observing complete chunks under the relevant workload. Physical clearance, serial costs, real loop deadlines and the D-T decision remain open.
+
+```sh
+uv run --offline --locked python -m kedalion.sim.cage_pose_bench \
+  --samples-per-pose 10000 --out close-pose-cpu.json
+```

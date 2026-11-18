@@ -4817,3 +4817,14 @@ a NOT EVIDENCE label and are written to a fresh name in the ignored sandbox.
 Red: 11 tests failed before the module existed and 1 failed on backend handling.
 Green: 10 passed, 2 native tests skipped in the restricted runner; all 12 passed with
 the macOS rasterizer on synthetic input. Scoped Ruff passed. [Review PNGs](../protocols/review-png.md)
+
+### D-T · isolate CPU cage cost at modeled jaw proximity boundaries
+
+The benchmark times both implementations of the actual cage at rest and on both sides
+of the jaw HOLD and contact boundaries. Each timed pair must agree on its response,
+every class minimum and each violating geometry. Red: 3 failed before the producer.
+Green: 3 passed and 16 pinned-model setup tests passed, with clean scoped Ruff.
+The local experiment retained 100,000 calls; nearest-rank filtered p99 rose from
+0.121 ms at rest to 0.778 ms just above modeled contact. This isolates a single
+geometry check on one host. Physical clearances and whole-loop tails need their own
+evidence. [Fixture, results and command](../decisions/ADR-0006-staged-loop-bench.md)
