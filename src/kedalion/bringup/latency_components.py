@@ -13,7 +13,7 @@ from pathlib import Path
 
 from kedalion.bringup import camera_latency
 from kedalion.bringup.intervention_report import _read_bound, _rows, _source_digests
-from kedalion.bringup.timing import NS_PER_MS, summarize
+from kedalion.bringup.timing import ACT_FORWARD_SCOPE, NS_PER_MS, summarize
 from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
 from kedalion.exit_criteria import load_exit_record, sha256sums_digest
@@ -22,16 +22,6 @@ from kedalion.safety.config import load_yaml
 
 HEX = re.compile(r"[0-9a-f]{64}")
 INFER = "block1-05-act-chunk-inference"
-INFERENCE_SCOPE = {
-    "policy": "ACT",
-    "device": "mps",
-    "dtype": "fp32",
-    "batch_size": 1,
-    "input": "dataset observations",
-    "cameras": "idle",
-    "encoder": "idle",
-    "timing_window": "predict_action_chunk only, MPS synchronized before and after",
-}
 
 
 def _summary(ms):
@@ -193,7 +183,7 @@ def _inference(pair, checkpoint):
     if (
         payload.get("schema_id") != "kedalion.act-forward-timing.v2"
         or payload.get("checkpoint_sha256") != checkpoint
-        or payload.get("scope") != INFERENCE_SCOPE
+        or payload.get("scope") != ACT_FORWARD_SCOPE
         or type(payload.get("warmup_calls")) is not int
         or payload["warmup_calls"] < 100
     ):

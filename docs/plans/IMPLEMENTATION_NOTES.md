@@ -4775,3 +4775,14 @@ Historical summaries without checkpoint/warmup provenance cannot establish a slo
 inference distribution. No end-to-end tail or servo time is inferred. Red: 13 failures
 before the module. Green: 14 tests passed, including the CLI and observer digest.
 Scoped Ruff passed. [Latency components](../protocols/latency-components.md)
+
+### Table 7d · bind offline policy timing to the selected weights
+
+The ACT timing producer hashes the weights before and after loading, counts completed
+warm-ups and retains each timed sample, the observed dataset keys and the fp32 forward
+scope. The latency report can now use those bytes to attribute this separate benchmark
+to a selected checkpoint. Table 7d calls for at least 100 warm-ups and 1,000 measured
+forwards. No MPS benchmark was run. Red: after correcting the synthetic codec fixture,
+4 failures exposed missing provenance, undetected replacement and short protocols.
+Green: 4 producer tests and 14 latency-report tests passed; scoped Ruff and public text
+were clean. [Timing sources](../protocols/latency-components.md)

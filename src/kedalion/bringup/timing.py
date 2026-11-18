@@ -9,6 +9,18 @@ from itertools import pairwise
 
 NS_PER_MS = 1_000_000
 
+# Appendix Tables 4c and 7d, checkpoint forward timing in the offline benchmark.
+ACT_FORWARD_SCOPE = {
+    "policy": "ACT",
+    "device": "mps",
+    "dtype": "fp32",
+    "batch_size": 1,
+    "input": "dataset observations",
+    "cameras": "idle",
+    "encoder": "idle",
+    "timing_window": "predict_action_chunk only, MPS synchronized before and after",
+}
+
 
 def percentile(values: Sequence[float], q: float) -> float:
     """Nearest-rank percentile: the smallest sample with at least q % of samples <= it."""
