@@ -1,0 +1,5 @@
+# Comparing frozen RGB checkpoints across held-out trajectories
+
+The expanded synthetic study keeps the two trained ACT checkpoints, their respective processors and the original source-v2 split fixed. Both signed directions of each of the 32 original held-out groups retain 31 valid source anchors. For each checkpoint the evaluator gives the model the original pose and virtual images and separately swaps the two wide-view labels. Current-state persistence supplies a comparison on identical targets.
+
+Per-group reports tabulate the forecast error for every motor at four horizons, using only labels within the same original episode. Each arm’s proximal statistic is the mean of its three degree-valued motor errors. Jaw errors stay in model-range percent. The retained group, the newly evaluated groups, and the full held-out population are reported separately. Group win/tie/loss compares the per-arm proximal MAE at each horizon with persistence at the same original anchors. These are open-loop action forecasts on generated trajectories.
