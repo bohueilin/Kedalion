@@ -5678,3 +5678,7 @@ The independently reconstructed comparison matched the same original observation
 ### Which docking milestones a camera sequence can resolve
 
 Across 32 generated layouts the independent image reader checked 829 distinct PNGs, 2,496 still attempts and 256 temporal sequences. All 448 decisive directed-marker classifications agreed with their labels. A total of 1,248 simulated height twins had identical PNG bytes and 32 hidden return crossings had indistinguishable sampled movies. Unknown time and malformed time were separately identified. The abstract dial omits physical seating and object custody. Red: ten focused tests failed before implementation. Green: all ten passed. An explicit denominator check was separately red then green. A rehashed angle and changed ordering were refused.
+
+### Permuting the three synthetic camera roles at native ACT forward
+
+Both frozen checkpoints saw 62 held-out anchors under ten input conditions each. On 620 nonidentity permutations the image and positional blocks permuted exactly, while all predicted chunks stayed within the declared float32 comparison tolerance. The largest absolute normalized change was 4.77e-7. The 124 identical repeats matched exactly, while every duplicated-view, blackout or state-only comparison exceeded tolerance (372 total). Image content mattered on these inputs. No separate camera-label effect was detected for these equal-grid model paths. Red: eleven tests failed. Green: eleven passed. No physical camera was used.

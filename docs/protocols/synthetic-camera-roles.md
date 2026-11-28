@@ -1,0 +1,7 @@
+# Camera roles in a generated ACT checkpoint
+
+For each original held-out observation, compare all six permutations of the same three virtual images, an identical repeat, and three different interventions. The image controls replace the wide-plus frame with the wide-minus frame or set all raw RGB channels to zero while preserving robot state. The state control supplies the other signed twin's next state modulo episode length while preserving all three images. No label or action enters the policy.
+
+A native forward hook observes the actual ordered image list and the state passed to the model. A second hook captures its token and position tensors immediately before transformer attention. For each permutation, the comparison verifies the unchanged latent and state prefix and the exact permutation of the three image blocks in both tensors. The order comes from the loaded checkpoint’s configured image keys. It also compares the action chunk before and after inverse normalization.
+
+Report bitwise equality, maximum and mean absolute action differences, and normalized output differences exceeding the pinned PyTorch float32 comparison convention. Report all denominators and observed changes in the original motor units. Identical pictures and numerically insensitive outputs are explicit outcomes. The experiment concerns fixed equal-sized virtual views and the two archived CPU checkpoints. Sensitivity to the image set and sensitivity to the camera name are separate observations.
