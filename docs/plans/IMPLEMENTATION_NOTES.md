@@ -5670,3 +5670,7 @@ Reused six native checkpoints, full/half response and the original 32 withheld t
 ### Disjoint modeled jaw layouts across sampled rotations
 
 The original 18 fixed layouts intersected. The prospective independent 256-rotation holdout had 82 disjoint at all three tip origins and 102 at one or more. The maximum sampled separation was 33.6 mm. A second calculation reversed all 614,400 distance queries and agreed on every sign. The 480 selected passive native traces retained 96,000 steps. Two rehashed source changes were refused. Red: three tests failed because the geometry module was missing. Green: three focused tests passed. These simulated static layouts do not show whole-arm reachability or compliance with the shipped 40 mm inter-arm guard.
+
+### Constant-channel intervention in a native RGB policy
+
+The independently reconstructed comparison matched the same original observations, sample selection, masks and camera inputs over 32 native updates. Correcting four constant-channel means reduced average training loss from 8.597836 to 0.504803. On 62 held-out decisions from one unseen twin group the one-step proximal joint MAE changed from 7.560 to 7.701 degrees on the left and from 15.818 to 15.608 on the right. Persistence reached 0.381 and 0.298 degrees. This one-group result supports the numerical diagnosis and keeps the learning question open. Red: nine comparison checks failed. Green: all nine passed. Existing native data, config and processors were retained separately.
