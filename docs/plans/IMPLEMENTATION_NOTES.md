@@ -5488,3 +5488,9 @@ a second numerical solver reproduced the predictions. This affirmative learning
 fixture cannot establish an advantage for a transformer on real manipulation.
 The reader route was red with one failure and four passes, then all five passed.
 [Controls and scientific scope](../protocols/synthetic-imitation-study.md)
+
+## Software-only research continuation
+
+### Preserve original identities across closed recording sessions
+
+A report-only design prototype binds each episode to its session, original episode index, source sidecar and prospective plan. Two generated closed sessions reused all three local numbers. The replay recovered two distinct latest PASS sources at local index 1, kept two withdrawn PASS sources and two finalized unledgered sources visible, and retained each session’s camera and calibration records. Selection, normalization and physical readiness remain open. The first four tests failed because the report module was missing. All four then passed. Two independent reads reproduced the identical report digest. [Cohort source mapping](../protocols/cohort-source-map.md)
