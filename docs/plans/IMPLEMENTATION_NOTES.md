@@ -5654,3 +5654,7 @@ Built a free-object fixture with four modeled jaw surfaces. The six predefined r
 ### Check native RGB ACT action predictions on unseen original frames
 
 Replayed initialized and trained native CPU ACT on 62 held-out anchors from both directions of one previously unseen source group. Valid rows by horizon were 62/60/58/56. At horizon zero, donor/receiver proximal joint MAE in degrees was 7.560/15.818 for the trained checkpoint, 7.339/15.253 for the initialization and 0.381/0.298 for current-state persistence. A train-mean control was 6.077/16.746. The trained model underperformed persistence on this very small cohort despite verified optimizer provenance. Red had ten missing-score failures and green passed ten. Measurements are model-space action predictions; they are not physical behavior evidence.
+
+### Find constant normalized channels from the original native training source
+
+The generated training source has constant wrist-roll targets whose root-level float32 means differed by one small representable increment. Zero SD with the native epsilon magnified that difference to 47.6837 normalized units. The read-only comparison identifies exactly constant channels in original training bytes and preserves genuinely varying channels, including low-variance controls. It binds the training partitions, original and alternative means, numerical behavior and control cases. Eleven tests went from red to green. Any effects on the physical training pipeline remain unmeasured; the optional comparison is synthetic only.
