@@ -5682,3 +5682,7 @@ Across 32 generated layouts the independent image reader checked 829 distinct PN
 ### Permuting the three synthetic camera roles at native ACT forward
 
 Both frozen checkpoints saw 62 held-out anchors under ten input conditions each. On 620 nonidentity permutations the image and positional blocks permuted exactly, while all predicted chunks stayed within the declared float32 comparison tolerance. The largest absolute normalized change was 4.77e-7. The 124 identical repeats matched exactly, while every duplicated-view, blackout or state-only comparison exceeded tolerance (372 total). Image content mattered on these inputs. No separate camera-label effect was detected for these equal-grid model paths. Red: eleven tests failed. Green: eleven passed. No physical camera was used.
+
+### Causal gripperframe history at training and playback
+
+Nine matched fits produced 1,440 optimizer returns. All three zero-history controls reproduced their original final tensors. True aligned history improved later-head teacher-forced action errors in each seed. In full-response FIFO playback it increased trajectory error from 14.28, 12.44 and 12.49 mm to 18.33, 14.82 and 13.60 mm. Ninety closed-loop conditions retained 184,320 action executions. Red: all six focused history tests failed before implementation. Green: six passed. The study uses synchronized model-space motion and retains shuffled histories and fresh-action controls.
