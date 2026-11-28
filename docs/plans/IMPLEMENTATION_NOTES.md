@@ -5558,3 +5558,7 @@ Independent original MP4 replay matched all 6 camera-forward tensors in the unin
 ### Distinguish causal and retrospective stereo estimates on moving poses
 
 On 1,792 matched generated query slots, online extrapolation reduced continuous-pixel relative error from 2.333 to 0.744 mm but increased integer-pixel error from 3.009 to 3.958 mm. Retrospective interpolation used frames arriving up to 50 ms after the decision. Separate denominators report warmup, unavailable exposure timestamps and failed joins. An independent checker reproduced 352 XYZ errors and traced 1,114 supporting frame references. Seven red tests preceded seven passes. The timestamps are simulated exposures on the declared clock. [Temporal stereo experiment](../protocols/temporal-stereo.md)
+
+### Provide a candidate-only generate and verify path for paired motion
+
+The offline benchmark now has small and full profiles, verified model and protocol receipts and a separate single-arm reference. Its verified baseline needs the checked-out source and local base runtime. Rehashed deletion, reordering, a one-ULP edit and a fabricated summary refuse. The independent reference also caught a planted one-centimetre bias shared by a producer and its same-runtime replay. Initially four tests failed and five setup errors identified the missing CLI. A focused malformed ZIP test then failed before CLI refusal handling was added. All ten passed. [Run the standalone benchmark](../protocols/relative-motion-benchmark.md)
