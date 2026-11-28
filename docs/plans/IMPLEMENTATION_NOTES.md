@@ -5554,3 +5554,7 @@ Twelve CPU LeRobot ACT model conditions (four per initialization, three fixed in
 ### Recover ACT forward image bytes from original generated camera files
 
 Independent original MP4 replay matched all 6 camera-forward tensors in the uninterrupted CPU process (147,456 normalized scalars), and all 3 in each of the interrupted and resumed segments. A planted camera swap preserved 2 of 6 tensor matches; withholding one camera made 4 of 6 available. Fourteen tests initially failed due to the absent reader. A subsequent failure exposed a neighboring episode’s frame being accepted. The final 15 tests passed, and two independent native replays produced identical evidence. [Pixel replay and scope](../protocols/synthetic-optimizer-vision.md)
+
+### Distinguish causal and retrospective stereo estimates on moving poses
+
+On 1,792 matched generated query slots, online extrapolation reduced continuous-pixel relative error from 2.333 to 0.744 mm but increased integer-pixel error from 3.009 to 3.958 mm. Retrospective interpolation used frames arriving up to 50 ms after the decision. Separate denominators report warmup, unavailable exposure timestamps and failed joins. An independent checker reproduced 352 XYZ errors and traced 1,114 supporting frame references. Seven red tests preceded seven passes. The timestamps are simulated exposures on the declared clock. [Temporal stereo experiment](../protocols/temporal-stereo.md)
