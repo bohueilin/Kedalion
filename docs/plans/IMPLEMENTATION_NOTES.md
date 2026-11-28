@@ -5626,3 +5626,7 @@ Four held-out twin groups supplied eight starts, with 32 decisions and six obser
 ### Compare native camera tensors with independently decoded local video
 
 Read back three generated camera streams over each of 186 original episode frames. All 558 native RGB24 tensors exactly matched independent decoding and all 6,696 original motion coordinates and nominal timestamps agreed. Lossy AV1 differed from raw pre-encoding RGB: mean absolute channel error ranged from about 2.90 to 3.31 with individual differences up to 255. Each of six streams was closest to its own pre-encoding view. Fourteen tests failed before implementation and all fourteen passed afterward. The result distinguishes correspondence and decoder fidelity from optical or physical camera accuracy.
+
+### Select a sealed synthetic cohort without making a hardware admission record
+
+The native experiment now requires original generated train and held-out identities, decoder readback, and a distinct synthetic-only selection record. Checks bind the inventory, split membership, source group, twin direction and each frame record. The software refuses mismatched roots, repeated identities or held-out leakage before local training. Thirteen tests went from red to green. The resulting record identifies a numerical study and does not substitute for Gate 1 demonstrations or issue a hardware grant.
