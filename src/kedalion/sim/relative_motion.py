@@ -74,7 +74,8 @@ class RelativeMotionPlant:
         return tuple(
             np.stack(values)
             for values in zip(
-                *(self.geometry(l, r) for l, r in zip(donor, receiver, strict=True)), strict=True
+                *(self.geometry(left, right) for left, right in zip(donor, receiver, strict=True)),
+                strict=True,
             )
         )
 

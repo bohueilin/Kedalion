@@ -5542,3 +5542,7 @@ A CPU ray render of the pinned arm meshes and named synthetic markers produced 6
 ### Build a causal paired free-space imitation benchmark on two SO-101 models
 
 A dated synthetic study fixed 96 training groups and 32 held-out groups before generating two donor paths per group. The teacher uses current receiving-arm FK and Jacobian to follow relative site displacement. At full response the no-motion, paired-affine, geometry-informed affine and teacher mean trajectory errors were 22.471, 13.279, 5.262 and 4.848 mm. A stationary receiver nevertheless had zero terminal error. Independent replay reproduced 8,192 source transitions and 28,672 held-out transitions. Six tests initially errored on the absent plant. A second red test showed that clipped teacher requests were being reported as original proposals. All seven then passed. V2 preserves raw proposals, with all feature, label and applied arrays unchanged by digest. [Relative-motion study](../protocols/relative-motion-imitation.md)
+
+### Require the staged verification result before committing
+
+The preceding relative-motion commit was created with its seven tests passing but one Ruff E741 violation. The local staging helper checked the Git tree identity and missed the verifier's exit code. Renamed the two arm arguments and added a separate local verifier receipt that requires a successful return, exact parent, exact tree and the named test targets before commit. Two planted receipt tests now reject a failed check and stale success. This correction changes no simulation arithmetic.
