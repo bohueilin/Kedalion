@@ -60,6 +60,8 @@ DOCS = Path(__file__).resolve().parents[3] / "docs"
                 "synthetic-train-cohort",
                 "synthetic-act-forward",
                 "synthetic-act-heldout",
+                "synthetic-expanded-heldout",
+                "synthetic-forecast-groups",
                 "synthetic-constant-stats",
                 "synthetic-stats-comparison",
                 "synthetic-camera-roles",

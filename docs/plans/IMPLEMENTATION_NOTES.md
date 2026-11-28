@@ -5698,3 +5698,7 @@ The compact RGB evaluation includes one starting-pose group. The frozen expansio
 ### Per-motor and per-group held-out scoring for both frozen RGB policies
 
 The expanded edition retains 1,984 held-out video anchors from 32 complete starting groups in their original order. The native reader reconciled all 75,888 float32 vector values across the train and held-out edition. The CPU renderer emitted 5,952 held-out virtual images and 372 training images. The comparison separates group 96 from the other 31 and scores all valid horizons for the original and corrected processors with clean and swapped wide views. Red: eight regressions failed before the scorer existed. Green: eight passed. This software-only comparison retains model and source identities. It issues no rollout permission.
+
+### Reference baseline and resume point for the expanded RGB cohort
+
+The project map now links per-group native scoring and its independent source-level comparator. Red: the ordinary-reader link check failed (one failed, four passed). Green: all five handoff checks passed. The original replay group 96 reproduced the retained persistence errors on both arms at all four horizons. For groups 97–127 the geometry-informed receiver predictor had lower first-horizon absolute error than persistence on 28 of 31 starts, mean paired difference −0.365 degrees (95% paired bootstrap interval −0.509 to −0.237). This privileged predictor used 96 training groups, versus two for the existing RGB checkpoints. The larger-training-cohort question stays open. Owner step 1 stays open.
