@@ -5562,3 +5562,7 @@ On 1,792 matched generated query slots, online extrapolation reduced continuous-
 ### Provide a candidate-only generate and verify path for paired motion
 
 The offline benchmark now has small and full profiles, verified model and protocol receipts and a separate single-arm reference. Its verified baseline needs the checked-out source and local base runtime. Rehashed deletion, reordering, a one-ULP edit and a fabricated summary refuse. The independent reference also caught a planted one-centimetre bias shared by a producer and its same-runtime replay. Initially four tests failed and five setup errors identified the missing CLI. A focused malformed ZIP test then failed before CLI refusal handling was added. All ten passed. [Run the standalone benchmark](../protocols/relative-motion-benchmark.md)
+
+### Check matched label and initializer controls for structured features
+
+This follow-up reused the existing held-out cohort after the primary result was known. An exact replay recovered all three original structured model fingerprints and 55,296 open-loop outputs. The structured twin-swapped controls had higher full-response and half-response mean error in each of the 32 matched groups at every seed. The three aligned fits had full-response mean error 6.76 to 7.02 mm compared with 119.16 to 134.16 mm for the twin-swapped labels. The independent reader replayed 36,864 closed-loop steps. Seven failing tests preceded seven passing tests for group pairing and denominators. [Structured controls](../protocols/structured-imitation-controls.md)
