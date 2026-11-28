@@ -5674,3 +5674,7 @@ The original 18 fixed layouts intersected. The prospective independent 256-rotat
 ### Constant-channel intervention in a native RGB policy
 
 The independently reconstructed comparison matched the same original observations, sample selection, masks and camera inputs over 32 native updates. Correcting four constant-channel means reduced average training loss from 8.597836 to 0.504803. On 62 held-out decisions from one unseen twin group the one-step proximal joint MAE changed from 7.560 to 7.701 degrees on the left and from 15.818 to 15.608 on the right. Persistence reached 0.381 and 0.298 degrees. This one-group result supports the numerical diagnosis and keeps the learning question open. Red: nine comparison checks failed. Green: all nine passed. Existing native data, config and processors were retained separately.
+
+### Which docking milestones a camera sequence can resolve
+
+Across 32 generated layouts the independent image reader checked 829 distinct PNGs, 2,496 still attempts and 256 temporal sequences. All 448 decisive directed-marker classifications agreed with their labels. A total of 1,248 simulated height twins had identical PNG bytes and 32 hidden return crossings had indistinguishable sampled movies. Unknown time and malformed time were separately identified. The abstract dial omits physical seating and object custody. Red: ten focused tests failed before implementation. Green: all ten passed. An explicit denominator check was separately red then green. A rehashed angle and changed ordering were refused.
