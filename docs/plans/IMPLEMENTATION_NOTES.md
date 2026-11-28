@@ -5546,3 +5546,7 @@ A dated synthetic study fixed 96 training groups and 32 held-out groups before g
 ### Require the staged verification result before committing
 
 The preceding relative-motion commit was created with its seven tests passing but one Ruff E741 violation. The local staging helper checked the Git tree identity and missed the verifier's exit code. Renamed the two arm arguments and added a separate local verifier receipt that requires a successful return, exact parent, exact tree and the named test targets before commit. Two planted receipt tests now reject a failed check and stale success. This correction changes no simulation arithmetic.
+
+### Train and replay matched native ACT models on paired relative motion
+
+Twelve CPU LeRobot ACT model conditions (four per initialization, three fixed initializations) were retraced from independently loaded model files and train-only scales. The 49,152 held-out closed-loop steps separate the effects of donor inputs and geometry. At full response the three trained structured runs had mean error 6.756 to 7.022 mm, while paired raw-angle runs had 23.622 to 24.433 mm. The structured affine baseline reached 5.262 mm. Untrained and swapped-label controls were retained. Thirteen initial tests failed before the source window module existed; an additional uint64-index test reproduced a mixed-index failure. All 14 then passed. Two generated sources with the same inputs and labels gave identical trained parameters. [Native relative-motion experiment](../protocols/native-relative-motion-imitation.md)
