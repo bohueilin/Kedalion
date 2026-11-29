@@ -5942,3 +5942,9 @@ The project map now points to the observable target interface, registered apertu
 ### Fit a first-action model and test its visual shortcut on fresh paired instructions
 
 Two missing-module regressions failed before the implementation. Both passed along with the three original cue-fixture tests. The project-map checks went from three failures and eleven passes to fourteen passes. The two ordinary least-squares models saw the same 384 clean examples over 96 generated start groups. On 32 fresh confirmation groups, state-only first-action error averaged 0.85233 degrees per receiving joint. Total pixel contrast and joint history reached 0.11775 on ordinary clean cards, 1.71099 on swaps and 2.57748 on blanks. Equal-area cues with different visible arrangements both gave 0.91437 for the pixel model, on clean and swapped presentations alike. Each condition has 128 task presentations. This is a fitted single-decision baseline. Leave learning spatial cue structure and policy-driven feedback to the next experiment. Step 1 remains open for owner restore evidence.
+
+## Equal-ink spatial learner
+
+### Score a repeated first decision against its signed simulated trajectory
+
+Five controls failed on the missing replay interface, then all five passed. The simulator holds on the opening tick and gives the learned function only the previous and current observed joints and the displayed card. It measures follow or mirror displacement independently of the displayed instruction. The follow teacher and hold controls reproduce the original plant trace. Separate tests check mirror error from both sites and verify that a changed hidden instruction cannot change the learned actions on identical observations. This is an ideal-response, generated experiment. Owner step 1 remains open for archive identity, an independent local backup and tested restore.
