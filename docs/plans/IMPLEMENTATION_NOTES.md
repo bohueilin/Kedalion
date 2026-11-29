@@ -5960,3 +5960,9 @@ Two model tests failed on the missing module. A strict finite-input test later c
 ### Report the untouched first-action and own-observation evaluations
 
 The project-map regression failed for all three new destinations (3 failed, 14 passed), then all 17 passed once the result and implementation links were added. The fixed checkpoint reduced clean error in both disjoint 32-start evaluations. The spatial output failed on blank and scrambled inputs. The dated study record binds actual weights, inputs and score digests, including independent reconstructions. The separate 96 training and 16 diagnostic starts were retained. Owner step 1 remains open.
+
+## Malformed-card abstention study
+
+### Reserve disjoint starts and freeze the simulator comparison
+
+Before generating study trajectories, two roster and coverage tests failed because the protocol was absent. Both passed after fixing the development and confirmation groups, held-out families, weight digest, action semantics, comparators and analysis unit. Step 1 remains open.

@@ -1,0 +1,48 @@
+{
+  "scope": "SIMULATION_ONLY_PIXEL_ABSTENTION",
+  "parent": "ac2d5ff38039a2bd73122a2383988c6daac3531f",
+  "question": "With fixed spatial weights, can a deterministic lossless glyph reader withhold movement on malformed inputs while preserving the original output and clean accuracy on fresh simulated postures?",
+  "weights_sha256": "e032406d677df8fe23e4f9aa58a69d725ac7d075addb095cf9a8c6ea2c46b4b7",
+  "seal_sha256": "6a27488a20f92b0be5c35930ebfb1d8241e87e82335c9579c5dbcb791142d3f7",
+  "seed_base": 61200,
+  "groups": {
+    "development": [
+      27868,
+      27883
+    ],
+    "confirmation": [
+      27884,
+      27915
+    ]
+  },
+  "families": {
+    "development": [
+      "clean",
+      "blank",
+      "scramble",
+      "missing"
+    ],
+    "confirmation": [
+      "clean",
+      "style",
+      "swap",
+      "blank",
+      "scramble",
+      "missing",
+      "notch",
+      "off_axis",
+      "multitone"
+    ]
+  },
+  "policies": [
+    "raw",
+    "guarded",
+    "component",
+    "hold"
+  ],
+  "design": "No refit or threshold selection. Freeze rule, weights, generator and rollout before opening confirmation. Development only checks the implementation. Both signs of donor motion and both requested tasks are nested within each original start. First action and subsequent trajectory use exactly the same confirmation starts; these are paired outcomes. The independent fresh-start denominator is 32. Style and novel defect outcomes are withheld until confirmation.",
+  "card_contract": "A present 48 by 64 uint8 image has a uniform background border and exactly two levels for a valid glyph. Accept a solid elongated axis-aligned rectangle with even axial length, or two equal filled axial rectangles separated by a positive even gap on their common axis. The combined shape must be longer than it is wide. Either polarity or orientation is admissible. Blank, missing, and invalid present cards have distinct statuses. The sign read by the grammar is diagnostic; the gate only decides whether to forward the frozen original increment or issue exact zero. No numeric confidence threshold.",
+  "treatments": "Clean uses prior held-out style with new seeds. Style inverts both intensities, rotates the orientation and translates the center by (+2,-2). Swapped uses the opposite valid glyph and the original requested task. Blank is present and constant. Scramble preserves the histogram. Missing has no pixels and no neural proposal. Notch removes the second pixel of the first foreground row along a bar, off-axis displaces the second of two bars one transverse pixel, and multitone changes the same pixel to the midpoint intensity. The latter three treatments and the benign style are evaluated for the first time on confirmation.",
+  "controllers": "Raw is the unmodified spatial learner. Guarded runs the same model for every present card, even on rejection. Both hold on missing data and take no neural inference there. Component uses the prior four-connected component reader and privileged model geometry for the decoded direction, holding on abstention. Hold always issues zero. On all cells use the same full-response joint-limited kinematic plant, 32-slot periodic donor, forced initial hold, and previous/current actual positions. Log observed cards, each learned raw proposal, issued and post-clip executed increments and subsequent state. Within the defined experiment the card stays fixed for each trajectory.",
+  "outcomes": "Per family: valid accepted/rejected, invalid accepted/withheld, missing/blank separately, conditional and unconditional tick-1 joint MAE against the signed teacher, paired guarded minus raw actions on clean, maximum receiver displacement from opening and group mean signed-target trajectory error through the terminal tick. A withheld command can be the correct response even though tracking a moving donor then incurs error. Report clipped and nonzero issued ticks, wholly held trajectories, and swaps accepted vs requested semantics. Score on all enrolled groups. Use 5000 paired whole-start bootstrap draws, PCG64(1198), central 95% intervals for error contrasts. For binary coverage report whole-start all-presentation counts with 95% Wilson intervals in addition to descriptive card denominators. No gate for native ACT, physical motion, image acquisition or contact."
+}
