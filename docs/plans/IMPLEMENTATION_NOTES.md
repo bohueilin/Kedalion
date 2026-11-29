@@ -5948,3 +5948,7 @@ Two missing-module regressions failed before the implementation. Both passed alo
 ### Score a repeated first decision against its signed simulated trajectory
 
 Five controls failed on the missing replay interface, then all five passed. The simulator holds on the opening tick and gives the learned function only the previous and current observed joints and the displayed card. It measures follow or mirror displacement independently of the displayed instruction. The follow teacher and hold controls reproduce the original plant trace. Separate tests check mirror error from both sites and verify that a changed hidden instruction cannot change the learned actions on identical observations. This is an ideal-response, generated experiment. Owner step 1 remains open for archive identity, an independent local backup and tested restore.
+
+### Preserve the paired visual instruction while equalizing foreground area
+
+Four tests failed because the cue renderer was missing. All four passed after implementation, including matched pixel histograms and centroids, complementary task shapes, swaps, blanks and common scrambled cards. Freeze the 96 training, 16 diagnostic, 32 fresh first-decision and 32 independent feedback starting groups before training. Effective seeds account for the earlier alternative seed bases. The final split uses unseen appearance combinations. The experiment changes no physical calibration or admission threshold.
