@@ -5742,3 +5742,7 @@ Five regressions failed before the path implementation and five passed afterward
 ### Match the number of real examples in every native optimizer update
 
 The compact training set has 124 anchors. Its original final batch contained four examples, which invalidated nominal eight-example matching. Six red tests became six green. Accelerate reconstructs its loader internally, motivating a seventh regression that failed then passed. The isolated study changes the training loader to discard incomplete batches, observes actual widths and repeats timing before selecting the common 768-update budget.
+
+### Audit actual training draws and incomplete native epochs
+
+Seven regressions failed before implementation and passed afterward. The audit checks per-update width, absence of duplicate draws inside each sampled epoch and unique original source anchors. It separates exclusions of a completed epoch from the unvisited tail of an interrupted epoch. The comparison reports these counts alongside nominal optimizer steps.
