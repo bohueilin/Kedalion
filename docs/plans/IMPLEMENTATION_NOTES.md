@@ -5974,3 +5974,7 @@ The thirteen pixel and action regressions failed before the implementation and p
 ### Render the held-out style and malformed-card interventions
 
 Five new generator tests first failed on the absent module, then all five passed. All four original equal-ink renderer tests also passed. The tests use separate example groups to check exact pixel changes, a semantic swap, lossless valid style, absent observation and the three new defect families. Confirmation starts remained unopened.
+
+### Separate absent frames, raw proposals, issued increments and genuine standstill
+
+Five rollout regressions first failed for the missing implementation and then passed. They exercise closure on the current receiver posture, raw versus post-limit movement, zero receiver displacement despite continuing donor motion, genuinely absent frames (no model call), and a component-reader oracle acting on the displayed sign while scoring the original request. The legacy feedback tests were retained.

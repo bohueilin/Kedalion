@@ -13,7 +13,8 @@ def cue_rollout(plant, group_ids, task, cards, policy, *, ticks=32, seed_base=61
 
     The learner receives only two realized six-joint poses and the observed image.
     It issues three receiver increments in degrees. The signed geometry is available
-    only to the teacher and scorer. The 32-slot sine is the original donor program.
+    only to the teacher and scorer. None delivers an absent observation to the callback.
+    The 32-slot sine is the original donor program.
     """
     groups = _groups(group_ids)
     if type(task) is not int or task not in (-1, 1):
@@ -22,9 +23,10 @@ def cue_rollout(plant, group_ids, task, cards, policy, *, ticks=32, seed_base=61
         raise ValueError("ticks must be a positive integer")
     if not callable(policy) and policy not in ("hold", "teacher"):
         raise ValueError("unknown feedback control")
-    cards = np.asarray(cards)
-    if cards.shape != (2 * len(groups), 48, 64) or cards.dtype != np.uint8:
-        raise ValueError("expected one byte image per signed trajectory")
+    if cards is not None:
+        cards = np.asarray(cards)
+        if cards.shape != (2 * len(groups), 48, 64) or cards.dtype != np.uint8:
+            raise ValueError("expected one byte image per signed trajectory")
 
     donor0, receiver, amplitude = plant._starts(groups, seed_base)
     donor = donor0.copy()
@@ -44,7 +46,8 @@ def cue_rollout(plant, group_ids, task, cards, policy, *, ticks=32, seed_base=61
                 np.stack([teacher_increment(j, d) for j, d in zip(jac, desired, strict=True)])
             )
         else:
-            issued = np.array(policy(history.copy(), cards.copy()), dtype=float, copy=True)
+            observed = None if cards is None else cards.copy()
+            issued = np.array(policy(history.copy(), observed), dtype=float, copy=True)
         if issued.shape != receiver.shape or not np.isfinite(issued).all():
             raise ValueError("prediction must contain three finite increments per trajectory")
         target = receiver + np.deg2rad(issued)
