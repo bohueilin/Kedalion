@@ -5790,3 +5790,7 @@ Seven red tests became seven green. Across 32 prospective modeled starts with fu
 ### Test whether mechanical interventions distinguish engagement from obstruction
 
 Three native tests went red to green, the blind reader progressed through four, seven and eight green tests with red withheld-channel and duplicate-sensor controls, and the study producer added three red-to-green tests. Across 540 native trials the blind reader received 180 distinct packets. In all 108 matched conditions an indexed keeper and incidental coindexed obstacle gave the same observable response, including force. Varying axial load and guide index distinguished some other nuisance mechanisms. The study supplies a counterexample to inferring intended engagement from these observations.
+
+### Bind source-native causal inputs and label units to the frozen experimental weights
+
+Fourteen initially failing regressions passed after implementation. The ablation binds ten source, processor and learned-weight members and refuses mismatched scales, feature flags and accidental base checkpoints. Original training-only scales were independently rebuilt from 5,760 prior differences and 22,656 valid anchor/horizon targets. This is an interpretation contract for generated data.
