@@ -6008,3 +6008,7 @@ Five first-run failures identified the absent join. All five passed with the sou
 ### Replay source and decoded pixels through the unchanged decision and control loop
 
 Seven tests initially failed on the absent paired-study module and passed after implementation. The simulator joins complete source and decoded cases by original group, direction, task and family. It checks the actual corpus digest and regenerated source image, retains raw and applied movements, and checks fixed-picture feature reuse against direct frozen inference.
+
+### Encode local source cards and recover input bytes at their exact timestamps
+
+Eight tests first failed without the adapter. The cached core runtime passed seven and skipped the optional native case. The locked local native runtime then passed all eight, including a 99-frame media round trip and direct container verification against the native training-data decode utility. The first isolated test launch lacked pytest; the corrected local launcher exposed cached core test packages and completed. The adapter retains source, decoded RGB, projected grayscale, ordinal, PTS and codec metadata.
