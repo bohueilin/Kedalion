@@ -5986,3 +5986,7 @@ Seven metric tests first failed without the reducer, then passed; a further regr
 ### Run both fixed study partitions from the named local checkpoint
 
 Three command tests first failed on the missing study CLI and then passed, including a complete one-start fixture with four controllers, two treatments and 16 trace files. Frozen design, checkpoint and model fingerprints are checked before running. The publisher preserves any prior output and exposes no completed directory on an interrupted run. No registered confirmation data was generated for these tests.
+
+### Publish clean preservation, exact standstill and its tracking cost
+
+The project-map regression failed on the two missing study destinations (2 failed, 17 passed) and then all 19 passed. The immutable implementation generated separate development and confirmation reports. In the 32 fresh confirmation groups, all four malformed families held at every post-opening opportunity, clean outputs retained original accuracy, and a valid swapped instruction still drove the opposite response. The record includes all families, raw versus issued behavior, units, paired uncertainty, source hashes and owner step 1.

@@ -27,6 +27,8 @@ BRIEF = PROJECT / "docs/plans/CURRENT_STATE.md"
         "docs/protocols/equal-ink-spatial-results.md",
         "src/kedalion/sim/spatial_cue.py",
         "src/kedalion/sim/cue_feedback.py",
+        "docs/protocols/card-abstention-results.md",
+        "src/kedalion/sim/card_abstention_study.py",
     ],
 )
 def test_new_reviewer_can_reach_each_research_contract_from_the_current_map(target):
