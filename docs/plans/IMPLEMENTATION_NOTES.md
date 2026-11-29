@@ -5718,3 +5718,7 @@ An isolated model observation now produces the named native motion vector and th
 ### Hold the native comparison budget and normalization protocol fixed across cohorts
 
 The prospective CPU sizing rule uses timing-only runs to choose a common update count for all six broad/compact comparisons. The normalization control preserves per-population metadata while supplying identical explicitly pinned coordinates to the optimizer. No evaluation score enters the sizing rule. Red: thirteen focused tests failed before the module existed. Green: all thirteen passed. Both conditions predict absolute actions and use the three predetermined seeds. A larger generated cohort or different normalizer does not change any physical gate.
+
+### Independently replay absolute targets and selected action horizons
+
+A single-arm kinematic reference now reconstructs paired starts from the original group, the signed donor path, each selected absolute target, clipped execution, half/full response, teacher label and next spatial error. It checks queued commands against the independently reconstructed issue pose. Red: ten tests failed before the independent reference existed. Green: ten passed, including nine altered traces with incorrect horizons, stale inputs, swapped identities, missing chunks or changed geometry. Simulated clip events remain in the coverage denominator.
