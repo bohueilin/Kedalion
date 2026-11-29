@@ -5734,3 +5734,7 @@ The scorer preserves the preregistered population, sign and original anchor iden
 ### Independent model observations for custody and seating cues
 
 The experiment re-observes all 96,000 simulated sphere steps and separately scores 7,680 synthetic dock presentations. A positive withdrawal cue survived a 1.166 m drop in one trace. All 32 same-height false-support worlds provided identical overhead and side images to their matched target contacts. A misassigned fixture switch supplied 512 false seating witnesses. These cues do not establish a continuous four-stage transfer. Red: each observer and study module was missing at its first focused run. Green: nine observer tests and four study tests passed. Four independent audit regressions passed and six rehashed edits refused. The two subjects remain separately identified and no physical fixture values were filled.
+
+### Reversible receiver preposition across modeled stand-off distances
+
+Five regressions failed before the path implementation and five passed afterward. All 480 branch targets and 1,440 coarse paths were retained. Independent replay checked 85 refined paths. For 12 matched nominal layouts, the eligible counts were 0 at 0 and 29 mm, 4 at 58 mm and 12 at 116 mm outward. The 58 mm inward control admitted zero. Reachable prepositions establish sampled geometry for this model. Object contact, continuous path clearance and powered behavior remain separate questions.
