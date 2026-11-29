@@ -5870,3 +5870,7 @@ Six tests failed on missing posture-dependent features and passed after implemen
 ### Transfer observed-state clones to native actuator dynamics
 
 Six focused tests failed before the substep contact reader existed, then all six passed. It distinguishes an interval where any contact is missed from a class missed while another class remains visible at the boundary. On 16 prospective stock starts, the posture × recent-motion clone averaged 12.89 mm, compared with 16.60 mm for fixed initial targets, 18.74 mm for zero increment and 2.82 mm for the teacher. Its model had contacts in nine control intervals and only four were visible at the decision boundaries. Independent replay checked 430,080 native integrations and 143,360 substep contact snapshots. These model contacts are an explicit limitation on transfer to the supervised task.
+
+### Estimate a synthetic planar mount from narrow or wide landmarks
+
+Three focused tests failed before the registration implementation, then all three passed. Paired 29 and 232 mm landmark spans gave comparable in-sample fit errors but median held-out ring errors of 8.707 and 2.342 mm. With an injected shared datum bias the wider layout still had smaller terminal error while fewer routes met the sampled geometry checks (34/64 vs 40/64). Sixteen opportunities per system were unserved. The independent SVD verified 2,570 synthetic fits and all 74,016 actual guard samples. Full 6-DoF bench registration needs separate measurements.
