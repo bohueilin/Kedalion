@@ -6016,3 +6016,7 @@ Eight tests first failed without the adapter. The cached core runtime passed sev
 ### Render the registered clean and notched source/decoded comparisons for review
 
 The portable figure regression first failed on the absent manifest and then passed. It regenerates the original card, recovers the exact decoded crop, checks all differences, gate tags, frame order and image digest. The renderer also re-read the published PNG and verified every pixel of all six enlarged panels. The common three-gray-level difference scale spans both examples. No cohort or figure case was selected by outcome.
+
+### Report clean coverage failure and the measured disposition of malformed cards
+
+The project-map regression first failed for two absent destinations (2 failed, 19 passed) and then all 21 passed. Eight development starts and 32 separate confirmation starts were evaluated at the frozen revision. The strict gate forwarded no clean confirmation crop after decoding and held on all four malformed families. The study report binds source/decoded media and trajectory reports, scores the raw learner separately, and distinguishes blank from missing observations and conditional from all-enrolled accuracy.

@@ -28,6 +28,8 @@ BRIEF = PROJECT / "docs/plans/CURRENT_STATE.md"
         "src/kedalion/sim/spatial_cue.py",
         "src/kedalion/sim/cue_feedback.py",
         "docs/protocols/card-abstention-results.md",
+        "docs/protocols/codec-card-results.md",
+        "src/kedalion/sim/codec_card_study.py",
         "src/kedalion/sim/card_abstention_study.py",
     ],
 )

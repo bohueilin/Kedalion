@@ -23,6 +23,8 @@ On equal-ink cards the frozen spatial learner reached 0.132° first-action error
 
 The lossless glyph check preserved the frozen learner’s 0.119° first-action error and 5.97 mm whole-path error on 32 further clean starts. All 512 malformed-card trajectories held exactly. A swapped valid card still reversed the task, and some rejected defects left the original learner capable of useful tracking. The next transfer question is whether decoded video retains the cue and whether a previously queued action would move the receiver after a cue goes invalid. [Abstention results](../protocols/card-abstention-results.md) · [Study runner](../../src/kedalion/sim/card_abstention_study.py)
 
+After a real local AV1 encode and decode, the lossless rule admitted 0/128 clean primary presentations, compared with 128/128 source presentations on the same 32 fresh simulated starts. It kept the receiver stationary on all 512 decoded malformed trials. Clean trajectory error was 6.18 mm for the ungated learner and 19.57 mm when the gate withheld movement. Keep this lossless baseline and test a codec-tolerant rule on a fresh cohort before a native queued experiment. [Codec results and frame provenance](../protocols/codec-card-results.md) · [Matched simulator](../../src/kedalion/sim/codec_card_study.py)
+
 For the next software study, freeze original start groups before selecting a policy, retain every signed trajectory, compare against holding and the current-Jacobian teacher, and report unusual groups and refusal counts alongside averages. For the first real session, follow the owner procedures and record the evidence against each numbered criterion. [Owner steps and tested progress](IMPLEMENTATION_NOTES.md)
 
 ## November 28 software-only evidence
