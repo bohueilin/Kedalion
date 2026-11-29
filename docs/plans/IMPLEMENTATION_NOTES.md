@@ -5714,3 +5714,7 @@ The generated full source now supports the declared confirmation identities 384â
 ### Render the native policy observation at each realized model pose
 
 An isolated model observation now produces the named native motion vector and three virtual cameras on demand. At the same source poses it matches the original dataset rasterizer byte-for-byte. Reversing the batch reverses the resulting states and images. Undefined views, missing poses and out-of-range inputs refuse. Red: six new failures and eight existing passes. Green: all fourteen passed. Live raw images and video-decoded inputs remain different measurement conditions. The hardware gate remains open at owner step 1.
+
+### Hold the native comparison budget and normalization protocol fixed across cohorts
+
+The prospective CPU sizing rule uses timing-only runs to choose a common update count for all six broad/compact comparisons. The normalization control preserves per-population metadata while supplying identical explicitly pinned coordinates to the optimizer. No evaluation score enters the sizing rule. Red: thirteen focused tests failed before the module existed. Green: all thirteen passed. Both conditions predict absolute actions and use the three predetermined seeds. A larger generated cohort or different normalizer does not change any physical gate.
