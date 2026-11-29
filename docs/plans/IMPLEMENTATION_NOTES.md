@@ -5794,3 +5794,7 @@ Three native tests went red to green, the blind reader progressed through four, 
 ### Bind source-native causal inputs and label units to the frozen experimental weights
 
 Fourteen initially failing regressions passed after implementation. The ablation binds ten source, processor and learned-weight members and refuses mismatched scales, feature flags and accidental base checkpoints. Original training-only scales were independently rebuilt from 5,760 prior differences and 22,656 valid anchor/horizon targets. This is an interpretation contract for generated data.
+
+### Score conditional history and action-scale effects within matched seeds
+
+Eight regressions initially failed and passed after the reader was added. It preserves original per-motor units, complete signed-group denominators and distinct opening/interior estimates at all four horizons. All four conditional comparisons, marginal effects and the interaction are computed per arm and seed, with reference modes retained in the same scoring population.
