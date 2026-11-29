@@ -5806,3 +5806,7 @@ Eight initial red regressions passed after the independent forward-state verifie
 ### Refuse a nonfinite learned motion increment before storing the issued observation
 
 A generated counterexample used entirely finite weights and observations but overflowed the fitted product. The new regression failed with seven others passing. All eight then passed. On this Mac the numerical library can also set floating-point status flags while its output is finite. The handler checks the resulting vector before accepting it, retains the same finite matrix arithmetic and issues no proposal on actual overflow. A warnings-as-errors full study replay reproduced the original report byte-for-byte.
+
+### Contain interrupted generated clip encodes and verify frames before publication
+
+Two local synthetic video jobs terminated in the native AV1 encoder teardown. The macOS crash receipts report a semaphore disposed while in use. Six regressions failed before a clip publisher existed and passed afterward. Only a process termination can trigger a bounded retry on an unused private file. The original output path receives a completed movie only after its byte digest, decoded frame count and presentation-time proof agree. Wrong semantic receipts fail without a retry. The native dataset and its encoder parameters remain the inputs to this simulation study.
