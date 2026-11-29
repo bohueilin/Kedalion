@@ -5702,3 +5702,7 @@ The expanded edition retains 1,984 held-out video anchors from 32 complete start
 ### Reference baseline and resume point for the expanded RGB cohort
 
 The project map now links per-group native scoring and its independent source-level comparator. Red: the ordinary-reader link check failed (one failed, four passed). Green: all five handoff checks passed. The original replay group 96 reproduced the retained persistence errors on both arms at all four horizons. For groups 97–127 the geometry-informed receiver predictor had lower first-horizon absolute error than persistence on 28 of 31 starts, mean paired difference −0.365 degrees (95% paired bootstrap interval −0.509 to −0.237). This privileged predictor used 96 training groups, versus two for the existing RGB checkpoints. The larger-training-cohort question stays open. Owner step 1 stays open.
+
+### Execute absolute RGB action chunks on the evolving model state
+
+The separate synthetic playback feeds the three right proximal targets into the existing relative-motion plant. It preserves all 12 action coordinates, the issue tick and head, and computes the requested joint motion relative to the realized pose on that tick. New tests cover half-response execution, saved-buffer ownership, malformed forecasts, batch changes and retry. Red: eleven tests failed for the missing module. Green: eleven passed. The compact model requests two of its four heads by default. Extended four-head playback is a separate simulated intervention. Owner step 1 remains open.
