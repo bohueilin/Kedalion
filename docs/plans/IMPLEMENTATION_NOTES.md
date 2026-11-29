@@ -5754,3 +5754,7 @@ Nine regressions first failed because the transform was absent. All nine passed 
 ### Require an exact policy inventory and interpretation before research replay
 
 Seventeen regressions failed before the new check and passed afterward. Checkpoint filenames and bytes, numeric training step, episode selection and seed must agree with the selected arm. Residual weights additionally require a matching prospective design, action scale and model-specific interpretation. Controls cover individually valid weights under swapped names, a missing contract, renaming the training cohort and substitution of a positive scale.
+
+### Bound modeled S9 clearance between sampled preposition postures
+
+Five initial red tests passed after the interval solver. A native enum comparison failed on boxes and cylinders, which a sixth focused regression reproduced and then passed. Across 85 routes, 84 had a strict continuous-interpolation model lower bound for all four S9 classes. One remained unresolved at six bisections. All 16 reachable layout/distance cases retained a covered branch. Independent replay rechecked 956 pairs and 12,292 states. Self-contact and native dynamics have separate evidence.
