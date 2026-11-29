@@ -6034,3 +6034,7 @@ Three new tests failed against the prior brief. They require the full lossless t
 ### Regenerate the desktop and phone codec plates from the pinned frames
 
 Three tests failed before the two layout receipts and renderer existed. The three new tests and the original byte-binding test passed. Each independently expands all source, decoded and absolute-difference pixels, both sixfold-relative notch insets and the shared four-swatch graphite scale. The renderer checks the media, score report and frame bytes before drawing. A second export reproduced the two PNGs and JSON receipt. Both layouts identify the selected single start and the cohort cost.
+
+### Export a narrow synthetic dataset for a local replay
+
+Four new tests failed before the exporter and local extract existed. All four passed after implementation. The exporter verifies two confirmation reports and 54 child traces before parsing, selects only the two named starts, and emits the group-level comparison and declared synthetic fields. Both exports reproduced the same 467,447 bytes. A separate forward-kinematics calculation checked all 1,152 exported slots against their archived joint poses, with maximum component difference below 0.000000000001 mm. The lossless blank is gray 20, the codec blank decodes to 18, and missing proposals remain null. No experimental rule or physical record was changed.
