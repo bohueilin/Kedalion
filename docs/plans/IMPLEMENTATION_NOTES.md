@@ -5786,3 +5786,7 @@ Sixteen regressions failed before implementation and passed afterward. Each hist
 ### Compare observed opening posture and previous movement in closed-loop cloning
 
 Seven red tests became seven green. Across 32 prospective modeled starts with full response, the broad clone using both opening posture and previous movement averaged 9.486 mm relative-position error versus 20.045 mm when holding still. With half response its error was 13.901 mm. The two-start fits had large errors and frequent limit clipping. An independent single-arm replay verified all 73,728 realized ticks across 48 conditions and rejected five substitutions. No target geometry, future donor command or original episode identifier enters the clone.
+
+### Test whether mechanical interventions distinguish engagement from obstruction
+
+Three native tests went red to green, the blind reader progressed through four, seven and eight green tests with red withheld-channel and duplicate-sensor controls, and the study producer added three red-to-green tests. Across 540 native trials the blind reader received 180 distinct packets. In all 108 matched conditions an indexed keeper and incidental coindexed obstacle gave the same observable response, including force. Varying axial load and guide index distinguished some other nuisance mechanisms. The study supplies a counterexample to inferring intended engagement from these observations.
