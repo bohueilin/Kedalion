@@ -5726,3 +5726,7 @@ A single-arm kinematic reference now reconstructs paired starts from the origina
 ### Whole-arm feasibility of the fixed common-gauge layouts
 
 Across 24 preselected tip/rotation placements, cooperative ten-DOF numerical fits reached all posed two-jaw targets. Each realized terminal generated HOLD under the unchanged current cage. No fixed-gauge attempt qualified through the complete approach, terminal and departure checks (0/48 attempts). The five-DOF anchored alternative missed the targets, so its acceptable starts do not constitute transfers. The independent reader replayed 416 candidates, 20,800 reversed terminal distances, and 4,589 distinct sampled configurations. A known control had same-arm contact outside the cage classes. Red: seven focused tests failed before implementation. Green: seven passed. The independent audit was also red then two tests passed. The earlier control-sign correction is retained in the study records. Owner step 1 and physical acceptance remain open.
+
+### Matched broad and compact native comparison outcomes
+
+The scorer preserves the preregistered population, sign and original anchor identities when comparing the compact and broad models with persistence. Per-seed group uncertainty, individual coordinates and in-episode horizons stay separate. The native edition contains 5,952 training and 1,984 prospectively held-out transitions. Red: nine focused tests failed for the missing scorer. Green: all nine passed. This item establishes a scoring contract and finite corpus, before interpreting fitted weights.
