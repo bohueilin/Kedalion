@@ -5770,3 +5770,7 @@ Observer tests failed on a missing module, then four passed. A wrong-earlier-ide
 ### Verify the residual intervention inside the actual native policy forward
 
 Eleven regressions failed before the paired verifier and passed afterward. It reconstructs all 384 normalized action targets per eight-row update from their original anchors independently of the training encoder, compares every other forward tensor, and requires the original worker and AdamW event sequence. Refusal cases include changed masked labels, a swapped anchor, a substituted camera, skipped optimizer steps and accidental absolute interpretation.
+
+### Test whether future image suffixes can change equal decoded prefixes
+
+Six tests failed before the comparison and direction-probe code existed and six passed afterward. The comparator requires exact equality of each original raw RGB prefix, then reports per-tick and per-camera decoded pixel differences. A frozen ridge and group-wise sign-flip test compare opening direction identifiability across intact twins. The protocol predeclares a separate set of generated starts plus identical and all-intra controls.
