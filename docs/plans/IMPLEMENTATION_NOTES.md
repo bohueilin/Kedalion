@@ -5758,3 +5758,7 @@ Seventeen regressions failed before the new check and passed afterward. Checkpoi
 ### Bound modeled S9 clearance between sampled preposition postures
 
 Five initial red tests passed after the interval solver. A native enum comparison failed on boxes and cylinders, which a sixth focused regression reproduced and then passed. Across 85 routes, 84 had a strict continuous-interpolation model lower bound for all four S9 classes. One remained unresolved at six bisections. All 16 reachable layout/distance cases retained a covered branch. Independent replay rechecked 956 pairs and 12,292 states. Self-contact and native dynamics have separate evidence.
+
+### Compare causal joint-history forecasts on identical generated starts
+
+Nine red tests became nine green. The one-step receiver MAE on 32 held-out starting groups was 0.638 degrees for a stationary prediction, 0.165 for a constant-velocity extrapolation and 0.141 for the broad linear fit using current pose and its previous change. The two-start history fit generalized poorly. Independent explicit SVD replay rebuilt 906,240 joint predictions across all horizons and both populations. Opening sign twins share identical raw pixels and state. Some of their decoded frames differ, which limits the interpretation of the opening ambiguity floor for compressed video.
