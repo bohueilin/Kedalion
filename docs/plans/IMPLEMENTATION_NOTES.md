@@ -6020,3 +6020,7 @@ The portable figure regression first failed on the absent manifest and then pass
 ### Report clean coverage failure and the measured disposition of malformed cards
 
 The project-map regression first failed for two absent destinations (2 failed, 19 passed) and then all 21 passed. Eight development starts and 32 separate confirmation starts were evaluated at the frozen revision. The strict gate forwarded no clean confirmation crop after decoding and held on all four malformed families. The study report binds source/decoded media and trajectory reports, scores the raw learner separately, and distinguishes blank from missing observations and conditional from all-enrolled accuracy.
+
+### Design a public research exhibit and a portable critique brief
+
+The two design-packet tests first failed for the missing brief. The worked chart passed before the external dependencies arrived; both passed after the results and measured figure were available. The packet connects the proposed five screens to portable evidence, distinguishes physical readiness from observed simulations, and includes an accessibility and rights review plus a copyable Claude prompt. Visual QA verified the real 0–3 difference legend, source frame and decoded case.
