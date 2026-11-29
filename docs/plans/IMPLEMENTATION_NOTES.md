@@ -6012,3 +6012,7 @@ Seven tests initially failed on the absent paired-study module and passed after 
 ### Encode local source cards and recover input bytes at their exact timestamps
 
 Eight tests first failed without the adapter. The cached core runtime passed seven and skipped the optional native case. The locked local native runtime then passed all eight, including a 99-frame media round trip and direct container verification against the native training-data decode utility. The first isolated test launch lacked pytest; the corrected local launcher exposed cached core test packages and completed. The adapter retains source, decoded RGB, projected grayscale, ordinal, PTS and codec metadata.
+
+### Render the registered clean and notched source/decoded comparisons for review
+
+The portable figure regression first failed on the absent manifest and then passed. It regenerates the original card, recovers the exact decoded crop, checks all differences, gate tags, frame order and image digest. The renderer also re-read the published PNG and verified every pixel of all six enlarged panels. The common three-gray-level difference scale spans both examples. No cohort or figure case was selected by outcome.
