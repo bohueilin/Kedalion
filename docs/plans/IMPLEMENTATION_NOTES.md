@@ -6030,3 +6030,7 @@ The two design-packet tests first failed for the missing brief. The worked chart
 ### Revise the exhibit design and prepare a ten-minute reader test
 
 Three new tests failed against the prior brief. They require the full lossless table, verified cohort-specific geometry and orientation, physical scope, revised navigation and a reader protocol. All three and the two original brief tests passed. Source verification on frozen study bytes found six restyled admissions, no clock duration for a kinematic slot, signed displacement tracking from distinct openings, and a 10-pixel-wide by 2-pixel-tall lossless bar. All three joint increments contributed to the 78.58547 mm site displacement. The design now presents clean utility and malformed holds together. The physical and usability observations remain open.
+
+### Regenerate the desktop and phone codec plates from the pinned frames
+
+Three tests failed before the two layout receipts and renderer existed. The three new tests and the original byte-binding test passed. Each independently expands all source, decoded and absolute-difference pixels, both sixfold-relative notch insets and the shared four-swatch graphite scale. The renderer checks the media, score report and frame bytes before drawing. A second export reproduced the two PNGs and JSON receipt. Both layouts identify the selected single start and the cohort cost.
