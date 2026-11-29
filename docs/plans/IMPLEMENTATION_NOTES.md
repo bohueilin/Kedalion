@@ -5750,3 +5750,7 @@ Seven regressions failed before implementation and passed afterward. The audit c
 ### Anchor-relative action interpretation for generated native RGB fits
 
 Nine regressions first failed because the transform was absent. All nine passed after implementing float32 subtraction and reconstruction with the saved scale, including the fixed-coordinate zero scale, unequal anchors, overflow, empty shape, dtype and nonfinite controls. Each horizon uses the same unnormalized issuance posture. The experiment binds the separately decoded checkpoint and leaves the physical action interface unchanged.
+
+### Require an exact policy inventory and interpretation before research replay
+
+Seventeen regressions failed before the new check and passed afterward. Checkpoint filenames and bytes, numeric training step, episode selection and seed must agree with the selected arm. Residual weights additionally require a matching prospective design, action scale and model-specific interpretation. Controls cover individually valid weights under swapped names, a missing contract, renaming the training cohort and substitution of a positive scale.
