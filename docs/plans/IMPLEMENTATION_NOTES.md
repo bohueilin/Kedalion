@@ -5846,3 +5846,7 @@ The native queue readback test failed at collection on a missing module, then al
 ### Sensitivity of generated prepositions to the assumed base placement
 
 Three tests failed on a missing implementation, then three passed. A fresh replay and independent reader verified 742,473 sample classifications across 107 routes and 27 transforms. Fifty of 85 original routes and all 22 margin-selected held-out routes were sampled clear at every placement. Conservative bounds covered the full 15 mm translation disk on only 2/85 and 4/22 respectively. None covered the full ±2-degree yaw range. The perturbations are hypothetical sensitivity probes; the physical registration must be measured. Owner step 1 remains open.
+
+### Finite ridge scoring and visually identical signed twins
+
+Two tests failed for a mathematically balanced twin design and nonrepresentable input scale. A third failed before explicit prediction existed; all three now pass. The unit-penalty ridge uses explicit finite contractions; when every opposite-signed pair has identical predictors the unique weight vector is exactly zero. On the full retained populations all sign ranks, ties, episode accuracies, bootstrap intervals and groupwise randomization results agree with the original finite outputs. The rerun also succeeded with floating-point warnings treated as errors. The native opening intervention retains a separate model-level estimand.

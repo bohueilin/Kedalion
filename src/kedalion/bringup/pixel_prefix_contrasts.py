@@ -38,12 +38,43 @@ def fit_probe(features):
     if x.ndim != 2 or not len(x) or len(x) % 2 or not x.shape[1] or not np.isfinite(x).all():
         raise ValueError("expected complete, finite original training twin features")
     y = np.tile([-1.0, 1.0], len(x) // 2)
-    mean, scale = x.mean(axis=0), x.std(axis=0)
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        mean, scale = x.mean(axis=0), x.std(axis=0)
+    if not np.isfinite(mean).all() or not np.isfinite(scale).all():
+        raise ValueError("feature standardization exceeds float64 range")
     scale[scale == 0] = 1
-    z = (x - mean) / scale
-    # The dual solve uses one row per original opening and keeps the penalty in feature units.
-    dual = np.linalg.solve(z @ z.T + np.eye(len(z)), y - y.mean())
-    return {"mean": mean, "scale": scale, "weight": z.T @ dual, "intercept": float(y.mean())}
+    if np.array_equal(x[::2], x[1::2]):
+        # Opposite labels cancel at every identical design row. Ridge has a unique optimum.
+        weight = np.zeros(x.shape[1])
+    else:
+        z = (x - mean) / scale
+        gram = np.einsum("ik,jk->ij", z, z, optimize=False)
+        dual = np.linalg.solve(gram + np.eye(len(z)), y - y.mean())
+        weight = np.einsum("ij,i->j", z, dual, optimize=False)
+        if not np.isfinite(weight).all():
+            raise ValueError("nonfinite ridge solution")
+    return {"mean": mean, "scale": scale, "weight": weight, "intercept": float(y.mean())}
+
+
+def predict_probe(features, fitted):
+    x = np.asarray(features, dtype=float)
+    mean, scale, weight = (np.asarray(fitted[k], dtype=float) for k in ("mean", "scale", "weight"))
+    intercept = np.asarray(fitted["intercept"], dtype=float)
+    if x.ndim != 2 or x.shape[1:] != mean.shape or not np.isfinite(x).all():
+        raise ValueError("unexpected probe features")
+    if (
+        scale.shape != mean.shape
+        or weight.shape != mean.shape
+        or intercept.ndim != 0
+        or not all(np.isfinite(v).all() for v in (mean, scale, weight, intercept))
+        or np.any(scale <= 0)
+    ):
+        raise ValueError("invalid fitted probe parameters")
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        pred = np.einsum("ij,j->i", (x - mean) / scale, weight, optimize=False) + intercept
+    if not np.isfinite(pred).all():
+        raise ValueError("nonfinite direction score")
+    return pred
 
 
 def rank_summary(scores):
