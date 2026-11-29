@@ -5894,3 +5894,7 @@ The new regression first failed to import the anchored path. All seven tests the
 ### Refresh the portable research decision brief
 
 Six regressions failed against the earlier project map and all six passed after adding tested entry points for original-start learning, feedback, graded presentation, and uncertain geometry. The brief distinguishes planned blinded grading from observed process evidence, refreshes completed work and identifies the owner’s storage and restore evidence. Historical checkpoints and their results remain available. No physical outcome was recorded.
+
+### Rehearse the local step 1 restore and failed-row retry on temporary files
+
+The walkthrough first failed with an unexported backup label. The restore and retry instructions also lacked end-to-end coverage. A conditional-shell test then exposed a mismatching restore that could print success when shell error propagation was suppressed. The corrected comparison returns explicitly on failure. Four external walkthrough and six tracked rehearsal tests passed using ordinary temporary files. All eleven zsh blocks parsed, and an actual synthetic failed-row retry preserved the superseded record while excluding an unrelated staged file. The owner has reported one SSD. Its identity, backup destination and actual restored evidence remain open.
