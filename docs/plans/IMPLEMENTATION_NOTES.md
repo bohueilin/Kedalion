@@ -5766,3 +5766,7 @@ Nine red tests became nine green. The one-step receiver MAE on 32 held-out start
 ### Follow one modeled object through release, fall and support observations
 
 Observer tests failed on a missing module, then four passed. A wrong-earlier-identity test brought the count to five. The study producer added three red-to-green cases. An authored angle expectation was corrected to cover integer-pixel wrap using circular uncertainty; signed direction and sector assertions remain. Of 48 correctly keyed target trials under a stabilized virtual camera at native cadence, two exhibited every proposed cue when a free sphere fell onto a plane with no insertion mechanism. Fixed-camera observations produced zero full vectors. Independent reconstruction in a jaw-free model matched all 115,200 post-release states. These correlated simulations expose an observational false positive and cannot clear the physical task.
+
+### Verify the residual intervention inside the actual native policy forward
+
+Eleven regressions failed before the paired verifier and passed afterward. It reconstructs all 384 normalized action targets per eight-row update from their original anchors independently of the training encoder, compares every other forward tensor, and requires the original worker and AdamW event sequence. Refusal cases include changed masked labels, a swapped anchor, a substituted camera, skipped optimizer steps and accidental absolute interpretation.
