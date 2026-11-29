@@ -10,12 +10,15 @@ from kedalion.sim.relative_motion import teacher_increment
 from kedalion.sim.visible_motion_task import read_cue
 
 
-def abstention_rollout(plant, model, groups, task, family, policy):
+def abstention_rollout(plant, model, groups, task, family, policy, *, images=None):
     """Return one matched cell, including unmodified proposals and post-limit motion."""
     if policy not in ("raw", "guarded", "hold", "component"):
         raise ValueError("unknown abstention study policy")
     groups = _groups(groups)
-    images = [make_card(g, d, task, family) for g in groups for d in (-1, 1)]
+    if images is None:
+        images = [make_card(g, d, task, family) for g in groups for d in (-1, 1)]
+    elif len(images) != 2 * len(groups):
+        raise ValueError("expected one observed image or absence per signed trajectory")
     present = np.array([im is not None for im in images])
     # The fixed experiment assigns one observation family to the whole batch.
     if np.any(present) and not np.all(present):

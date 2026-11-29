@@ -5996,3 +5996,7 @@ The project-map regression failed on the two missing study destinations (2 faile
 ### Reserve the codec comparison and figure before opening new starts
 
 Two tests failed on the absent design, then both passed. The study names the unchanged weight digest, disjoint effective seeds, codec configuration, held frame, origin-paired controls, missing-frame rule and fixed example for the design review. Owner step 1 stays open.
+
+### Use the actual decoded observation at every simulated decision
+
+Two new regressions initially failed because the rollout could not take the observed images. Both passed after the optional image input was wired to the existing classifier, policy and trace. The prior source-rendered behavior remains covered by the five legacy rollout tests.
