@@ -5982,3 +5982,7 @@ Five rollout regressions first failed for the missing implementation and then pa
 ### Measure command withholding separately from error on the requested movement
 
 Seven metric tests first failed without the reducer, then passed; a further regression for integer presence flags failed and then all eight passed. The reducer joins complete task and direction pairs by original start, distinguishes raw, issued and executed actions, and reports coverage, conditional and unconditional error, clipping and actual standstill. Whole-start intervals preserve the experimental unit.
+
+### Run both fixed study partitions from the named local checkpoint
+
+Three command tests first failed on the missing study CLI and then passed, including a complete one-start fixture with four controllers, two treatments and 16 trace files. Frozen design, checkpoint and model fingerprints are checked before running. The publisher preserves any prior output and exposes no completed directory on an interrupted run. No registered confirmation data was generated for these tests.
