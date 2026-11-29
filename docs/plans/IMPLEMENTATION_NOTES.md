@@ -5956,3 +5956,7 @@ Four tests failed because the cue renderer was missing. All four passed after im
 ### Fit action-supervised convolution weights on paired grayscale cards
 
 Two model tests failed on the missing module. A strict finite-input test later caught a floating-point exception in matrix multiplication. Explicit contractions yielded three passing model tests and two passing prior baseline tests with warnings elevated. The model takes only two realized poses and one 64 by 48 image. Eight learned spatial filters and a fitted state interaction are trained on the next three motor increments. Direct convolution and translation, polarity and rotation checks verify the numerical implementation. Confirmation is reserved until the training-only checkpoint is sealed.
+
+### Report the untouched first-action and own-observation evaluations
+
+The project-map regression failed for all three new destinations (3 failed, 14 passed), then all 17 passed once the result and implementation links were added. The fixed checkpoint reduced clean error in both disjoint 32-start evaluations. The spatial output failed on blank and scrambled inputs. The dated study record binds actual weights, inputs and score digests, including independent reconstructions. The separate 96 training and 16 diagnostic starts were retained. Owner step 1 remains open.
