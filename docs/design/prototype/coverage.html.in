@@ -1,0 +1,8 @@
+<article class="coverage-panel"><p class="eyebrow">Cohort B · AV1 codec · 32 fresh starts</p>
+<h2>The gate rejected every decoded clean card.</h2>
+<div class="coverage-pair"><div><strong>0 / 128</strong><b>Decoded clean forwarded</b>
+<small>presentations · 0 / 32 starts<br>Before AV1: 128 / 128</small></div>
+<div><strong>512 / 512</strong><b>Decoded malformed held</b><small>presentations · 32 / 32 starts<br>Four malformed families</small></div></div>
+<div class="costs">@COSTS@</div>
+<p class="takeaway">The gate rejected every standard clean card and all four malformed families. The learner still tracked after AV1. Enabling the gate raised its clean error to the unconditional-hold result.</p>
+<details><summary>Counts, 95% intervals and scope</summary><p>Clean forwarded: 0/128 presentations (0–2.9%) and 0/32 starts (0–10.7%). Original clean: 128/128 (97.1–100%) and 32/32 (89.3–100%). All malformed held: 512/512 (99.3–100%) and 32/32 (89.3–100%). The three clean errors use 128 presentations / 32 starts. The 32 starting groups are reused across families; families are not independent samples. Presentation Wilson intervals are descriptive. The start is the unit of uncertainty. The clean and malformed headline excludes the separate valid restyling experiment: 6/128 were forwarded, spread across 5/32 starts.</p></details></article>

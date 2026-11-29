@@ -1,0 +1,134 @@
+"""Browser checks using an existing local Playwright/Chromium installation."""
+
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+
+ROOT = Path(__file__).resolve().parents[3]
+SITE = ROOT / "docs/design/prototype"
+
+
+@unittest.skipIf(sync_playwright is None, "local browser verification uses cached Playwright")
+class OfflinePrototype(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-domain-reliability",
+                "--disable-sync",
+                "--disable-media-router",
+            ],
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def page(self, width=1280, javascript=True):
+        context = self.browser.new_context(
+            offline=True,
+            viewport={"width": width, "height": 850},
+            java_script_enabled=javascript,
+        )
+        self.addCleanup(context.close)
+        page = context.new_page()
+        network = []
+        page.on(
+            "request",
+            lambda req: (
+                network.append(req.url) if req.url.startswith(("http:", "https:")) else None
+            ),
+        )
+        self.addCleanup(self.assertEqual, network, [])
+        return page
+
+    def test_live_replay_on_file_url_and_mobile(self):
+        for width in (360, 375, 1280):
+            with self.subTest(width=width):
+                page = self.page(width=width)
+                page.goto((SITE / "index.html").as_uri())
+                page.wait_for_selector("html[data-integrity=verified]")
+                if width < 640:
+                    bottom = page.locator("#lab .costs").evaluate(
+                        "e => e.getBoundingClientRect().bottom"
+                    )
+                    self.assertLessEqual(
+                        bottom, 812, "paired codec costs must be early on the phone"
+                    )
+                page.locator('[data-open="A"]').click()
+                page.wait_for_selector("#replay.active")
+                self.assertIn("78.59", page.locator("#tick-table").inner_text())
+                page.locator(".skip").focus()
+                page.keyboard.press("Enter")
+                self.assertTrue(
+                    page.locator("#replay-title").evaluate("e => e === document.activeElement")
+                )
+                for key in ("missing", "blank", "swap", "clean"):
+                    page.select_option("#family", key)
+                    if key == "missing":
+                        self.assertIn(
+                            "Observation absent", page.locator("#tick-table").inner_text()
+                        )
+                    if key == "blank":
+                        self.assertIn(
+                            "constant gray 20", page.locator("#card-description").inner_text()
+                        )
+                page.locator("#slot").focus()
+                page.keyboard.press("ArrowRight")
+                self.assertIn("Slot 2", page.locator("#tick-heading").inner_text())
+                page.locator("[data-slot='31']").click()
+                self.assertIn("Slot 31", page.locator("#tick-heading").inner_text())
+                page.locator("#read-tick").click()
+                self.assertIn("31", page.locator("#spoken").text_content())
+                for name in ("lab", "replay", "questions", "trace", "readiness"):
+                    page.locator(f'nav a[href="#{name}"]').click()
+                    page.wait_for_selector(f"#{name}:visible", timeout=3000)
+                    self.assertTrue(page.locator(f"#{name}").is_visible())
+                    self.assertLessEqual(
+                        page.evaluate("document.documentElement.scrollWidth"), width
+                    )
+                page.close()
+
+    def test_corrupt_extract_hides_every_curve_and_preserves_pinned_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            for name in ("index.html", "site.css", "replay.js"):
+                shutil.copyfile(SITE / name, clone / name)
+            page_html = (clone / "index.html").read_text()
+            corrupt, hits = re.subn(
+                r'(<script id="study-data" type="application/json">)(\s*\{)', r"\1 \2", page_html
+            )
+            self.assertEqual(hits, 1)
+            (clone / "index.html").write_text(corrupt)
+            page = self.page()
+            page.goto((clone / "index.html").as_uri())
+            page.wait_for_selector("html[data-integrity=failed]")
+            self.assertTrue(page.locator("#trace-failure").is_visible())
+            self.assertEqual(page.locator("[data-curve]").count(), 0)
+            self.assertTrue(page.locator(".coverage-panel").first.is_visible())
+            self.assertEqual(page.locator("#slot:disabled").count(), 1)
+
+    def test_no_javascript_initial_replay_tables_and_mobile(self):
+        page = self.page(width=360, javascript=False)
+        page.goto((SITE / "index.html").as_uri() + "#replay")
+        for body in ("#tick-table", "#cohort-table", "#static-frame", "#readiness"):
+            self.assertTrue(page.locator(body).is_visible())
+        self.assertIn("78.59", page.locator("#tick-table").inner_text())
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 360)
+
+
+if __name__ == "__main__":
+    unittest.main()
