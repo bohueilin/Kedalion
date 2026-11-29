@@ -5862,3 +5862,7 @@ Twenty-seven tests failed before decoded presentation comparison existed, then a
 ### Match native first-frame predictions under exchanged future suffixes
 
 Seven tests failed before a paired counterfactual reader existed and passed after implementation. The reader requires original signed episode IDs, verifies that exchanged observations exchange the frozen forecasts, and rejects output changes for identical observations. It retains group-level first-step donor error and direction, every horizon/motor difference, unchanged-pixel controls and denominator. The native study scores all six prescribed broad terminal models. No assumption about physical-camera timing or evaluation permissions is introduced.
+
+### Learn posture-dependent motion from the same demonstrations
+
+Six tests failed on missing posture-dependent features and passed after implementation. The 96-start models kept all original training groups, labels, unmodified baselines and four interaction choices. On 32 new starts at full kinematic response, the clone with posture × previous movement averaged 5.826 mm versus 10.834 mm for the linear clone, 20.979 mm for holding and 4.604 mm for the current-Jacobian teacher. Opening interactions alone averaged 16.334 mm. The compact fits were rank-deficient and performed poorly; all are retained. Independent SVD and single-arm geometry verified 163,840 ticks, 80 conditions and four altered records. This result concerns a generated relative-motion task.
