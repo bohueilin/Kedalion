@@ -5810,3 +5810,7 @@ A generated counterexample used entirely finite weights and observations but ove
 ### Contain interrupted generated clip encodes and verify frames before publication
 
 Two local synthetic video jobs terminated in the native AV1 encoder teardown. The macOS crash receipts report a semaphore disposed while in use. Six regressions failed before a clip publisher existed and passed afterward. Only a process termination can trigger a bounded retry on an unused private file. The original output path receives a completed movie only after its byte digest, decoded frame count and presentation-time proof agree. Wrong semantic receipts fail without a retry. The native dataset and its encoder parameters remain the inputs to this simulation study.
+
+### Terminal pacing on fixed generated prepositions
+
+Six focused regressions failed before the pacing implementation and passed afterward. Across the same 85 synthetic fixtures, symmetric or arrival braking completed 84 routes, versus 80 with uniform or departure braking. Arrival braking reduced terminal error at fixed duration. The independent review replayed 1,020 moving traces and reproduced 237,766 native frames; the cold-start and geometry exclusions are documented in the protocol. These are generated placements with simulated actuators. Owner step 1 is open.
