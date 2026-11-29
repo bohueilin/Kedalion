@@ -5970,3 +5970,7 @@ Before generating study trajectories, two roster and coverage tests failed becau
 ### Withhold a simulated increment when the observed glyph is invalid
 
 The thirteen pixel and action regressions failed before the implementation and passed afterward. An archived scrambled trajectory failed an exact-zero issued-action check on the unguarded model (peak 24.9673 degrees in its two directions). Replaying the same weights with the grammar retained the raw proposal, held at every slot and kept the receiver stationary. Uniform blank and absent samples have distinct evidence.
+
+### Render the held-out style and malformed-card interventions
+
+Five new generator tests first failed on the absent module, then all five passed. All four original equal-ink renderer tests also passed. The tests use separate example groups to check exact pixel changes, a semantic swap, lossless valid style, absent observation and the three new defect families. Confirmation starts remained unopened.
