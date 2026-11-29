@@ -5778,3 +5778,7 @@ Six tests failed before the comparison and direction-probe code existed and six 
 ### Replay position-actuated prepositions and distinguish issued from reached goals
 
 Five focus tests failed before implementation and then passed. Three further red guard regressions brought the green count to eight. Of 84 interval-covered routes, all fast final commands were issued, yet five crossed a modeled S9 boundary before completing that very slot. Seventy-nine finished the return at the fast pace versus all 84 at quarter rate. An independent numerical reconstruction checked 223,083 native state and effort frames across a 37-trace subset. XML joint-limit excursions and the distinction between modeled and measured actuator behavior are explicit in the study.
+
+### Measure training-only motion scales and build causal history for native RGB
+
+Sixteen regressions failed before implementation and passed afterward. Each history sample reads the previous posture from its own signed episode, with zero change at the opening. The six moving-state slots keep their original current-pose measurements. Previously constant state slots carry optional train-scaled history in the study. Residual scale is computed solely from valid original training targets across horizons, with tests for padding, static coordinates and future input substitution.
