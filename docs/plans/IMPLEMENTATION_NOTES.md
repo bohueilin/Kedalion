@@ -5802,3 +5802,7 @@ Eight regressions initially failed and passed after the reader was added. It pre
 ### Check that fed temporal features came from the original previous posture
 
 Eight initial red regressions passed after the independent forward-state verifier was added. It rebuilds the active coordinates and optional movement coordinates from original source frames and the prior reading from that same episode. Adversarial inputs substitute a pointer, scale, forward tensor or treatment and must refuse.
+
+### Refuse a nonfinite learned motion increment before storing the issued observation
+
+A generated counterexample used entirely finite weights and observations but overflowed the fitted product. The new regression failed with seven others passing. All eight then passed. On this Mac the numerical library can also set floating-point status flags while its output is finite. The handler checks the resulting vector before accepting it, retains the same finite matrix arithmetic and issues no proposal on actual overflow. A warnings-as-errors full study replay reproduced the original report byte-for-byte.

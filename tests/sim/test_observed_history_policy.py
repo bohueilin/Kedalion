@@ -80,3 +80,12 @@ def test_missing_or_invalid_observation_contract_refuses(case):
         data[0, 1] = np.nan
     with pytest.raises(ValueError):
         ctl({"paired": data})
+
+
+def test_observed_finite_inputs_with_overflowing_output_refuse():
+    from kedalion.sim.observed_history_policy import ObservedHistoryPolicy
+
+    weights = np.full((7, 6), np.finfo(float).max)
+    policy = ObservedHistoryPolicy(weights, history=False, initial=False)
+    with pytest.raises(ValueError, match="increment"):
+        policy({"paired": np.ones((1, 6))})

@@ -60,8 +60,13 @@ class ObservedHistoryPolicy:
         if self.previous.shape != current.shape:
             raise ValueError("original batch membership must be preserved across ticks")
         x = _features(current, self.previous, self.opening, self.history, self.initial)
+        # Some Accelerate BLAS calls leave floating-point flags set after finite matmuls.
+        # Check the actual array before retaining this observation or returning an increment.
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            delta = current - self.previous if self.weights is None else x @ self.weights
+        if not np.isfinite(delta).all():
+            raise ValueError("nonfinite fitted joint increment")
         self.issue_features.append(x)
-        delta = current - self.previous if self.weights is None else x @ self.weights
         self.previous = current
         # Residual in observed joint degrees, applied as an increment to the realized posture.
         return np.deg2rad(delta[:, 3:6])
