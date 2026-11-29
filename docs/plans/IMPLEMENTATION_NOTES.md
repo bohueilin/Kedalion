@@ -5738,3 +5738,7 @@ The experiment re-observes all 96,000 simulated sphere steps and separately scor
 ### Reversible receiver preposition across modeled stand-off distances
 
 Five regressions failed before the path implementation and five passed afterward. All 480 branch targets and 1,440 coarse paths were retained. Independent replay checked 85 refined paths. For 12 matched nominal layouts, the eligible counts were 0 at 0 and 29 mm, 4 at 58 mm and 12 at 116 mm outward. The 58 mm inward control admitted zero. Reachable prepositions establish sampled geometry for this model. Object contact, continuous path clearance and powered behavior remain separate questions.
+
+### Match the number of real examples in every native optimizer update
+
+The compact training set has 124 anchors. Its original final batch contained four examples, which invalidated nominal eight-example matching. Six red tests became six green. Accelerate reconstructs its loader internally, motivating a seventh regression that failed then passed. The isolated study changes the training loader to discard incomplete batches, observes actual widths and repeats timing before selecting the common 768-update budget.
