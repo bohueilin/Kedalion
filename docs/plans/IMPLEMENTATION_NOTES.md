@@ -5818,3 +5818,7 @@ Six focused regressions failed before the pacing implementation and passed after
 ### Preposition geometry on held-out orientations
 
 Four focused tests failed before implementation, then all four passed. Among 254 generated contact-tip and orientation combinations, 213 had a refined route. Of 32 sampled fixtures on disjoint orientations, 22 had an executable route; both equal-duration schedules completed all 22. Arrival braking reduced terminal error by median 1.136 mm, although it gave higher return error. Independent review reconstructed 4,064 IK candidates and all 44 complete dynamic replays. The remaining ten sampled fixtures are counted as unexecuted. Step 1 remains open.
+
+### Retention classification with an unseen obstruction
+
+Both focused files failed on absent implementations, then passed four cases each. The public wording correction initially exposed a one-test hash mismatch; the study now checks both the original registration and the unchanged scientific fields. Five study tests and four classifier tests pass. Six held-out folds and 480 predictions demonstrate the cost of treating an unseen obstruction as keyed engagement. The independent reader recovered all feature sets, model fits and complete risk–coverage curves. Data are generated; the operator grading problem stays open.
