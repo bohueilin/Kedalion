@@ -5874,3 +5874,7 @@ Six focused tests failed before the substep contact reader existed, then all six
 ### Estimate a synthetic planar mount from narrow or wide landmarks
 
 Three focused tests failed before the registration implementation, then all three passed. Paired 29 and 232 mm landmark spans gave comparable in-sample fit errors but median held-out ring errors of 8.707 and 2.342 mm. With an injected shared datum bias the wider layout still had smaller terminal error while fewer routes met the sampled geometry checks (34/64 vs 40/64). Sixteen opportunities per system were unserved. The independent SVD verified 2,570 synthetic fits and all 74,016 actual guard samples. Full 6-DoF bench registration needs separate measurements.
+
+### Equal-budget oracle queries on model-visited states
+
+Eight new tests failed before original-frame oracle joins existed, then all eight passed. Every acquisition provided 1,984 labels from exactly the same 32 new start groups. On 32 disjoint stock starts, the frozen clone averaged 18.957 mm, new ideal demonstrations 19.305 mm, native teacher-visited labels 9.396 mm, and clone-visited labels 9.164 mm. The last two differed by −0.232 mm (paired interval −1.968 to +1.625). Clone-visited retraining worsened ideal-plant tracking to 15.481 mm; teacher-visited retraining yielded 5.734 mm. Independent refits checked 23,808 oracle label scalars, all 57,088 acquisition/evaluation ticks counted by the reviewer and 327,680 individual native integration steps. The native oracle is a simulation resource only.
