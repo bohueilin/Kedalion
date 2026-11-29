@@ -5834,3 +5834,7 @@ Nine new tests failed before the generated plant could accept a frozen donor tim
 ### Review repeated Task 1 presentations against sealed grades
 
 Seventeen tests first failed on the missing presentation review, then passed. Three more tests failed before the comparison denominators and compatibility statistic were implemented; all twenty passed afterward. The optional report links pre-unblinding first-grade rows to declared ordered clip bytes, distinguishes cross-slot repeats from two graders on a single slot and reports unbound historical presentations explicitly. The statistic counts the minimum disagreements a deterministic mapping could have on the supplied bytes and grader labels. It supplies no physical truth, proof of blinding or new admission rule. Owner step 1 is open.
+
+### Previous realized motion on native chunk refills
+
+Nine tests failed on the missing live observation-history implementation, then nine passed. The generated policy receives the movement since its immediately preceding observed tick, including ticks where a stored action is executed. It rejects nonconsecutive reads, substituted or duplicate episode identities, changed shapes, nonfinite readings and overflow without consuming a valid tick. The first observation has zero prior motion. The closed-loop factor experiment uses this contract to evaluate the twelve frozen native checkpoints separately. No bench use.
