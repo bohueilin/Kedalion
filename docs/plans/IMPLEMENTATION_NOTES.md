@@ -6004,3 +6004,7 @@ Two new regressions initially failed because the rollout could not take the obse
 ### Bind the simulated observation to its actual central decoded frame
 
 Five first-run failures identified the absent join. All five passed with the source and crop verifier. It refuses a swapped frame ID, incorrect input bytes, repeated timestamp or substituted decoded crop, and retains three frame diagnostics per present card and an empty media mapping for missing observations.
+
+### Replay source and decoded pixels through the unchanged decision and control loop
+
+Seven tests initially failed on the absent paired-study module and passed after implementation. The simulator joins complete source and decoded cases by original group, direction, task and family. It checks the actual corpus digest and regenerated source image, retains raw and applied movements, and checks fixed-picture feature reuse against direct frozen inference.
