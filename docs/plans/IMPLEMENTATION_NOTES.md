@@ -5952,3 +5952,7 @@ Five controls failed on the missing replay interface, then all five passed. The 
 ### Preserve the paired visual instruction while equalizing foreground area
 
 Four tests failed because the cue renderer was missing. All four passed after implementation, including matched pixel histograms and centroids, complementary task shapes, swaps, blanks and common scrambled cards. Freeze the 96 training, 16 diagnostic, 32 fresh first-decision and 32 independent feedback starting groups before training. Effective seeds account for the earlier alternative seed bases. The final split uses unseen appearance combinations. The experiment changes no physical calibration or admission threshold.
+
+### Fit action-supervised convolution weights on paired grayscale cards
+
+Two model tests failed on the missing module. A strict finite-input test later caught a floating-point exception in matrix multiplication. Explicit contractions yielded three passing model tests and two passing prior baseline tests with warnings elevated. The model takes only two realized poses and one 64 by 48 image. Eight learned spatial filters and a fitted state interaction are trained on the next three motor increments. Direct convolution and translation, polarity and rotation checks verify the numerical implementation. Confirmation is reserved until the training-only checkpoint is sealed.
