@@ -1,0 +1,63 @@
+{
+  "scope": "SIMULATION_ONLY_LOCAL_VIDEO_CARD_TRANSFER",
+  "parent": "af73f0bb6e1f09e8fe6a4846a00244ade7a9fdd6",
+  "seed_base": 61200,
+  "groups": {
+    "development": [
+      27916,
+      27923
+    ],
+    "confirmation": [
+      27924,
+      27955
+    ]
+  },
+  "families": {
+    "development": [
+      "clean",
+      "blank",
+      "scramble",
+      "missing"
+    ],
+    "confirmation": [
+      "clean",
+      "style",
+      "swap",
+      "blank",
+      "scramble",
+      "missing",
+      "notch",
+      "off_axis",
+      "multitone"
+    ]
+  },
+  "weights_sha256": "e032406d677df8fe23e4f9aa58a69d725ac7d075addb095cf9a8c6ea2c46b4b7",
+  "xml_sha256": "982c02c027ec0c62d3459d0a6eb00dfb7dc13a451992e72ce99addc71f209805",
+  "video": {
+    "fps": 30,
+    "vcodec": "libsvtav1",
+    "pix_fmt": "yuv420p",
+    "g": 2,
+    "crf": 30,
+    "preset": 12,
+    "fast_decode": 0,
+    "encoder_threads": 1,
+    "width": 64,
+    "height": 64,
+    "crop_rows": [
+      8,
+      56
+    ],
+    "plane": "red",
+    "repeats": 3,
+    "primary_repeat": 1,
+    "missing_frames": 0,
+    "ordering_seed_base": 91400
+  },
+  "question": "Does the previously frozen lossless glyph gate admit genuinely clean instructions and withhold on malformed cards after an actual native local software AV1 encode and PyAV decode? Keep source and decoded arms in the same original starts. No threshold or model selection.",
+  "embedding": "A 64 by 48 grayscale synthetic card is copied to each RGB channel of a 64 by 64 frame at rows 8..55. Upper and lower padding use the source corner. The native LeRobot 0.6.1 video writer uses the repository recording encoder defaults; the actual training-data decode function selects the explicit cached PyAV backend returning uint8. Evaluate the red-plane crop without cleaning, thresholding or color matching. Check every timestamp against a second direct media decode. Keep all three RGB planes on disk. This fixture specifies size and framing; the physical recording codec is still unfrozen.",
+  "order": "One video per original start. Enumerate direction [-1,1], task [1,-1], then the registered split-family order. Apply PCG64(ordering_seed_base+group).permutation to that start's tuples. Omit missing before sending bytes to the encoder. Each other tuple appears as three consecutive identical source frames with distinct IDs. Primary learner input is the second decoded frame. Score the gate across all three repeats as a separate diagnostic. Primary forward simulation holds that one sampled frame fixed across a 32-slot trajectory.",
+  "cohort": "8 engineering starts and 32 unopened confirmation starts. Each original start has two directions and two task signs. Keep all paired cases and both declared partitions. Compare source/raw, source/guarded, decoded/raw, decoded/guarded and unconditional hold. Native queue, changing observations, camera acquisition and real motor behavior are outside the measured scope. All arms operate in the prior synthetic plant.",
+  "scoring": "Per family publish total, strict-grammar accepted and expected-sign accepted, false acceptance of malformed content, fully stationary receiver trajectories, maximum displacement, raw and post-limit actions, unconditional and conditional first-action MAE in degrees, signed trajectory error in mm and within-start differences. Swapped is well-formed; report displayed vs requested sign separately. Blank is a present constant image and missing has no observation or raw proposal. Report frame ordinal, PTS, source identity, altered pixels and grade on all repeat slots. Treat each original start as the sampling unit for 95% Wilson coverage and 5000 paired bootstrap draws (seed 1198). Do not substitute a relaxed threshold if strict grammar rejects all clean inputs.",
+  "figure": "Preselected example: lowest confirmation group, negative donor direction, positive requested task, clean and notch. Show source, central decoded crop, and absolute pixel differences with an explicit visual scale. Publish synthetic pixels only and label the example as one of the enrolled cases."
+}

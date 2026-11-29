@@ -5990,3 +5990,9 @@ Three command tests first failed on the missing study CLI and then passed, inclu
 ### Publish clean preservation, exact standstill and its tracking cost
 
 The project-map regression failed on the two missing study destinations (2 failed, 17 passed) and then all 19 passed. The immutable implementation generated separate development and confirmation reports. In the 32 fresh confirmation groups, all four malformed families held at every post-opening opportunity, clean outputs retained original accuracy, and a valid swapped instruction still drove the opposite response. The record includes all families, raw versus issued behavior, units, paired uncertainty, source hashes and owner step 1.
+
+## Decoded card study and website design
+
+### Reserve the codec comparison and figure before opening new starts
+
+Two tests failed on the absent design, then both passed. The study names the unchanged weight digest, disjoint effective seeds, codec configuration, held frame, origin-paired controls, missing-frame rule and fixed example for the design review. Owner step 1 stays open.
