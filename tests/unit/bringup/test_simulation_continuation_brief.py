@@ -17,6 +17,11 @@ BRIEF = PROJECT / "docs/plans/CURRENT_STATE.md"
         "src/kedalion/bringup/opening_crossover.py",
         "docs/protocols/registration-uncertainty-screen.md",
         "docs/protocols/decoded-presentation.md",
+        "docs/protocols/registered-aperture-witness.md",
+        "src/kedalion/sim/sampled_joint_target.py",
+        "src/kedalion/sim/training_leverage.py",
+        "src/kedalion/sim/trajectory_comparison.py",
+        "docs/protocols/storage-restore-rehearsal.md",
     ],
 )
 def test_new_reviewer_can_reach_each_research_contract_from_the_current_map(target):
