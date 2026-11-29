@@ -5842,3 +5842,7 @@ Nine tests failed on the missing live observation-history implementation, then n
 ### Verify issue-time inverses and immediate observation history
 
 The native queue readback test failed at collection on a missing module, then all seven focused tests passed. The reader independently reconstructs the immediate prior observation, the original issuance-posture residual inverse and both selected heads. Counterexamples include a substituted prior read, changed action scale and an inverse anchored at execution time. The study evaluates generated episodes and does not change a policy or a physical decision.
+
+### Sensitivity of generated prepositions to the assumed base placement
+
+Three tests failed on a missing implementation, then three passed. A fresh replay and independent reader verified 742,473 sample classifications across 107 routes and 27 transforms. Fifty of 85 original routes and all 22 margin-selected held-out routes were sampled clear at every placement. Conservative bounds covered the full 15 mm translation disk on only 2/85 and 4/22 respectively. None covered the full ±2-degree yaw range. The perturbations are hypothetical sensitivity probes; the physical registration must be measured. Owner step 1 remains open.
