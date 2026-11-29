@@ -5966,3 +5966,7 @@ The project-map regression failed for all three new destinations (3 failed, 14 p
 ### Reserve disjoint starts and freeze the simulator comparison
 
 Before generating study trajectories, two roster and coverage tests failed because the protocol was absent. Both passed after fixing the development and confirmation groups, held-out families, weight digest, action semantics, comparators and analysis unit. Step 1 remains open.
+
+### Withhold a simulated increment when the observed glyph is invalid
+
+The thirteen pixel and action regressions failed before the implementation and passed afterward. An archived scrambled trajectory failed an exact-zero issued-action check on the unguarded model (peak 24.9673 degrees in its two directions). Replaying the same weights with the grammar retained the raw proposal, held at every slot and kept the receiver stationary. Uniform blank and absent samples have distinct evidence.
