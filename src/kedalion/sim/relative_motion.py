@@ -79,12 +79,15 @@ class RelativeMotionPlant:
             )
         )
 
-    def rollout(self, group_ids, policy, *, response=1.0, ticks=32, seed_base=61200):
+    def rollout(
+        self, group_ids, policy, *, response=1.0, ticks=32, seed_base=61200, donor_profile=None
+    ):
         """Advance matched twin trajectories with causal policy inputs; keep every next-tick error.
 
         The callback receives independent copies of paired, structured and receiver feature
         matrices. The teacher and hold controls can also be selected by name. Synthetic lag
-        acts on the clipped joint target. Each donor follows its predetermined trajectory.
+        acts on the clipped joint target. The donor's normalized profile starts at zero and stays
+        within its sampled amplitude.
         """
         ids = _groups(group_ids)
         if (
@@ -96,6 +99,19 @@ class RelativeMotionPlant:
             raise ValueError("expected positive tick count and response in (0, 1]")
         if not callable(policy) and policy not in ("teacher", "hold"):
             raise ValueError("choose a generated teacher, hold control or policy callback")
+        if donor_profile is None:
+            profile = [math.sin(math.tau * t / 32) for t in range(ticks + 1)]
+        else:
+            profile = np.array(donor_profile, dtype=float, copy=True)
+            if (
+                profile.shape != (ticks + 1,)
+                or not np.isfinite(profile).all()
+                or profile[0] != 0
+                or np.any(np.abs(profile) > 1)
+            ):
+                raise ValueError(
+                    "expected a finite donor profile from zero in [-1, 1] for every tick"
+                )
         donor0, receiver0, amplitude = self._starts(ids, seed_base)
         donor, receiver = donor0.copy(), receiver0.copy()
         left0, right0, jac = self._measure(donor, receiver)
@@ -124,7 +140,7 @@ class RelativeMotionPlant:
             clipped = np.clip(target, low, high)
             applied = clipped - receiver
             receiver = receiver + response * applied
-            donor = donor0 + amplitude * math.sin(math.tau * (tick + 1) / 32)
+            donor = donor0 + amplitude * profile[tick + 1]
             left, right, jac = self._measure(donor, receiver)
             frame = inputs | {
                 "current_error_m": error,

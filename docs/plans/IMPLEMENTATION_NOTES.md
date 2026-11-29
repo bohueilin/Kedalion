@@ -5826,3 +5826,7 @@ Both focused files failed on absent implementations, then passed four cases each
 ### Observation age and encoder quantization in closed-loop imitation
 
 Thirteen tests failed before JointSampler existed, and all thirteen passed after implementation. Source ticks remain explicit and independent for both arms. On new groups 896–927 the broad clone with both history inputs averaged 10.324 mm at full response, 13.925 mm with both readings delayed one tick, and 20.079 mm for holding. Same-tick nearest-grid readings gave 10.338 or 10.331 mm at the two phases. Independent single-arm replay checked 409,600 original ticks across 200 conditions and rejected all five altered records. The tick delay is an experimental assumption. Step 1 is open.
+
+### Causal tracking under changed donor motion
+
+Nine new tests failed before the generated plant could accept a frozen donor time profile. They passed with input validation, callback isolation and a bitwise original-profile check. The six controllers on five profiles, two responses and two populations produced 120 conditions. On groups 960–991 the broad history-and-opening clone averaged 10.91 mm at original speed versus 22.56 mm for holding. At twice the frequency the errors were 16.02 and 22.34 mm. At a concealed reversal the empirical mean common-action error was 10.66 mm against a geometric 4.90 mm equal-branch lower bound for that tick. Independent replay verified 245,760 ticks, 3,072 pointwise bounds and four altered records. No physical speed or tolerance was chosen.
