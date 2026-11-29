@@ -6024,3 +6024,9 @@ The project-map regression first failed for two absent destinations (2 failed, 1
 ### Design a public research exhibit and a portable critique brief
 
 The two design-packet tests first failed for the missing brief. The worked chart passed before the external dependencies arrived; both passed after the results and measured figure were available. The packet connects the proposed five screens to portable evidence, distinguishes physical readiness from observed simulations, and includes an accessibility and rights review plus a copyable Claude prompt. Visual QA verified the real 0–3 difference legend, source frame and decoded case.
+
+## Local website prototype v1 · review and source reconciliation
+
+### Revise the exhibit design and prepare a ten-minute reader test
+
+Three new tests failed against the prior brief. They require the full lossless table, verified cohort-specific geometry and orientation, physical scope, revised navigation and a reader protocol. All three and the two original brief tests passed. Source verification on frozen study bytes found six restyled admissions, no clock duration for a kinematic slot, signed displacement tracking from distinct openings, and a 10-pixel-wide by 2-pixel-tall lossless bar. All three joint increments contributed to the 78.58547 mm site displacement. The design now presents clean utility and malformed holds together. The physical and usability observations remain open.

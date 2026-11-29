@@ -1,128 +1,138 @@
-# Kedalion website design brief
+# Kedalion website design brief · offline prototype v1
 
-**Decision requested from the reviewer.** Can a first-time visitor explain what the robots are meant to learn, see what a learned policy actually did on one recorded input, and identify what still requires a human and a physical bench? Review the proposed site against those three tasks. This is a design for a read-only research exhibit. All illustrations, navigation labels and screen layouts below are proposals unless a source is named.
+**What can two robots learn from watching a person handle an object?** Kedalion’s physical goal is to teach two SO-ARM101 follower arms to pass and dock a lightweight portafilter replica. A person demonstrates on two leader arms. The intended bench learner is an Action Chunking Transformer (ACT). Today’s two exhibits use a small learner trained on generated images and joint histories. The exhibit is local and read-only. [Approved lab design](../plans/2026-11-03-manipulation-lab-design.md) · [Research and owner decisions](../plans/CURRENT_STATE.md)
 
-**Lead exhibit.** A clean instruction survived video encoding well enough for the ungated learner to track it, yet the strict gate rejected all 128 decoded clean presentations. It also held on all 512 decoded malformed presentations. Use the paired images and recorded movements below to show how both outcomes arose on the same 32 simulated starts. The lossless predecessor provides the comparison. [Codec results](../protocols/codec-card-results.md) · [Lossless results](../protocols/card-abstention-results.md)
+> Single-lab evidence from one supervised SO-ARM101 bench or its simulation, labeled by scope; it is not independently authenticated and grants no deployment permission.
 
-## The story a visitor should take away
+## Lab · first screen
 
-Kedalion studies whether two robot arms can learn from human demonstrations to pass and dock a lightweight portafilter replica on one supervised tabletop. There are two SO-ARM101 leader–follower pairs. In the planned collection workflow a person moves both leader arms, both followers perform the task, and two wrist views, one overhead view and joint readings become a candidate demonstration. An admitted set of demonstrations trains a policy. An Action Chunking Transformer (ACT) proposes several future joint targets at once. A supervisor decides which command may be issued on a given tick. Another analyst should be able to reconstruct the evidence behind the final evaluation. [Approved design, §§3.5–3.15](../plans/2026-11-03-manipulation-lab-design.md)
+Use a newcomer-facing opening with a one-click **Inspect this claim** route. Draw both pairs and the marked replica in an original line drawing labelled **Design schematic**. The four cumulative physical criteria each carry their own status and an empty result cell. A physical success requires all four within the specified time limit. [Task 1 rubric](../protocols/task1-milestones.md)
 
-**The current evidence rung is simulation only.** The cue studies on this site use a small pixel-and-joint learner trained on synthetic action targets. Separate experiments exercised native ACT on generated data. Physical grasp, accepted handover, seating within ±15° of the mark, and rotation past it within the time limit are the four cumulative Task 1 criteria. Each still awaits bench evidence. Owner step 1 is open for archive identification, independent local backup, completed backup and verified restore. [Task rubric](../protocols/task1-milestones.md) · [Current project map and owner decisions](../plans/CURRENT_STATE.md)
-
-**Editorial choice.** Open on a single recorded decision. Give visitors one way to change the view, then let them open the evidence for that example. A chronological changelog would be useful to maintainers but would make a newcomer learn the plan before seeing the problem. A dramatic robot montage would need footage and physical outcomes this project has yet to collect. Preserve chronology for the research index and reserve real imagery for a later, separately reviewed evidence rung.
-
-| Visitor | Question on arrival | Useful outcome |
+| Task 1 criterion | Status | Physical result |
 | --- | --- | --- |
-| Curious visitor or technical leader | What is the task, and what has actually worked? | Describe the handover, name one simulated finding and point to the first open physical milestone. |
-| ML or robotics practitioner | Did the image change the answer? What happened once actions changed later observations? | Compare matched trajectories, inspect a negative control and identify the unit of uncertainty. |
-| Independent reviewer | Can I trace a chart to inputs, outputs, scope and an unresolved decision? | Follow a plotted value to its protocol, report identifier, units, denominator and verification method. |
+| Grasp the replica | Planned — no bench result | No physical result recorded |
+| Complete an accepted handover | Planned — no bench result | No physical result recorded |
+| Seat within ±15° of the dock mark | Planned — no bench result | No physical result recorded |
+| Rotate past the mark | Planned — no bench result | No physical result recorded |
 
-## Five destinations
+**Study proxy bridge.** A generated 64 × 48 cue card lets us change exactly what the learner sees, keep the same starting joints and requested movement, then see whether encoding changed the issued action before asking a real camera policy to handle the object.
 
-Use navigation **Lab · Replay · Experiments · Evidence · Readiness**. These are proposed routes for a future local prototype. Prefer short pages with ordinary links and a browser-back path that preserves the reader’s selection. The default journey is **Lab → one replay → its experiment → its evidence**. A returning reviewer can enter through the experiment index.
+### Paired Coverage Panel · identical on Lab and Questions
 
-| Destination | Above the fold | Interaction and exit |
+Keep both count rows, the original-pixel comparator, and all three tracking costs inside the same panel. Wrap the panel as one vertical unit on phones. Label it **Cohort B · AV1 codec · 32 fresh starts**, with four presentations per family per original start. A single verdict on either row has no standalone success headline.
+
+| Observation on the primary decoded frame | Presentations and descriptive 95% Wilson interval | Whole starts and 95% Wilson interval |
 | --- | --- | --- |
-| **Lab** | Headline “How does a robot learn when to move?” One-sentence project goal, small line drawing of two leaders and two followers, and an illustrated four-frame Task 1 strip tagged **Planned bench task**. Place **Evidence today · Simulation only** beside the strip. | **Follow one simulated decision** opens the replay below. **What still needs the bench?** opens Readiness. Feature the codec result alongside the original clean case. Show “Clean cards forwarded after AV1: 0 of 128” with its cohort and a link to the plate. |
-| **Replay** | One question, one fixed start, the requested instruction and the actual cue visible to the model. Show the donor and receiver in identical coordinates for both compared policies. | Switch cue condition, choose original or guarded controller, step one recorded tick, or open the whole-start table. Link to the specific experiment and original field definitions. |
-| **Experiments** | A question-indexed table with columns *Question · Evidence source · Finding · Remaining uncertainty*. Start with learned cues, decoding, own-observation control and object custody. Put other families in the same index. | Filter by learning, geometry, data integrity or evaluation. Each article contains the prospective design, comparator, result, counterexample, independent unit and next discriminating test. |
-| **Evidence** | Follow one synthetic episode from the frame and joint measurements through dataset admission, model proposal, command and verified report. Put a person on the authorization branch. Use the label “pixel check” in Replay, “episode admission” for Gate 1 and “promotion review” for Gate 2. | Selecting a step reveals its inputs, output, verifier and decision owner. **Inspect this claim** opens a readable source card. This page can explain planned hardware records alongside existing synthetic records by labelling each example. |
-| **Readiness** | **Owner step 1 open** in text. A four-rung ladder shows simulation only, simulation plus domain randomization, simulation validated against real data and supervised bench validation. The rung is sourced from the project README. | Expand owner milestones to see which observation would close each. Show later benchmarks, the Task 2 towel-fold ladder and Phase 2 handheld capture as conditional work. Use “Unmeasured” for an absent physical threshold and “No physical result recorded” for the Task 1 chart. [Evidence ladder](../../README.md) · [Owner milestones](../plans/CURRENT_STATE.md) |
+| Clean instruction forwarded | **0 / 128 presentations** · 0–2.9% | **0 / 32 starts** forwarded any · 0–10.7% |
+| Same clean input before AV1, gate enabled | **128 / 128 presentations** · 97.1–100% | **32 / 32 starts** forwarded all four · 89.3–100% |
+| Four malformed families held exactly | **512 / 512 presentations** · 99.3–100% | **32 / 32 starts** held every malformed presentation · 89.3–100% |
 
-## Screen and figure specifications
+| Mean clean trajectory error, 128 presentations / 32 paired starts | Units |
+| --- | --- |
+| Decoded + gate **19.57**, equal to unconditional hold | mm |
+| Original + gate **5.95** | mm |
+| Decoded, no gate **6.18** | mm |
 
-### 1. The opening bench diagram
+**Takeaway for the two featured rows.** After AV1 the gate rejected every standard clean card and every malformed card. The learner still tracked from decoded pixels at 6.18 mm versus 5.95 mm with original pixels and the gate. With the decoded gate it scored 19.57 mm, the cost of holding unconditionally. **Restyled is an exception** to any broader claim about *all* decoded inputs. In that condition the generator translates the card two pixels right and two up, swaps its horizontal/vertical orientation, and inverts both gray levels while preserving the sign. Six of 128 restyled presentations passed (95% descriptive Wilson 2.2–9.8%). At least one passed on 5/32 starts (6.9–31.8%); every one was refused on 27/32 (68.2–93.1%). [Codec report and pins](../protocols/codec-card-results.md) · [Treatment definitions](../../src/kedalion/sim/card_interventions.py)
 
-Draw the leader pair on the left and the follower pair on the right of a plan view. Draw one connector from each leader to its matching follower. Place the two wrist cameras on the followers and the overhead camera above the workspace. Use a distinct symbol for the human supervisor holding the e-stop. A second four-panel diagram shows *grasp → transfer → seat → rotate*. Show the object mark and receiver aperture in the last two panels. A model outline is permissible when labelled **Design schematic**. A rendered arm is labelled **Simulation**. A physical-task outcome appears only with a named evaluation scope and evidence for its four stages.
+**The 32 starting groups are reused across families; families are not independent samples.** Each family has two requested signs × two donor directions per start. Report both denominators beside each repeated count. Presentation-level Wilson intervals describe counts under a binomial calculation that ignores this clustering. Use whole-start intervals for inference and matched-start bootstrap differences for distances. The groups in Cohort A and Cohort B are disjoint. A single demonstration frame carries “1 presentation · 1 of 32 starts” with its cohort. Do not silently relabel that case a cohort average.
 
-The following sketch uses the same reading order on desktop and in a single mobile column.
+Navigate **Lab · Replay · Questions · Trace · Readiness** using ordinary anchors. Give visitors two distinct entries, **Cohort B · AV1 · start 27924** and **Cohort A · Lossless · start 27884**, alongside the open milestone. Questions opens the cohort comparison, Trace the source inspection. Keep *Why this study came next* collapsed by default, with four stops: train on equal-ink cues, inspect own-feedback motion, screen lossless defects, test the same rule through video.
 
-```text
-Kedalion                       Lab   Replay   Experiments   Evidence   Readiness
-How does a robot learn when to move?         Evidence today · Simulation only
-Human demonstrates → two followers perform the planned handover.
-[Leader pair + human]          [Follower pair + cameras and replica]
-Grasp                 Handover                 Seat                 Rotate
-[Follow one simulated decision]                [What still needs the bench?]
-One decision   Why did the simulated receiver hold on a proposed 12.37° lift?
-```
+## Replay · inspect one decision
 
-### 2. Paired decision replay
+Use the **Model: Small pixel+joint learner (not native ACT)** badge and name the cohort on every replay. Default to **Cohort A · Lossless · 32 starts**, start 27884, donor −, requested follow, scrambled, slot 1. The alternative is **Cohort B · AV1 Codec · 32 fresh starts**, start 27924. Show which pixels are displayed. Switch conditions on the same start. Include clean, scrambled, opposite valid, third gray level, blank and missing. Label **Human reading**, **Gate reading** and **Forwarded: Yes / No** separately. Whether a shape is well formed, whether it matches the operator’s instruction, and whether a controller issues it are three different observations.
 
-Default to the first confirmation group of the lossless abstention study, **27884**, negative donor direction, requested **follow**, tick **1**. This selection is deterministic. Slot 0 is the common opening hold. Compare the original frozen learner against the same weights plus the pixel rule. Each controller subsequently receives the joint history produced by its own earlier actions. Let visitors select another recorded group, direction, task and condition. Changing groups resets both timelines to the same selected tick. Separate this from the later codec cohort.
+**Tick 1 · Slot 1 of 0–31 (Slot 0 = opening hold, no action).** 1 start · Matched at slot 0; histories diverge after the first held action. The receiver holds in slot 0 while the donor advances. The scorer uses the **pre-slot-0 opening sites**. The 32-slot kinematic loop assigns **no wall-clock duration** to a slot. The video has one frame every 1/30 s. Those timestamps locate inputs in the container and do not time the simulated joints.
 
-```text
-Simulation replay        Start 27884   Donor −   Task follow   Slot 1 (range 0–31)
-What was seen?            [exact card raster]     Desired receiver direction
-What did the learner do?   Original                 Same learner + pixel check
-Raw proposal               three joint increments   three joint increments
-Issued movement            forwarded                held • zero increment
-Receiver trajectory        model path A             model path B    [mm]
-[Previous slot] [Next slot] [Play]   [Open all starts]   [Inspect this claim]
-```
+### Where 78.59 mm comes from
 
-**An actual frame for the storyboard.** On this start the clean card has a 10 × 2 foreground bar (gray level 171) on background 20. Preserve the entire 64 × 48 field when showing its placement. On the scrambled observation at the same tick the two controllers both proposed **[+5.59, +12.37, −0.38]°** for shoulder pan, shoulder lift and elbow flex. The original issued all three. The guard issued **[0, 0, 0]°**. At that tick’s end the original receiver was **78.59 mm** from its opening site and the guarded receiver **0.00 mm**. The latter still had **10.00 mm** of tracking error because the donor had moved. Source joins use group, direction, requested task, family, policy and tick. The two archived source filenames are `raw-scramble-1.npz` and `guarded-scramble-1.npz`, with SHA-256 prefixes `5102664a0713` and `d5c9aa238b09`. The pinned parent report identifies both complete hashes. [Source report binding](../protocols/card-abstention-results.md) · [Trace field producer](../../src/kedalion/sim/abstention_rollout.py)
+The fixture uses six model coordinates per arm, twelve in the pair. Three proximal coordinates on each arm vary. Only the receiver's shoulder pan, shoulder lift and elbow flex are controlled by this learner. The remaining coordinates stay at their model-range midpoints. At the opening the receiver pose for these three joints is [5.65966, 16.73137, 7.55734]°. The donor and receiver bases have the same yaw, with the right base translated [0, −0.4, 0] m. The simulator adds all three issued increments in radians, clips to the model’s joint ranges, then evaluates the named gripperframe site with MuJoCo forward kinematics. A standalone degrees-to-mm conversion of the lift joint cannot reproduce this measurement. [Pose and site implementation](../../src/kedalion/sim/relative_motion.py) · [Signed target and tick order](../../src/kedalion/sim/cue_feedback.py) · [Recorded fields](../../src/kedalion/sim/abstention_rollout.py)
 
-Draw a common-axis XY projection with labelled axes and fixed units. Name the full XYZ distance separately. Use equal aspect ratio and identical bounds for left and right panels. Avoid independently zooming the held path until it looks like movement. For missing images show **Observation absent · no model proposal** with a visually distinct empty region. A blank image shows its actual constant raster. Distinguish *proposed*, *issued* and *executed after limits*. Keep controller clipping visible even if a plotted trace fits the viewport. Motion playback is a read-only rendering of stored arrays.
+| Start 27884 · lossless scrambled · 1 presentation / 1 of 32 starts · slot 1 | Units | Original learner | With pixel check |
+| --- | --- | --- | --- |
+| Raw proposal, pan / lift / elbow | ° | [+5.59, +12.37, −0.38] | [+5.59, +12.37, −0.38] |
+| Issued | ° | [+5.59, +12.37, −0.38] | [0, 0, 0] |
+| Executed after limits | ° | [+5.59, +12.37, −0.38] · no clipping | [0, 0, 0] · no clipping |
+| Receiver XYZ change from opening | mm | [−12.9884, −33.6168, −69.8347] | [0, 0, 0] |
+| Displacement, XYZ norm | mm | **78.58547** | **0.00** |
+| Tracking error, XYZ norm to the signed target | mm | **88.33** | **10.00** |
 
-### 3. From original pixels to decoded pixels
+The raw right site moved from [401.8062, −436.3690, 111.0364] to [388.8177, −469.9858, 41.2017] mm. The donor advanced [−0.2854, +3.0247, +9.5248] mm from its own opening. For task sign *s*, target gap = *s* × (donor now − donor opening) − (receiver now − receiver opening). **Displacement** is the norm of the receiver’s own change. **Tracking error** is the norm of the target gap, equivalently the distance to that signed target translated into the receiver's opening frame. Physical distance between the two current grippers is a different quantity. **Holding is not tracking.**
 
-The figure below uses a prespecified start from the separate codec confirmation cohort. The column labels are **Source · Decoded · Absolute pixel difference**. Show the original raster enlarged with nearest-neighbor sampling. A switch can add an enlarged defect inset. State the value range or amplification used by the difference map. A pixel-difference intensity is a display quantity, independent of a motor increment or a gate verdict. Give every panel a text label and a numerical equivalent.
+Show the two controllers side by side on the same equal-aspect XY axes with the donor trajectory, receiver trajectory and target-gap vector. Below 640 px overlay the paths on a single common scale. Separate pixel, joint and Cartesian measurements in the table with a **Units** column. Fold first-action joint error into a row labelled for slot 1. Expose controller-specific clipping. For an absent image, use **— · Observation absent · no model proposal**. A present lossless blank at 27884 reads **constant gray 20 — blank, not missing**. The AV1 start has a blank *source* at 20 and its selected decoded blank is 18.
 
-![Six panels show source, decoded and absolute difference images for clean and notched simulated cards. The clean input changes from follow to malformed. The notched input stays malformed.](figures/codec-card-example.png)
+Provide **Previous slot**, **Next slot**, a native slider, **Slot 0 · Hold**, **Slot 1 · Divergence**, **Slot 31 · End**, and **Read selected tick**. Start with a readable static frame, values, scope and caption. Keep animations and automatic playback out of v1. A one-start display and a 32-start summary must look distinct even when printed.
 
-**Caption to publish with this plate.** Simulated start 27924, negative donor direction, requested follow. Two images can look almost identical to a person and receive different decisions. In the clean row, 3,070 of 3,072 pixels changed, by at most three gray levels. The input went from *follow* to *malformed*. In the notch row, 3,071 of 3,072 pixels changed, also by at most three levels. Both observations were classified *malformed*. Both rows use the same difference scale, from zero to the measured maximum of three gray levels. It shows absolute pixel changes, independent of joint motion. Each card is the middle of three repeated source frames. The 64 × 48 grayscale card occupies rows 8–55 of a 64 × 64 RGB fixture. The native LeRobot writer used software AV1 at 30 fps, followed by PyAV decoding and a fixed red-plane crop. The recorded fixture is synthetic. [Figure inputs and pixel receipt](figures/codec-card-example.json) · [Codec experiment and results](../protocols/codec-card-results.md)
+## Figure 3 · Same start, before and after AV1: the pixels barely changed; the gate's answer did.
 
-**What the cohort says.** The gate admitted all 128 original clean cards and **0/128** decoded clean cards across the same 32 fresh starts. All 32 groups lost clean coverage (95% Wilson interval for a group with all four clean presentations rejected, 89.3–100%). Only 6/128 decoded restyled cards passed, all with the requested sign. All four restyled presentations were rejected in 27/32 groups (95% Wilson interval 68.2–93.1%). All 512 decoded malformed presentations were held across four families. The 32 starting groups are reused across families. A chart of malformed rejections alone would conceal the failure on clean inputs.
+**The pixel-gate rule.** On a 64 × 48 byte image the gate forwards only an interior, nonsquare, exactly two-tone glyph with identical cross-thickness scanlines forming either one even-length solid bar (follow) or two equal bars separated by one even-length gap (mirror). The top-left pixel defines the background. Blank and missing are separate refusals. There is no intensity tolerance. In the selected decoded clean raster there are five levels, although no single pixel changed by more than 3/255. [Exact classifier](../../src/kedalion/sim/card_abstention.py)
 
-Put three aligned clean-input values next to the coverage chart: **5.95 mm** trajectory error with original pixels and the gate, **6.18 mm** with decoded pixels and the ungated learner, and **19.57 mm** with decoded pixels and the gate. The last value equals unconditional holding. This isolates the change in what the learner can predict from the change in what the pixel check lets it execute. This is a new cohort. Leave the earlier lossless baseline in its own panel.
+![Two synthetic inputs on the same codec start. The apparently intact clean glyph passed before AV1 and failed after it. The notched glyph failed both times. A neutral four-step scale shows actual differences.](figures/codec-card-example.png)
 
-### 4. Cohort comparison
+**Caption.** The decoded clean instruction still looks like “follow,” yet the gate withheld it. Across 128 clean presentations / 32 fresh starts, tracking error was **5.95 mm** on original pixels with the gate, **6.18 mm** on decoded pixels without it, and **19.57 mm** on decoded pixels with it. The plate shows one preregistered start, 27924, donor −, requested follow. Clean changed at 3,070/3,072 pixels and notch at 3,071/3,072, each by at most 3 gray levels. Show **Source · Decoded · Absolute pixel difference**, with each panel labelled for human reading, gate reading and forwarding where applicable. A difference image is a diagnostic and was never passed to the gate. Keep permanent nearest-neighbor magnification and an arrow to (x=36, y=19) in both notched card views. The common graphite scale labels every step 0, 1, 2, 3 of 255. Stack equivalent panels below 640 px. Each source occupies rows 8–55 of a 64 × 64 RGB fixture. The writer used software AV1 at 30 fps. PyAV decoded the middle repeated frame, and the model used its 64 × 48 red-plane crop. [Original pixel recipe and figure receipt](figures/codec-card-example.json) · [Codec results](../protocols/codec-card-results.md)
 
-A compact horizontal dot plot shows whole-trajectory error in millimeters on a single scale. Use paired symbols and direct labels for original and guarded. Show the full-range plot first, then offer a labelled magnified inset with its own scale for the clean and near-clean range. Below it place the acceptance table and a histogram or ordered dot strip of **per-original-start paired differences**. Display intervals only where the report supplies them. A separate tab shows first-action mean absolute joint error in degrees. The arm can hold at zero displacement while accumulating positive tracking error. Show these as separate measures.
+**Orientation is cohort-specific.** At 27884 the retained clean bar is **10 px wide × 2 px tall** (columns 35–44, rows 26–27). At 27924 it is **2 px wide × 14 px tall** (columns 36–37, rows 18–31). Both use foreground 171 on 20. Row × column array shape and width × height image captions use opposite conventions. “2 px wide × 10 px tall” describes neither selected source.
 
-The JSON below is a buildable content example for the **lossless** chart. The rows reproduce the portable study report at its displayed precision. Exact plotted values, group scores and any interval come from the report identified by the digest. Each condition used 32 original starts, two donor directions and two requested tasks. A result unanimous in all 32 original groups has a 95% Wilson interval of 89.3–100% for that group-level outcome. Across the four malformed families the guarded run held 512/512 trajectories. These families reuse the same starts. Separate the blank and missing cases. For the clean comparison with unconditional holding, the whole-start paired bootstrap improvement was 12.53 mm (95% interval 10.71–14.47 mm). [Results, grouping and interval method](../protocols/card-abstention-results.md)
+## Questions · cohort comparison
+
+Plot **one point per original start, n = 32**, for the clean lossless paired difference *unconditional hold error minus guarded error*. There are 128 presentations per condition / 32 starts. The mean improvement is **12.53 mm**, paired whole-start bootstrap 95% interval **10.71–14.47 mm**. Show the numerical start-level table beside the strip. Then show the complete coverage table and the identical Cohort B paired panel. Keep the 351.08 mm scrambled case in the table where it cannot distort the clean comparison’s axis. Do not add a second scale or an independently zoomed inset.
+
+**Syntax ≠ Intent.** On lossless opposite-valid images the rule forwarded 128/128 presentations over 32/32 starts; guarded error was 35.58 mm. The glyph was legal and the sign was wrong for the requested task. On third-gray-level images it forwarded 0/128 over 0/32 starts. Error went from 6.10 to 18.50 mm, a 12.40 mm loss with the guard. The repeated 18.50 mm is donor motion alone under a stationary receiver. The start and presentation intervals for the unanimous counts appear in the paired panel. [Lossless report and grouping](../protocols/card-abstention-results.md)
 
 ```json
 {
   "source": "../protocols/card-abstention-results.md",
   "source_report_sha256": "b9ec59d0c5e2e3a7ae5e974aeb07203041b1f9c31b9e79a88467072c9d6634e0",
   "independent_unit": "original simulated start",
+  "starts": 32,
   "columns": ["condition", "forwarded", "presentations", "original_mm", "guarded_mm"],
   "rows": [
-    ["Clean", 128, 128, 5.97, 5.97],
-    ["Opposite valid instruction", 128, 128, 35.58, 35.58],
-    ["Scrambled ink", 0, 128, 351.08, 18.50],
-    ["Third gray level", 0, 128, 6.10, 18.50]
-  ]
+    ["Clean",128,128,5.97,5.97],
+    ["Shifted, rotated and polarity-inverted",128,128,5.97,5.97],
+    ["Opposite valid instruction",128,128,35.58,35.58],
+    ["Blank image",0,128,54.52,18.50],
+    ["Scrambled ink",0,128,351.08,18.50],
+    ["Notched bar",0,128,8.14,18.50],
+    ["Offset second bar",0,128,20.70,18.50],
+    ["Third gray level",0,128,6.10,18.50],
+    ["Missing observation",0,128,18.50,18.50]
+  ],
+  "observation_state": {
+    "Blank image": {"state":"present_constant","source_level_at_27884":20,"model_invoked_after_opening":true},
+    "Missing observation": {"state":"absent","raw_proposal":null,"model_invoked":false}
+  }
 }
 ```
 
-### 5. Evidence and authority
+## Trace · inspect this claim
 
-Put these two paths on different rows. A visitor can walk the upper row using stored data. The lower row shows which party could permit a future physical session. The post-session evaluation incorporates the schedule, observations and sealed grades. A verdict may inform a human decision. A verifier cannot create the session authorization. [Trust contract and required scope sentence](../trust-boundary.md) · [Evaluation and grading](../protocols/evaluation.md)
+Place three things on the face of the Source Card: **cohort and independent unit**, **source report and its complete SHA-256**, and **the decision still open**. The codec-tolerant rule is untested. Verification of the report and child trace bytes is an exporter check; the browser checks its own local data before displaying a curve. Distinguish a raw report from a readable protocol summary. A digest describes the particular bytes named. A matching local digest cannot establish authorship. [Integrity and authority](../trust-boundary.md)
 
-```mermaid
-flowchart LR
-    A["Recorded episode + sidecar"] --> B["Gate 1 admission"]
-    B --> C["Admitted training view"]
-    C --> D["Selected checkpoint"]
-    D --> E["Promotion evidence"]
-    E --> F["Gate 2 review"]
-    S["Named human + session prerequisites"] --> P["HW_SESSION for one supervised slot"]
-    P --> R["Supervisor checks a proposed action"]
-    R --> T["Recorded outcome + sealed grades"]
-    T --> V["Post-session evaluation"]
-```
+| Exact local source | SHA-256 of source bytes |
+| --- | --- |
+| Cohort A confirmation report | `b9ec59d0c5e2e3a7ae5e974aeb07203041b1f9c31b9e79a88467072c9d6634e0` |
+| A / raw-scramble-1.npz | `5102664a07138ad359d7b3797de1f21b25cec41daba2a9b52eacaaafa0fd6d9f` |
+| A / guarded-scramble-1.npz | `d5c9aa238b09973c1c13d2163c808c843e730567a9fc2e42fce43147a1a3143e` |
+| Cohort B confirmation report | `e2a4acbb56e4bf9a76ac4dd211512377ba8203fe59906d6345d8b0a373a08565` |
 
-A source card exposes the experiment question, evidence scope, code revision, model/weight identifiers when applicable, comparison and units, independent start count and presentation count, missing observations, integrity check, and remaining owner decision. A hash match supports internal consistency of supplied bytes. The semantic fields for authenticity, authorization and deployment permission remain separate. The proposed footer reproduces the repository’s exact scope sentence across result and export views:
+## Readiness · what would close the open cell?
 
-> Single-lab evidence from one supervised SO-ARM101 bench or its simulation, labeled by scope; it is not independently authenticated and grants no deployment permission.
+The active synthetic lane ends at a recorded result and local integrity check. The planned physical lane starts with a named person and the per-session prerequisites. **No arrow: Gate 2 does not authorize HW_SESSION**. The prototype has zero physical sessions. The physical lane and rungs 2–4 use dashed outlines, direct status text and a neutral fill, with **Not started — no data**. Rung 1 is simulation only. Rungs 2–4 respectively add domain randomization, simulation validation against real data and supervised bench validation. Every Task 1 physical result cell reads **No physical result recorded**. [Evidence ladder](../../README.md) · [Trust contract](../trust-boundary.md)
 
-## Project inventory for the experiment index
+**Owner Step 1 · OPEN.** Show an empty, labelled evidence cell. Closing observation: owner identifies the archive, identifies an independent local backup destination, completes the backup and verifies a restore. One reported SSD supplies none of the missing receipts by itself. Put Task 2 and Phase 2 behind **Conditional work — not started**. [Owner milestones](../plans/CURRENT_STATE.md)
 
-Build the following source map into the site's content model. The plan groups are implementation history. Within each group expose the public protocol or result on demand and keep the detailed engineering ledger available to reviewers. [Plan groups](../plans/2026-11-04-kedalion-plan-index.md) · [Tested implementation ledger](../plans/IMPLEMENTATION_NOTES.md)
+## Delivery decisions and visual language
+
+D-1 exports only synthetic examples for 27884 and 27924 and aggregate tables. Use an original, labelled schematic. Keep technical model renders, promotional images, footage, serial identifiers, local paths and operator/grader identities out of the public derivative. D-2 makes the newcomer the primary reader while preserving direct evidence access. D-3 keeps all physical results empty. D-4 reports the actually measured strict-rule failure at `928ae5c`. Future codec engineering has a separate research plan. [Model provenance for deferred assets](../../third_party/menagerie/robotstudio_so101/PROVENANCE.md) · [Notices](../../NOTICE)
+
+Use system sans and system monospace, paper and dark ink, and reserve orange for a raw proposal. Distinguish traces by label, marker and dash as well as color. Target at least 5.6:1 for text and tested state labels. At 360–375 px, wrap the numbers with their units and denominators. Keep the mobile comparison overlaid and all plots paired with readable HTML tables. Preserve visible keyboard focus, native slider keys, and a requested spoken tick summary. A digest failure must remove affected curves and mark **Trace unavailable** while keeping a pinned summary. With scripting disabled, show the initial frame, tables and caption. The site neither needs a server nor requests device, storage or API permissions.
+
+Use the [ten-minute hallway protocol](prototype-hallway-test.md) for one newcomer and one analyst. Review a locally rendered copy at desktop and phone widths. Verify both control paths using only the keyboard. Local evidence integrity, human comprehension and a physical bench result are three separate decisions.
+
+## Deferred inventory for the project index
+
+Keep this eleven-part source map in the design packet. Defer its website matrix until after the v1 reader tests. The plan groups are implementation history. Within each group expose the public protocol or result on demand and keep the detailed engineering ledger available to reviewers. [Plan groups](../plans/2026-11-04-kedalion-plan-index.md) · [Tested implementation ledger](../plans/IMPLEMENTATION_NOTES.md)
 
 | Body of work | A visual worth showing | Evidence or outstanding observation |
 | --- | --- | --- |
@@ -143,61 +153,6 @@ Research beyond the original plan merits four collections. Each answers a differ
 | **Decoding, grading and source custody** | Compare the film container digest, ordered decoded pixels, timestamps and final presentation. Trace an individual sealed grade to its slot. | In a separate 39-pairing generated-video study, 34 pairs shared ordered frame hashes and 16 matched the scoped presentation. This measures presentation identity. Human independence requires separate evidence. [Decoded presentation](../protocols/decoded-presentation.md) · [Task 1 clip review](../protocols/task1-clip-review.md) |
 | **Corrections and open work** | A dated decision ledger ties each review finding to a reproducer and the new observation that would change the decision. Include failed explanations, source replays, matched controls, queue timing and HOLD/PARK behavior. | Route unfinished choices to the owner, including registration witnesses, demonstration speed versus autonomous caps, PARK, grading and worker timing. Gate the physical A/A, Stage A and subsequent task ladder by their recorded prerequisites. [Implementation history](../plans/IMPLEMENTATION_NOTES.md) · [Owner decisions](../plans/CURRENT_STATE.md) |
 
-### Evolution of the lab
+## Prompt for a local design review
 
-Give the experiment index a compact *Why this study came next* chronology. Each milestone names the kind of evidence that changed a design decision.
-
-1. **Design to tested software.** The seven plan groups supplied the recording, learning, evidence and evaluation path. Subsequent servo-behavior reviews used lag, blocked-jaw, quantization and partial-reply cases to expose problems in tracking, bus reads, PARK and acceptance order. Show a before/after timeline for one recorded software regression. Label the simulated device response and the owner procedure separately. [Review record and owner procedures](../plans/IMPLEMENTATION_NOTES.md)
-2. **From a passing check to its original source.** The C1–C3 and N7–N14 continuation tightened grading seals, timing sources, slot order, attempts, engine identity and source coverage. A useful visual follows one real type of mismatch, such as a correct decoded picture with different timing, into the changed interpretation. [Release history and boundaries](../plans/CURRENT_STATE.md) · [Presentation checks](../protocols/decoded-presentation.md)
-3. **From “a model was trained” to “an observation caused a useful action.”** Separate control experiments found useful structure in joint history, showed where total ink was a shortcut, then held state and ink constant while changing spatial structure. Current work follows those same questions through refusal and video processing. Keep native ACT, simpler regressions and the small spatial learner recognizable in every legend. [Training controls and comparisons](../protocols/equal-ink-spatial-results.md) · [Follow-up study](../protocols/card-abstention-results.md)
-4. **From simulator evidence to future bench decisions.** The proposed physical sequence needs a kept pilot, 100 admitted demonstrations (ten in each of ten planned cells), a frozen checkpoint, separate performance/timing evidence, named session authorization, a same-checkpoint A/A and supervised Stage A. Mark D-G speed-envelope choice, D-15 grading/staffing and the real seating witness as owner decisions at their dependencies. Keep physical result cells visibly empty until the named source exists. [Collection coverage](../protocols/stage-a-cell-coverage.md) · [Current owner decisions](../plans/CURRENT_STATE.md)
-
-## Visual system and interaction details
-
-Use a light instrument-panel spread with warm paper `#FAF9F5`, dark ink `#17282D`, generous margins and sparse rules. Main headings use **Source Sans 3** and a bold weight. Use **IBM Plex Mono** for coordinates, hashes and table numerals. A system sans-serif and system monospace preserve layout when local font files are unavailable. Keep labels in sentence case. Use dark blue `#285F91` and a solid line for issued motion, burnt orange `#9C4F17` and a dashed line for raw proposals, and graphite `#46595F` with an open circle for a held receiver. Add direct labels and shape keys. The text colors specified here have at least 5.6:1 contrast on the paper background. Verify adapted themes and overlays independently.
-
-- **Desktop.** Give the replay two equal columns, a shared horizontal tick scrubber, and a source card below both. Put units beside the axis and current values. Align labels so switching raw/guarded preserves eye position.
-- **Phone and keyboard.** At narrow widths keep the scope, condition, aggregate denominator and primary outcome visible before the plot. Stack the two controller rows on one scale and repeat the selected tick once. Large tables can scroll in a labelled region. Provide previous/next buttons and a native slider with a visible focus ring. The screen reader can request “Read selected tick” without announcements at playback speed.
-- **Motion and fallback.** Start paused. Honor reduced motion. Preserve a static frame, caption and equivalent data table when JavaScript, a model renderer or a media decoder is unavailable. No hover-only information. If the study file is absent or its digest differs, show **Trace unavailable** and retain the pinned summary and reference. A failed digest must remove the affected curve.
-- **State vocabulary.** Use *Simulated* beside model data and *Observed in simulation* beside a recorded simulation value. Use *Planned* for a future procedure and *Awaiting owner evidence* for an open physical dependency. Use words with the icons. Use a dash with the reason for an inapplicable input. A numerical zero is reserved for an actual zero.
-- **Export behavior.** Any saved image or printed view carries its scope, units, cohort, start count, controller comparison, relevant exclusions and source identifier. A deep link may include only named public selectors. The page must never request a user’s local archive path, API key, USB access or device permissions.
-
-## Assets, consent and publication boundaries
-
-| Material | Availability | Treatment proposed for a future website |
-| --- | --- | --- |
-| Source cards, decoded cards and simulated trajectories | The local studies retain generated bytes. The embedded codec figure accompanies this brief. Some raw archives are deliberately kept beside the checkout. | Export only a reviewed, minimal public derivative with source digests, dimensions, axes and alt text. Keep the design understandable when only this Markdown file is shared. Asset paths for a future site need their own inventory. |
-| SO-101 render and geometry | Pinned MuJoCo Menagerie XML and declared meshes with provenance, file digests and Apache-2.0 license. The upstream promotional PNG is absent from the vendored set. | Use a new orthographic model render or a simple original schematic. Retain upstream credit and notices, identify the render as simulated and review rights for the exact asset exported. [Model provenance](../../third_party/menagerie/robotstudio_so101/PROVENANCE.md) · [Model license](../../third_party/menagerie/robotstudio_so101/LICENSE) · [Repository notices](../../NOTICE) |
-| Rig photography, human videos and real object trials | No approved physical trial media in this design packet. The owner has open bench prerequisites. | Use the labelled line drawing and planned-task storyboard. Real footage would require consent, review of faces, hands, serial labels, reflections and location clues, plus a recorded rights decision. |
-| Evidence bundles, manifests and logs | Implemented schemas contain local operational details. A report hash binds the named bytes. | Export only the named chart inputs. Omit operator and grader identities, absolute paths, private repository labels, session credentials and raw device inventory. Keep the inspector read-only. Review license and attribution per source before any distribution. |
-| UI assets and fonts | Palette, wireframes and visual conventions are design proposals. | Use local assets and system fallback fonts. Ship no trackers, third-party embeds, external font fetches, analytic beacons or interactive controls capable of acting on a rig. |
-
-## Delivery scope and review tests
-
-**First local prototype.** Build one static study page and one replay backed by a checked synthetic extract. Select the clean and scrambled lossless examples above, then add the codec comparison. Progressive enhancement may supply scrubbing. Static figures and data must carry the same conclusion. Build the index, evidence explanation and readiness view after the one-example path is coherent. Any public release remains a distinct owner decision.
-
-| Acceptance exercise | Observable pass criterion |
-| --- | --- |
-| Give the landing page to a newcomer | They can name the physical task, identify which evidence was simulated, and find the missing storage evidence without reading a commit log. Record confusing phrases in review notes. |
-| Inspect the worked scrambled frame | For group 27884 at the stated tick, the raw proposal is preserved, guarded issued and executed movements are zero, and tracking error remains visible. Change to *missing* and the raw proposal has no numerical value. |
-| Present two kinds of misleading input | A malformed glyph can withhold motion. In the lossless study a valid swapped glyph passes the shape check and changes the action. In the codec study the primary decoded swapped observations were all rejected. Show that distinction without color or animation. |
-| Change the observational unit | An individual replay always identifies one start. Switching to cohort results displays 32 original starts and the within-start presentations. Identical start IDs stay paired across conditions. |
-| Break provenance or disconnect the network | A damaged extract omits the affected curve and identifies the failure. A checked local copy still renders static diagrams, captions, tables and the owner-state summary offline. |
-| Review on a phone and with keyboard only | The full replay path works without horizontal page overflow or pointer hover. Returned focus, reduced-motion behavior, ordered headings, figure alt text and equivalent tables remain intact. |
-| Review a new claim before publication | Identify its owner, immutable source, observation unit, rights, remaining uncertainties and evidence rung. A changed report requires regeneration and a new receipt. Leave open physical milestones visibly open. |
-
-**Open design choices for the owner.** Decide which synthetic extracts and model renders can leave the lab, whether the site should primarily serve a curious public reader or a technical reviewer at launch, and what independent observation would support a later real custody/seating story. The proposed starting choice is a newcomer-facing landing page with one-click evidence access. The owner can review the existing copy and diagram before building a website.
-
-## Copyable Claude design review prompt
-
-```text
-Review this Kedalion website design as an independent information designer and robotics research reviewer. You may receive only this Markdown brief. Use its worked trace, example chart rows, evidence distinctions and scope statements. If the repository is available, follow the relative sources before challenging their numbers. Mark unavailable evidence explicitly.
-
-Write a new local Markdown file named KEDALION_WEBSITE_DESIGN_FEEDBACK.md. Keep an existing feedback file intact by selecting an unused revision suffix. Review the proposed design only. Do not build or publish a site, operate devices, upload assets, use a paid API or change the project.
-
-Open with a decision on whether this design is ready for a local prototype and the strongest reason. Walk through one novice path, one practitioner replay and one independent-reviewer source check. For each important finding give priority, affected screen or figure, exact example from the brief, likely reader inference, a concrete change, and a test that would reveal whether it helped. Assess whether the page makes both findings visible: the gate held on 512 malformed decoded presentations and rejected all 128 clean decoded presentations. Challenge any implied claim that these repeated cases are independent starts. Audit the source/decoded/difference figure, action units, original-start denominators, planned versus observed task state, missing/blank handling, validity versus intended instruction under original and decoded pixels, trust and authority, mobile access and rights to the proposed assets. Name at least one chart or interaction to remove if necessary. Include a revised above-the-fold wireframe in plain text and specific caption changes for the paired replay.
-
-Distinguish release blockers, editorial improvements and decisions for the owner. Explain what can be learned on a local prototype, what needs user observation and what needs real bench evidence. End with the top risks with mitigations and the next three actions.
-```
-
-**Recommendation.** Prototype the replay plus its evidence card first. **Top risks and mitigations.** Avoid mistaking simulation for physical performance by labeling the environment on every panel and export. Avoid overstating a cohort by keeping original starts visible. Avoid mistaking a correct hold for task tracking by drawing actual displacement and tracking error separately. **Next three actions.** Have Claude critique this brief, revise one representative screen and its caption, then review the offline prototype with a newcomer and a second analyst.
+Open `docs/design/prototype/index.html` from the checkout, then read this brief and the hallway protocol. Walk the five-second coverage panel, the two cohorts, a missing observation and the open owner milestone. Write findings to a new local `KEDALION_WEBSITE_DESIGN_FEEDBACK_v2.md`. For each finding give the actual screen, displayed value or text, likely misunderstanding, severity, a proposed edit, and a reader task that could falsify the edit. Compare the static and interactive views. State which checks used a human participant. Keep review artifacts local. Physical authority and Track B remain outside the review.
