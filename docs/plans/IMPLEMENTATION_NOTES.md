@@ -5822,3 +5822,7 @@ Four focused tests failed before implementation, then all four passed. Among 254
 ### Retention classification with an unseen obstruction
 
 Both focused files failed on absent implementations, then passed four cases each. The public wording correction initially exposed a one-test hash mismatch; the study now checks both the original registration and the unchanged scientific fields. Five study tests and four classifier tests pass. Six held-out folds and 480 predictions demonstrate the cost of treating an unseen obstruction as keyed engagement. The independent reader recovered all feature sets, model fits and complete risk–coverage curves. Data are generated; the operator grading problem stays open.
+
+### Observation age and encoder quantization in closed-loop imitation
+
+Thirteen tests failed before JointSampler existed, and all thirteen passed after implementation. Source ticks remain explicit and independent for both arms. On new groups 896–927 the broad clone with both history inputs averaged 10.324 mm at full response, 13.925 mm with both readings delayed one tick, and 20.079 mm for holding. Same-tick nearest-grid readings gave 10.338 or 10.331 mm at the two phases. Independent single-arm replay checked 409,600 original ticks across 200 conditions and rejected all five altered records. The tick delay is an experimental assumption. Step 1 is open.
