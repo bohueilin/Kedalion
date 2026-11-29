@@ -5798,3 +5798,7 @@ Fourteen initially failing regressions passed after implementation. The ablation
 ### Score conditional history and action-scale effects within matched seeds
 
 Eight regressions initially failed and passed after the reader was added. It preserves original per-motor units, complete signed-group denominators and distinct opening/interior estimates at all four horizons. All four conditional comparisons, marginal effects and the interaction are computed per arm and seed, with reference modes retained in the same scoring population.
+
+### Check that fed temporal features came from the original previous posture
+
+Eight initial red regressions passed after the independent forward-state verifier was added. It rebuilds the active coordinates and optional movement coordinates from original source frames and the prior reading from that same episode. Adversarial inputs substitute a pointer, scale, forward tensor or treatment and must refuse.
