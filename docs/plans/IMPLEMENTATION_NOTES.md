@@ -5850,3 +5850,7 @@ Three tests failed on a missing implementation, then three passed. A fresh repla
 ### Finite ridge scoring and visually identical signed twins
 
 Two tests failed for a mathematically balanced twin design and nonrepresentable input scale. A third failed before explicit prediction existed; all three now pass. The unit-penalty ridge uses explicit finite contractions; when every opposite-signed pair has identical predictors the unique weight vector is exactly zero. On the full retained populations all sign ranks, ties, episode accuracies, bootstrap intervals and groupwise randomization results agree with the original finite outputs. The rerun also succeeded with floating-point warnings treated as errors. The native opening intervention retains a separate model-level estimand.
+
+### Correcting a known synthetic base transform
+
+Two focused tests failed before refitting support existed, then both passed. Against four nonnominal transforms there were 96 distinct task/placement opportunities. With its exact planted transform, planning recovered both target and sampled route in 64; the other 32 had no eligible selected path. Frozen commands and wrong-transform planning recovered neither combined outcome on any opportunity. Inverse-transform residuals exceeded frozen-command residuals on all 64 common served rows. Independent replay verified all 480 system rows and 82,240 actual-geometry samples. Real mounting and the full physical coordinate transform remain unmeasured.
