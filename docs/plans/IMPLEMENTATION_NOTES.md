@@ -5854,3 +5854,7 @@ Two tests failed for a mathematically balanced twin design and nonrepresentable 
 ### Correcting a known synthetic base transform
 
 Two focused tests failed before refitting support existed, then both passed. Against four nonnominal transforms there were 96 distinct task/placement opportunities. With its exact planted transform, planning recovered both target and sampled route in 64; the other 32 had no eligible selected path. Frozen commands and wrong-transform planning recovered neither combined outcome on any opportunity. Inverse-transform residuals exceeded frozen-command residuals on all 64 common served rows. Independent replay verified all 480 system rows and 82,240 actual-geometry samples. Real mounting and the full physical coordinate transform remain unmeasured.
+
+### Compare the displayed content of generated clips
+
+Twenty-seven tests failed before decoded presentation comparison existed, then all passed. Across 39 registered variants, three had identical file bytes, 34 had identical ordered RGB hashes and 16 met the full presentation definition. Fourteen differed and nine were ineligible. An independent MP4 sample-table parser recovered frame times and a separate framehash pass verified 117 RGB frames. Retimed media, color/aspect changes and unmodeled audio, chapters or orientation remain visible in the result. This study does not alter previously sealed grades or establish assessor independence.
