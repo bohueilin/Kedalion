@@ -5706,3 +5706,7 @@ The project map now links per-group native scoring and its independent source-le
 ### Execute absolute RGB action chunks on the evolving model state
 
 The separate synthetic playback feeds the three right proximal targets into the existing relative-motion plant. It preserves all 12 action coordinates, the issue tick and head, and computes the requested joint motion relative to the realized pose on that tick. New tests cover half-response execution, saved-buffer ownership, malformed forecasts, batch changes and retry. Red: eleven tests failed for the missing module. Green: eleven passed. The compact model requests two of its four heads by default. Extended four-head playback is a separate simulated intervention. Owner step 1 remains open.
+
+### Preserve original generated examples while extending native RGB confirmation groups
+
+The generated full source now supports the declared confirmation identities 384–415, separate from the previous 96–127 evaluation and the 128–383 spatial study. The first 256 source episodes across all original array fields match the original v2 hashes. Red: ten tests failed before the extension. Green: all ten passed. This provides a separate complete population for native checkpoint comparison. No physical evidence or admission threshold changed.
