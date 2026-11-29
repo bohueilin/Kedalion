@@ -5782,3 +5782,7 @@ Five focus tests failed before implementation and then passed. Three further red
 ### Measure training-only motion scales and build causal history for native RGB
 
 Sixteen regressions failed before implementation and passed afterward. Each history sample reads the previous posture from its own signed episode, with zero change at the opening. The six moving-state slots keep their original current-pose measurements. Previously constant state slots carry optional train-scaled history in the study. Residual scale is computed solely from valid original training targets across horizons, with tests for padding, static coordinates and future input substitution.
+
+### Compare observed opening posture and previous movement in closed-loop cloning
+
+Seven red tests became seven green. Across 32 prospective modeled starts with full response, the broad clone using both opening posture and previous movement averaged 9.486 mm relative-position error versus 20.045 mm when holding still. With half response its error was 13.901 mm. The two-start fits had large errors and frequent limit clipping. An independent single-arm replay verified all 73,728 realized ticks across 48 conditions and rejected five substitutions. No target geometry, future donor command or original episode identifier enters the clone.
