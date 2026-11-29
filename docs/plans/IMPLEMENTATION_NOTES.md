@@ -5978,3 +5978,7 @@ Five new generator tests first failed on the absent module, then all five passed
 ### Separate absent frames, raw proposals, issued increments and genuine standstill
 
 Five rollout regressions first failed for the missing implementation and then passed. They exercise closure on the current receiver posture, raw versus post-limit movement, zero receiver displacement despite continuing donor motion, genuinely absent frames (no model call), and a component-reader oracle acting on the displayed sign while scoring the original request. The legacy feedback tests were retained.
+
+### Measure command withholding separately from error on the requested movement
+
+Seven metric tests first failed without the reducer, then passed; a further regression for integer presence flags failed and then all eight passed. The reducer joins complete task and direction pairs by original start, distinguishes raw, issued and executed actions, and reports coverage, conditional and unconditional error, clipping and actual standstill. Whole-start intervals preserve the experimental unit.
