@@ -1,4 +1,4 @@
-Next: owner handoff step 1 — confirm the D-18 archive SSD mount and identify the separate local backup destination (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
+Next: owner handoff step 1 — confirm the D-18 archive SSD mount and identify the separate local backup destination, then preserve the completed backup and verified restore (one SSD reported) (read docs/plans/CURRENT_STATE.md for F-02/03/04/07, D-G, D-15, D-T and D-U). Owner procedures start at handoff step 1. STOPs: D-G and AUTONOMOUS-profile tracking sampling, speed/PARK limits, missing joint-map measurements, EEM sign-off, Table 2 choices and physical acceptance.
 
 # Implementation notes
 
@@ -5890,3 +5890,7 @@ Three focused regressions failed before the rank-based registration screen exist
 ### Test a prior-anchored update on native visits and disjoint confirmation starts
 
 The new regression first failed to import the anchored path. All seven tests then passed, including an independently augmented solve, unit rescaling, unseen directions and invalid inputs. Two training acquisitions used identical budgets. A sealed choice on 32 new validation groups selected the unpenalized teacher-visited fit and the weakest spectrum penalty for clone-visited data. On 32 further groups the selected teacher fit reached 5.683/9.927 mm ideal/native, the selected clone fit 8.492/9.043 mm, and the frozen prior 5.776/20.359 mm. The weak penalty reduced the clone's 15 clipped confirmation ticks to zero but still clipped twice on historical tail group 1436. Independent reconstruction checked 1,320 coefficients and 224,640 actions. The plant mix and requested bounds apply only to these simulations.
+
+### Refresh the portable research decision brief
+
+Six regressions failed against the earlier project map and all six passed after adding tested entry points for original-start learning, feedback, graded presentation, and uncertain geometry. The brief distinguishes planned blinded grading from observed process evidence, refreshes completed work and identifies the owner’s storage and restore evidence. Historical checkpoints and their results remain available. No physical outcome was recorded.
