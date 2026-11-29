@@ -5774,3 +5774,7 @@ Eleven regressions failed before the paired verifier and passed afterward. It re
 ### Test whether future image suffixes can change equal decoded prefixes
 
 Six tests failed before the comparison and direction-probe code existed and six passed afterward. The comparator requires exact equality of each original raw RGB prefix, then reports per-tick and per-camera decoded pixel differences. A frozen ridge and group-wise sign-flip test compare opening direction identifiability across intact twins. The protocol predeclares a separate set of generated starts plus identical and all-intra controls.
+
+### Replay position-actuated prepositions and distinguish issued from reached goals
+
+Five focus tests failed before implementation and then passed. Three further red guard regressions brought the green count to eight. Of 84 interval-covered routes, all fast final commands were issued, yet five crossed a modeled S9 boundary before completing that very slot. Seventy-nine finished the return at the fast pace versus all 84 at quarter rate. An independent numerical reconstruction checked 223,083 native state and effort frames across a 37-trace subset. XML joint-limit excursions and the distinction between modeled and measured actuator behavior are explicit in the study.
