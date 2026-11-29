@@ -5838,3 +5838,7 @@ Seventeen tests first failed on the missing presentation review, then passed. Th
 ### Previous realized motion on native chunk refills
 
 Nine tests failed on the missing live observation-history implementation, then nine passed. The generated policy receives the movement since its immediately preceding observed tick, including ticks where a stored action is executed. It rejects nonconsecutive reads, substituted or duplicate episode identities, changed shapes, nonfinite readings and overflow without consuming a valid tick. The first observation has zero prior motion. The closed-loop factor experiment uses this contract to evaluate the twelve frozen native checkpoints separately. No bench use.
+
+### Verify issue-time inverses and immediate observation history
+
+The native queue readback test failed at collection on a missing module, then all seven focused tests passed. The reader independently reconstructs the immediate prior observation, the original issuance-posture residual inverse and both selected heads. Counterexamples include a substituted prior read, changed action scale and an inverse anchored at execution time. The study evaluates generated episodes and does not change a policy or a physical decision.
