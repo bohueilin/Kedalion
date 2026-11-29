@@ -192,3 +192,51 @@ def test_missing_dependency_pin_refuses_before_model_compilation(tmp_path):
         verify_model_members(tmp_path / "so101.xml", {"so101.xml": pins["so101.xml"]})
     with pytest.raises(ValueError, match="model member"):
         verify_model_members(tmp_path / "so101.xml", pins | {"assets/jaw.stl": "a" * 64})
+
+
+def test_live_observations_match_the_dataset_writer_at_the_same_poses(tmp_path):
+    from kedalion.lerobot_adapters.synthetic_live_views import LiveViews
+    from kedalion.lerobot_adapters.synthetic_relative_frames import rasterize, virtual_views
+
+    model = bimanual_model(XML, [0, -0.4, 0])
+    views = virtual_views(source_cameras(), 10)
+    palette = {"background": [25, 29, 32], "donor": [244, 37, 201], "receiver": [12, 233, 219]}
+    pose = np.array([[0.1, 0.2, 0.3, -0.2, -0.3, -0.4], [-0.2, 0.3, 0.2, 0.4, 0.3, 0.2]])
+    keys = [("train", i, i, 0, 0, sign) for i, sign in enumerate((-1, 1))]
+    arrays = {"paired": pose[:, None, :], "current_error_m": np.zeros((2, 1, 3))}
+    rasterize(tmp_path, model, keys, arrays, views, palette, 0.012)
+    reference = np.load(tmp_path / "rgb.npy")
+    bench = LiveViews(model, views, palette, 0.012)
+    states, images = bench.observe(pose)
+    np.testing.assert_array_equal(images, reference)
+    np.testing.assert_array_equal(states[:, [0, 1, 2, 6, 7, 8]], np.rad2deg(pose).astype("float32"))
+    np.testing.assert_array_equal(states[:, [5, 11]], 50)
+    assert states.dtype == np.float32 and images.dtype == np.uint8
+    changed = pose[::-1]
+    new_states, new_images = bench.observe(changed)
+    np.testing.assert_array_equal(new_states, states[::-1])
+    np.testing.assert_array_equal(new_images, images[::-1])
+    assert not np.array_equal(new_images[0], images[0])
+
+
+@pytest.mark.parametrize("case", ["order", "nonfinite", "empty", "axes", "range"])
+def test_live_observation_refuses_undefined_model_inputs(case):
+    from kedalion.lerobot_adapters.synthetic_live_views import LiveViews
+    from kedalion.lerobot_adapters.synthetic_relative_frames import virtual_views
+
+    model = bimanual_model(XML, [0, -0.4, 0])
+    views = virtual_views(source_cameras(), 10)
+    palette = {"background": [25, 29, 32], "donor": [244, 37, 201], "receiver": [12, 233, 219]}
+    q = np.zeros((1, 6))
+    if case == "order":
+        views = dict(reversed(list(views.items())))
+    if case == "empty":
+        q = q[:0]
+    if case == "axes":
+        q = q[:, :5]
+    if case == "nonfinite":
+        q[0, 2] = np.nan
+    if case == "range":
+        q[0, 5] = 2 * np.pi
+    with pytest.raises(ValueError):
+        LiveViews(model, views, palette, 0.012).observe(q)

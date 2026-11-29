@@ -5710,3 +5710,7 @@ The separate synthetic playback feeds the three right proximal targets into the 
 ### Preserve original generated examples while extending native RGB confirmation groups
 
 The generated full source now supports the declared confirmation identities 384–415, separate from the previous 96–127 evaluation and the 128–383 spatial study. The first 256 source episodes across all original array fields match the original v2 hashes. Red: ten tests failed before the extension. Green: all ten passed. This provides a separate complete population for native checkpoint comparison. No physical evidence or admission threshold changed.
+
+### Render the native policy observation at each realized model pose
+
+An isolated model observation now produces the named native motion vector and three virtual cameras on demand. At the same source poses it matches the original dataset rasterizer byte-for-byte. Reversing the batch reverses the resulting states and images. Undefined views, missing poses and out-of-range inputs refuse. Red: six new failures and eight existing passes. Green: all fourteen passed. Live raw images and video-decoded inputs remain different measurement conditions. The hardware gate remains open at owner step 1.
