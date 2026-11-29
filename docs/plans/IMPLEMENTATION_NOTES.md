@@ -6000,3 +6000,7 @@ Two tests failed on the absent design, then both passed. The study names the unc
 ### Use the actual decoded observation at every simulated decision
 
 Two new regressions initially failed because the rollout could not take the observed images. Both passed after the optional image input was wired to the existing classifier, policy and trace. The prior source-rendered behavior remains covered by the five legacy rollout tests.
+
+### Bind the simulated observation to its actual central decoded frame
+
+Five first-run failures identified the absent join. All five passed with the source and crop verifier. It refuses a swapped frame ID, incorrect input bytes, repeated timestamp or substituted decoded crop, and retains three frame diagnostics per present card and an empty media mapping for missing observations.
