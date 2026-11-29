@@ -5858,3 +5858,7 @@ Two focused tests failed before refitting support existed, then both passed. Aga
 ### Compare the displayed content of generated clips
 
 Twenty-seven tests failed before decoded presentation comparison existed, then all passed. Across 39 registered variants, three had identical file bytes, 34 had identical ordered RGB hashes and 16 met the full presentation definition. Fourteen differed and nine were ineligible. An independent MP4 sample-table parser recovered frame times and a separate framehash pass verified 117 RGB frames. Retimed media, color/aspect changes and unmodeled audio, chapters or orientation remain visible in the result. This study does not alter previously sealed grades or establish assessor independence.
+
+### Match native first-frame predictions under exchanged future suffixes
+
+Seven tests failed before a paired counterfactual reader existed and passed after implementation. The reader requires original signed episode IDs, verifies that exchanged observations exchange the frozen forecasts, and rejects output changes for identical observations. It retains group-level first-step donor error and direction, every horizon/motor difference, unchanged-pixel controls and denominator. The native study scores all six prescribed broad terminal models. No assumption about physical-camera timing or evaluation permissions is introduced.
