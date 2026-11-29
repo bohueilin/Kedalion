@@ -5814,3 +5814,7 @@ Two local synthetic video jobs terminated in the native AV1 encoder teardown. Th
 ### Terminal pacing on fixed generated prepositions
 
 Six focused regressions failed before the pacing implementation and passed afterward. Across the same 85 synthetic fixtures, symmetric or arrival braking completed 84 routes, versus 80 with uniform or departure braking. Arrival braking reduced terminal error at fixed duration. The independent review replayed 1,020 moving traces and reproduced 237,766 native frames; the cold-start and geometry exclusions are documented in the protocol. These are generated placements with simulated actuators. Owner step 1 is open.
+
+### Preposition geometry on held-out orientations
+
+Four focused tests failed before implementation, then all four passed. Among 254 generated contact-tip and orientation combinations, 213 had a refined route. Of 32 sampled fixtures on disjoint orientations, 22 had an executable route; both equal-duration schedules completed all 22. Arrival braking reduced terminal error by median 1.136 mm, although it gave higher return error. Independent review reconstructed 4,064 IK candidates and all 44 complete dynamic replays. The remaining ten sampled fixtures are counted as unexecuted. Step 1 remains open.
