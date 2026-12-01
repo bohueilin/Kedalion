@@ -233,7 +233,102 @@ def plots(condition, tick):
     )
 
 
-def generate(study, output):
+QUEUE_DIGEST = "53a69be63d76b0904fc2f11f0f2404d3157266cea609042a6e254a324d95d629"
+QUEUE_LABELS = {
+    "control": "Fresh camera and policy",
+    "camera_stopped": "Camera stops publishing",
+    "frame_absent": "Frame and timestamp absent",
+    "frozen_content": "Frozen pixels, fresh timestamps",
+    "policy_stall": "Policy alive, no reply",
+    "policy_death": "Policy process unavailable",
+    "refused_chunk": "Out-of-range chunk arrives",
+}
+
+
+def queue_range(bounds):
+    if bounds is None:
+        return "None observed"
+    low, high = bounds["min"], bounds["max"]
+    return str(low) if low == high else f"{low}–{high}"
+
+
+def queue_section(queue):
+    by_condition, selected = queue["conditions"], queue["selected"]
+    comparison = []
+    for key, label in QUEUE_LABELS.items():
+        metrics = by_condition[key]
+        comparison.append(
+            [
+                label,
+                f"{metrics['hold_cases']} / {metrics['cases']}",
+                queue_range(metrics["ticks_to_hold"]),
+                queue_range(metrics["changed_target_ticks_after_onset"]),
+            ]
+        )
+    records = selected["rows"]
+    ticks = [
+        [
+            r["tick"],
+            f"{r['monitor_camera_age_s'] * 1000:.1f}",
+            r["liveness_reaction"],
+            f"{r['proposal_deg']:.6f}",
+            f"{r['applied_deg']:.6f}",
+            r["issue_outcome"],
+        ]
+        for r in records
+    ]
+    parents = [
+        [
+            r["tick"],
+            " + ".join(f"{s['source_tick']} / {s['horizon']}" for s in r["source_ancestry"]),
+        ]
+        for r in records
+    ]
+    outcomes = []
+    for key, label in [
+        ("frame_absent", "Absent frame"),
+        ("camera_stopped", "Stopped camera"),
+        ("frozen_content", "Frozen pixels"),
+    ]:
+        cases = by_condition[key]
+        delay = queue_range(cases["ticks_to_hold"])
+        result = f"First stop at +{delay} ticks" if cases["hold_cases"] else "No stop observed"
+        outcomes.append(f"<div><b>{label}</b><span>{result}</span></div>")
+    digests = {
+        "Earlier source report": queue["baseline"]["report_sha256"],
+        "Source manifest": queue["manifest_sha256"],
+        "Source report": queue["report_sha256"],
+        "Protocol": queue["protocol_sha256"],
+        "Selected trace": selected["trace_sha256"],
+    }
+    values = {
+        "QUEUE_OUTCOMES": "".join(outcomes),
+        "QUEUE_COMPARISON": table(
+            ["Condition", "Stopped / cases", "First stop (ticks)", "Changed target (ticks)"],
+            comparison,
+            f"{queue['case_count']} cases · {queue['tick_count']:,} simulated ticks",
+        ),
+        "QUEUE_TICKS": table(
+            ["Tick", "Age (ms)", "Monitor", "Proposed (°)", "Issued (°)", "Write"], ticks
+        ),
+        "QUEUE_PARENTS": table(["Selected tick", "Source tick / horizon"], parents),
+        "QUEUE_ONSET": str(selected["onset_tick"]),
+        "HOLD_TICK": str(records[-1]["tick"]),
+        "HOLD_PROPOSAL": f"{records[-1]['proposal_deg']:.6f}",
+        "HOLD_APPLIED": f"{records[-1]['applied_deg']:.6f}",
+        "QUEUE_DIGESTS": "<dl>"
+        + "".join(f"<dt>{k} · SHA-256</dt><dd><code>{v}</code></dd>" for k, v in digests.items())
+        + "</dl>",
+    }
+    html = (SITE / "queue.html.in").read_text()
+    for key, value in values.items():
+        html = html.replace(f"@{key}@", value)
+    return html
+
+
+def generate(study, output, queue=SITE / "queue.json"):
+    queue_raw = checked(queue, QUEUE_DIGEST)
+    queue_data = json.loads(queue_raw)
     raw = checked(study, STUDY_DIGEST)
     if b"<" in raw:
         raise ValueError("Active markup in synthetic extract")
@@ -314,7 +409,15 @@ def generate(study, output):
                 source_sha256=cohort["source_sha256"],
             )
         )
+    absent_moves = queue_range(
+        queue_data["conditions"]["frame_absent"]["changed_target_ticks_after_onset"]
+    )
     values = {
+        "BEFORE_HOLD": queue_range(queue_data["baseline"]["stopped_delay"]),
+        "AFTER_HOLD": queue_range(queue_data["conditions"]["camera_stopped"]["ticks_to_hold"]),
+        "ABSENT_MOVES": "zero" if absent_moves == "0" else absent_moves,
+        "QUEUE_SECTION": queue_section(queue_data),
+        "QUEUE_JSON": queue_raw.decode(),
         "SCOPE": SCOPE,
         "RULE": RULE,
         "COVERAGE": coverage(data),
@@ -344,7 +447,9 @@ def generate(study, output):
         (SITE / "page.html.in")
         .read_text()
         .replace(
-            'data-integrity="pending"', f'data-integrity="pending" data-study-sha="{STUDY_DIGEST}"'
+            'data-integrity="pending"',
+            f'data-integrity="pending" data-study-sha="{STUDY_DIGEST}" '
+            f'data-queue-sha="{QUEUE_DIGEST}"',
         )
     )
     for key, value in values.items():
@@ -356,5 +461,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--study", type=Path, default=SITE / "study.json")
     parser.add_argument("--output", type=Path, default=SITE / "index.html")
+    parser.add_argument("--queue", type=Path, default=SITE / "queue.json")
     args = parser.parse_args()
-    generate(args.study, args.output)
+    generate(args.study, args.output, args.queue)

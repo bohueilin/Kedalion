@@ -4,7 +4,7 @@ Run separate sessions with one newcomer and one technical analyst. Start each re
 
 | ID | Show or do | Prompt | Facilitator evidence for a pass |
 | --- | --- | --- | --- |
-| N1 | Show Lab for 5 seconds, then cover it. | What did you learn? | Identifies the simulation and a finding about clean cues being held as well as malformed ones. Record exact wording and any inference about hardware. |
+| N1 | Show Lab for 5 seconds, then cover it. | What did you learn? | Identifies simulation and attributes a finding to the correct experiment, such as the earlier stop with current camera timing or the rejection of both clean and malformed cue cards. Record exact wording and any inference about hardware. |
 | N2 | Reopen Lab and allow scrolling. | What is the physical task, and what evidence do you see for progress on it? | Names the portafilter replica and the four planned steps (grasp, accepted handover, seat within ±15°, rotate past the mark). Distinguishes these plans from the card experiment. |
 | N3 | Start from Lab. | What changed between the conditions in the dark panel? | Connects 0/128 clean forwarded and 512/512 malformed held on 32 starts to tracking error. Identifies 5.95 mm original gated, 6.18 mm decoded ungated, 19.57 mm decoded gated. |
 | N4 | Show the figure alone. | How would you explain these pictures and their scale? | Locates the notch in both insets and interprets 0–3 as absolute gray-level differences. Explains why a clean-looking card could be held. |
@@ -14,6 +14,7 @@ Run separate sessions with one newcomer and one technical analyst. Start each re
 | A3 | Start from Questions. | What comparison supports the clean-card cost, and how precisely was it measured? | Finds decoded gated minus original gated +13.62 mm and paired 95% interval 11.37–16.00 mm. Identifies the 32 starts as the units of uncertainty. |
 | A4 | Allow one minute to locate the source. | How could you trace the codec finding to its source, and which checks could you repeat with this checkout? | Finds the Cohort B report digest and linked summary. Distinguishes export-time archive checks from browser checks of the embedded extract and two figures. |
 | A5 | Open Readiness. | What would someone need before running a physical session? | Locates the planned owner authorization and open prerequisites. Separates local consistency from permission to operate hardware. |
+| A6 | Open Queue. | At the first stop in the selected case, what did the controller propose and what did it issue? | Distinguishes the 0.560408° selected left pan target from the repeated 0.540408° issued target. Identifies fake devices and a moving stub. |
 
 **Observation sheet** · one row per prompt. Mark Pass only for an unaided answer covering the row's observable evidence. Use Partial for an incomplete answer and Not observed for a missing observation. Record narrower misunderstandings in the notes.
 
@@ -29,3 +30,4 @@ Run separate sessions with one newcomer and one technical analyst. Start each re
 | A3 | | | not observed | |
 | A4 | | | not observed | |
 | A5 | | | not observed | |
+| A6 | | | not observed | |

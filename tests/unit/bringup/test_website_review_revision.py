@@ -46,7 +46,7 @@ def test_geometry_and_scope_discrepancies_are_visible_in_the_brief():
     ):
         assert term in text
     assert "[Play]" not in text
-    assert "Lab · Replay · Questions · Trace · Readiness" in text
+    assert "Lab · Queue · Replay · Questions · Trace · Readiness" in text
 
 
 def test_hallway_session_has_prompts_and_observable_answers_for_both_readers():

@@ -6162,3 +6162,19 @@ before adding that exact flag to the launcher's stop set. Normal `TORQUE_OFF_PAR
 ordinary. The change carries through the Stage A `fault_terminated` row and A/A outcome
 mapping; it does not change the separate grade-only summary command. All 75 focused evaluation
 bundle checks passed. No grading schema or physical rule changed.
+
+## December 1 · production queue exhibit
+
+The local website now presents all seven current matrix conditions, the matched five-to-four
+tick camera correction and a six-tick stopped-camera trace. The trace distinguishes the
+selected 0.560408-degree proposal from the 0.540408-degree target held at tick 28. The Lab
+introduction links the production result and labels the earlier card study as a proxy.
+The original study extract is unchanged. Queue data is separately verified on export and
+has an embedded byte check with a visible failure state. Tables and source scope work without
+JavaScript, and the phone navigation wraps without page overflow.
+
+The queue export and page independently rebuilt byte-for-byte. Twenty-one focused offline
+checks passed, as did six Chromium tests and nine cases each in Firefox and WebKit, including
+static/JavaScript views, phone/desktop layouts and altered queue data. Screenshots were
+inspected at 360 and 1280 pixels; the original 812-pixel phone coverage gate remains satisfied.
+These are rendering and program checks. Human hallway sessions remain unobserved.

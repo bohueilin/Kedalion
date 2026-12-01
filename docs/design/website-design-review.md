@@ -37,7 +37,11 @@ Keep both count rows, the original-pixel comparator, and all three tracking cost
 
 **The 32 starting groups are reused across families; families are not independent samples.** Each family has two requested signs × two donor directions per start. Report both denominators beside each repeated count. Presentation-level Wilson intervals describe counts under a binomial calculation that ignores this clustering. Use whole-start intervals for inference and matched-start bootstrap differences for distances. The groups in Cohort A and Cohort B are disjoint. A single demonstration frame carries “1 presentation · 1 of 32 starts” with its cohort. Do not silently relabel that case a cohort average.
 
-Navigate **Lab · Replay · Questions · Trace · Readiness** using ordinary anchors. Give visitors two distinct entries, **Cohort B · AV1 · start 27924** and **Cohort A · Lossless · start 27884**, alongside the open milestone. Questions opens the cohort comparison, Trace the source inspection. Keep *Why this study came next* collapsed by default, with four stops: train on equal-ink cues, inspect own-feedback motion, screen lossless defects, test the same rule through video.
+Navigate **Lab · Queue · Replay · Questions · Trace · Readiness** using ordinary anchors. Give visitors two distinct entries, **Cohort B · AV1 · start 27924** and **Cohort A · Lossless · start 27884**, alongside the open milestone. Questions opens the cohort comparison, Trace the source inspection. Keep *Why this study came next* collapsed by default, with four stops: train on equal-ink cues, inspect own-feedback motion, screen lossless defects, test the same rule through video.
+
+## Queue · production dispatch on fake devices
+
+Place the stopped-camera correction on Lab, before the earlier cue-card results. Queue compares seven fault conditions over the full onset matrix and follows one left shoulder pan target through the first HOLD. Count changes to actually issued targets across all joints. In the selected trace, keep the camera age consumed by the monitor, source horizons, proposed target and issued target in distinct columns or tables. Keep the static tables and both cohort replays readable on phones. Label the moving stub, immediate fake follower, deterministic ticks and the difference between continued component dispatch and a real slot ending at HOLD. The [retained results](../protocols/feed-fault-bench.md) document both timing versions.
 
 ## Replay · inspect one decision
 

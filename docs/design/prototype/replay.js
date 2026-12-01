@@ -7,7 +7,7 @@
   const dataNode = $("study-data");
   const selected = { cohort: "A", family: "scramble", tick: 1 };
   let study;
-  const views = new Set(["lab", "replay", "questions", "trace", "readiness"]);
+  const views = new Set(["lab", "queue", "replay", "questions", "trace", "readiness"]);
 
   function route() {
     const name = location.hash.slice(1);
@@ -228,5 +228,18 @@
       fail(error.message || "The local evidence could not be read.");
     }
   }
+  async function verifyQueue() {
+    try {
+      const actual = await digest(encoder.encode($("queue-data").textContent));
+      if (actual !== doc.dataset.queueSha) throw new Error("Queue digest mismatch");
+      doc.dataset.queueIntegrity = "verified";
+    } catch {
+      doc.dataset.queueIntegrity = "failed";
+      $("queue-finding").hidden = true;
+      $("queue-evidence").hidden = true;
+      $("queue-failure").hidden = false;
+    }
+  }
+  verifyQueue();
   start();
 })();

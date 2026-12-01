@@ -1,0 +1,24 @@
+<section id="queue" data-view aria-labelledby="queue-title">
+<p class="eyebrow">Production action queue · simulation only</p>
+<h1 id="queue-title">What moves after the camera stops?</h1>
+<p class="lede">A handover needs current observations, but the controller can already have joint targets queued. This experiment follows one of those targets from the policy’s proposal to the command the guard issues.</p>
+<p class="scope">Kedalion’s production PolicyFeed, ChunkQueue, GuardedRobot and LivenessMonitor run against fake devices. A moving policy stub supplies the targets. No robot ran. A tick is one simulated control period.</p>
+<p id="queue-failure" class="failure" role="alert" hidden>The queue extract could not be verified. See the retained results and protocol below.</p>
+<div id="queue-evidence">
+<article class="queue-result"><p class="eyebrow">Current camera timing · all enrolled onsets</p><h2>Absent, late and frozen frames lead to different commands.</h2>
+<div class="queue-outcomes">@QUEUE_OUTCOMES@</div></article>
+<h2>What happened across queue phases?</h2>
+<p>Each condition uses the same onset ticks. “First stop” counts from fault onset to HOLD or FAULT, including zero for an immediate stop. “Changed target” counts ticks when any issued joint target differed from its previous value. A range spans the enrolled cases.</p>
+<div class="table-wrap queue-matrix">@QUEUE_COMPARISON@</div>
+<h2>Follow one target through HOLD</h2>
+<p>The camera stopped at tick @QUEUE_ONSET@. Each row shows the camera age consumed by the monitor and the selected left shoulder pan target in degrees. During SKIP_INFERENCE, the guard can still issue a queued target. At tick @HOLD_TICK@, HOLD keeps the issued target at <b>@HOLD_APPLIED@°</b> even though the queue selected <b>@HOLD_PROPOSAL@°</b>.</p>
+<div class="table-wrap queue-ticks" role="region" tabindex="0" aria-label="Selected ticks and joint targets">@QUEUE_TICKS@</div>
+<details><summary>Which observations supplied the selected targets?</summary><p>Each pair gives the source observation tick and the action’s horizon in that chunk. Two contributors mean the queue blended the overlapping proposals.</p>
+@QUEUE_PARENTS@</details>
+</div>
+<h2>What this measures</h2>
+<p>The fake follower takes the issued target immediately. Physical travel, stopping distance, camera-driver behavior and learned-policy performance require other evidence. The bench continued dispatch after HOLD to observe the watchdog. A real rollout slot exits streaming at HOLD and follows a separate shutdown path.</p>
+<p><a href="../../protocols/feed-fault-bench.md">Read results and the before/after timing comparison</a> · <a href="../../protocols/feed-fault-bench-v2.json">Read the frozen protocol</a></p>
+<details><summary>Inspect source digests</summary><p>The original report and trace are in the local archive only, checked at export. The included <a href="queue.json">queue extract</a> supplies the displayed values. With JavaScript enabled this page checks the embedded extract’s digest.</p>@QUEUE_DIGESTS@</details>
+<a class="text-link" href="#lab">Return to Lab ↑</a>
+</section>

@@ -141,6 +141,9 @@ def test_every_exhibit_link_is_a_fragment_or_an_existing_allowlisted_checkout_fi
     ids = {attrs["id"] for _, attrs in parser.tags if "id" in attrs}
     allowed = {
         "study.json",
+        "queue.json",
+        "../../protocols/feed-fault-bench.md",
+        "../../protocols/feed-fault-bench-v2.json",
         "site.css",
         "../figures/codec-card-example.json",
         "../../../src/kedalion/sim/relative_motion.py",
@@ -163,3 +166,26 @@ def test_every_exhibit_link_is_a_fragment_or_an_existing_allowlisted_checkout_fi
             assert path.is_relative_to(ROOT) and path.is_file(), target
     text = " ".join(parser.words).lower()
     assert "local archive only" in text and "checked at export" in text
+
+
+def test_queue_view_exposes_comparison_and_labeled_stop_without_scripting():
+    page = (SITE / "index.html").read_text()
+    assert 'id="queue"' in page
+    region = page.split('<section id="queue"', 1)[1].split("</section>", 1)[0]
+    for term in (
+        "Production",
+        "stub",
+        "fake",
+        "Frozen",
+        "unavailable",
+        "0.560408",
+        "0.540408",
+        "SKIP_INFERENCE",
+        "HOLD",
+        "rollout slot",
+        "checked at export",
+    ):
+        assert term in region
+    assert 'href="#queue"' in page.split('<section id="lab"', 1)[1].split("</section>", 1)[0]
+    data = re.search(r'<script id="queue-data" type="application/json">(.+?)</script>', page, re.S)
+    assert data and data[1].encode() == (SITE / "queue.json").read_bytes()

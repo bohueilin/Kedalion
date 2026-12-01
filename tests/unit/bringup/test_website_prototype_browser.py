@@ -100,7 +100,7 @@ class OfflinePrototype(unittest.TestCase):
                 self.assertIn("Slot 31", page.locator("#tick-heading").inner_text())
                 page.locator("#read-tick").click()
                 self.assertIn("31", page.locator("#spoken").text_content())
-                for name in ("lab", "replay", "questions", "trace", "readiness"):
+                for name in ("lab", "queue", "replay", "questions", "trace", "readiness"):
                     page.locator(f'nav a[href="#{name}"]').click()
                     page.wait_for_selector(f"#{name}:visible", timeout=3000)
                     self.assertTrue(page.locator(f"#{name}").is_visible())
@@ -127,6 +127,33 @@ class OfflinePrototype(unittest.TestCase):
             self.assertEqual(page.locator("[data-curve]").count(), 0)
             self.assertTrue(page.locator(".coverage-panel").first.is_visible())
             self.assertEqual(page.locator("#slot:disabled").count(), 1)
+
+    def test_queue_extract_is_verified_independently_from_card_study(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            for name in ("site.css", "replay.js"):
+                shutil.copyfile(SITE / name, clone / name)
+            html = (SITE / "index.html").read_text()
+            marker = '<script id="queue-data" type="application/json">'
+            self.assertIn(marker, html)
+            (clone / "index.html").write_text(html.replace(marker, marker + " "))
+            page = self.page()
+            page.goto((clone / "index.html").as_uri() + "#queue")
+            page.wait_for_selector("#queue-failure:visible")
+            self.assertFalse(page.locator("#queue-evidence").is_visible())
+            page.goto((clone / "index.html").as_uri() + "#replay")
+            page.wait_for_selector("html[data-integrity=verified]")
+            self.assertIn("78.59", page.locator("#tick-table").inner_text())
+
+    def test_queue_table_and_tick_remain_readable_on_phone(self):
+        for javascript in (False, True):
+            page = self.page(width=360, javascript=javascript)
+            page.goto((SITE / "index.html").as_uri())
+            page.locator('#lab a[href="#queue"]').click(timeout=1500)
+            page.wait_for_selector("#queue-title:visible")
+            self.assertIn("0.560408", page.locator("#queue-evidence").inner_text())
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 360)
+            page.close()
 
     def test_corrupt_plate_identifies_the_failing_asset(self):
         with tempfile.TemporaryDirectory() as tmp:
