@@ -162,8 +162,8 @@ def _read_rows(lines, kind, cls):
         yield schema.validate_json(canonical_json_line(row), strict=True)
 
 
-def _load(path):
-    lines = path.read_bytes().splitlines(keepends=True)
+def _load(data):
+    lines = data.splitlines(keepends=True)
     if not lines:
         raise ValueError("missing chunk header")
     strict_json_loads(lines[0])
@@ -371,8 +371,12 @@ def _sidecar_ticks(data):
 
 def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, float]]:
     """Verify coverage of recorded ticks. The header separately identifies how the slot ended."""
-    header, deliveries, selections = _load(path)
-    sidecar_bytes = sidecar_path.read_bytes()
+    return verify_chunk_bytes(path.read_bytes(), sidecar_path.read_bytes())
+
+
+def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, dict[str, float]]:
+    """Replay the exact bytes admitted by a portable archive or source reader."""
+    header, deliveries, selections = _load(chunk_bytes)
     if header.sidecar_sha256 is not None and sha256_hex(sidecar_bytes) != header.sidecar_sha256:
         raise ValueError("rollout sidecar digest differs from the chunk archive")
     sidecar = _sidecar_ticks(sidecar_bytes)

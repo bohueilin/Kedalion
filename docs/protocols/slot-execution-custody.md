@@ -1,0 +1,61 @@
+# Slot execution custody
+
+The evaluation launcher reserves a scheduled slot once. Its attempt file records a unique custody
+ID, the session-local rollout episode index, and any expected artifact paths already occupied.
+The scheduled slot number and episode index can differ. The worker binds its post-shutdown
+receipt to the slot, session, custody ID and SHA-256 of the armed packet. The launcher records
+the verified receipt digest when resolving a returned or interrupted attempt. A returned
+launcher record also carries the receipt digest.
+
+## Captured roles
+
+| Role | Source in the named session | Evidence required |
+| --- | --- | --- |
+| rollout | sidecar/rollout_NNNNNN.jsonl | Current wrapper successfully closed the file, with matching device, inode, size and modification time. |
+| chunks | sidecar/chunks_NNNNNN.jsonl | This worker successfully published the chunk file and its digest matches the captured bytes. |
+| park | sidecar/park_NNNNNN.jsonl | Current wrapper successfully closed the normal cleanup file. |
+| shutdown | sidecar/shutdown_NNNNNN.jsonl | Current wrapper successfully closed the fallback cleanup file. |
+| transitions | transitions/rollout_NNNNNN.jsonl | The transition chain verifies and its length and final digest match the worker's supervisor. |
+
+For each role, `observed` carries a byte count and SHA-256. `preexisting` records an occupied
+path before reservation. `unavailable` records the absence of admissible bytes. A missing
+worker receipt yields `receipt_unavailable`. Historical archives without the custody group
+report `legacy`. Fenced paths, exact role names and the allocated episode index constrain which
+files the exporter can open. It rejects redirected paths and copies the bytes it hashed.
+
+## Portable verification
+
+New evaluation bundles retain `execution/index.json` and a directory per block and slot.
+The bundle manifest covers these files. Each directory retains the available launcher,
+attempt, armed packet and worker receipt, plus every source file the worker marked observed.
+The offline reader verifies the manifest and chain, both grading schedules, their slot coverage,
+metadata pins, receipt identity, file membership and source digests. It replays a matched chunk
+and rollout pair, independently checks transition bytes, and counts observed cleanup rows with
+phase, episode and tick checks.
+
+Run from an environment with Kedalion installed or with `PYTHONPATH=src` in the source checkout.
+
+```sh
+python -m kedalion.bringup.execution_bundle verify-bundle /path/to/sealed-bundle
+python -m kedalion.bringup.execution_bundle export-attempt /path/to/block 7 /path/to/sessions /path/to/new-export
+python -m kedalion.bringup.execution_bundle verify-attempt /path/to/new-export <index-sha256>
+```
+
+The standalone attempt export works before grading, including when the launcher was interrupted
+and wrote no rollout record. Retain the emitted index digest independently. The verifier exits
+with status 1 for a missing declared member, a digest or identity mismatch, malformed cleanup
+records or unreplayable matched streams. The exporter retains the observed bytes of interrupted
+attempts even when a durable observation has no completed policy selection. A null
+`reconstructed_ticks` means a bound pair was unavailable. A numeric value counts reconstructed
+recorded ticks.
+
+Python callers can use `verify_execution_bundle(bundle: Path)`,
+`export_attempt(evidence: Path, slot: int, sessions: Path, out: Path)` and
+`verify_attempt(folder: Path, index_sha256: str)` from `kedalion.bringup.execution_bundle`.
+The two readers return dictionaries. The exporter returns the new directory's index digest.
+
+These outputs report software execution evidence. Cleanup counts describe observed records.
+A zero-row cleanup after a cut or bus loss provides no evidence of completed PARK motion or
+torque release. Digests establish internal byte consistency. Worker identity, device identity
+and physical behavior require separate evidence. Grading, release decisions and the one-attempt
+launch rule use their existing contracts.

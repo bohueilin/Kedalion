@@ -648,7 +648,11 @@ def write_eval_bundle(
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)
     bundle_dir = Path(bundle_dir)
-    bundle_dir.mkdir(parents=True, exist_ok=False)
+    from kedalion.bringup.execution_bundle import start_bundle_with_execution
+
+    execution = start_bundle_with_execution(
+        bundle_dir, {"evaluation": Path(evidence_dir), "aa": Path(aa_evidence_dir)}, sessions_dir
+    )
     session = {
         "kind": "EVAL_ROLLOUT",
         "session_id": session_id,
@@ -658,6 +662,7 @@ def write_eval_bundle(
     }
     (bundle_dir / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
     retained = [
+        execution,
         *_retain_grading(bundle_dir, "evaluation", evidence_dir, grades_path),
         *_retain_grading(bundle_dir, "aa", aa_evidence_dir, aa_grades_path),
     ]

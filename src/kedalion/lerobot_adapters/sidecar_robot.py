@@ -194,7 +194,7 @@ class SidecarRobot:
                 snapshot = (
                     os.fstat(file.fileno()) if self._phase in ("rollout", "shutdown") else None
                 )
-            except OSError:
+            except (OSError, ValueError):
                 snapshot = None
             finally:
                 file.close()

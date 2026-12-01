@@ -6277,3 +6277,20 @@ selection; the strict full-slot reader rejects claims of complete replay for tha
 The chunk ancestry remains available, and an unwritable sidecar is not reported as persisted.
 Two failing regressions now pass; 186 selected provenance, guard, lifecycle, readback and
 evaluation checks passed on fake devices.
+
+## December 1 · portable execution replay
+
+Evaluation bundles now retain a separately versioned execution group for every scheduled
+Stage A and A/A slot. It copies the exact attempt, armed packet, launcher and observed worker
+artifacts, binds their index to sealed steps, and independently checks role/slot/session
+identity, membership, source digests, transition chains, cleanup rows and chunk/sidecar replay.
+Legacy and unavailable receipts are explicit. Standalone exports preserve interrupted attempts
+before grading; incomplete streams remain a verification refusal rather than a completed slot.
+The copy is prepared before the new bundle is created, so a failed preparation leaves no
+partially created evaluation bundle. Existing grading schemas and outcomes are unchanged.
+
+All 102 combined execution, producer and evaluation tests passed. A mixed 70-slot fixture kept
+its PROVEN grading verdict. After deleting the original session and launcher directories, the
+independent reader reconstructed the bound slot's three policy ticks and reported zero rows
+for its empty cleanup file. It did not infer physical PARK or torque release from that file.
+The protocol documents the export and offline verification commands and their evidence limits.

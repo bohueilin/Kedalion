@@ -1,0 +1,375 @@
+"""Export and verify optional, report-only per-attempt execution artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from kedalion.bringup.chunk_provenance import verify_chunk_bytes
+from kedalion.bringup.slot_custody import _check_token, _fenced, _validated_receipt
+from kedalion.evidence.bundle import verify_bundle
+from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
+from kedalion.evidence.hold_resend import observation_rows
+from kedalion.safety.translog import verify_transition_bytes
+
+INDEX = "execution/index.json"
+SCHEMA = "kedalion.execution-archive.v1"
+BLOCKS = ("evaluation", "aa")
+
+
+def _sources(slot):
+    if type(slot) is not int or slot < 0:
+        raise ValueError("invalid execution slot")
+    name = f"slot_{slot:03d}"
+    return {
+        "attempt.json": f"logs/{name}.attempt.json",
+        "armed.json": f"logs/{name}.armed.json",
+        "launcher.json": f"rollouts/{name}.json",
+    }
+
+
+def _members(folder):
+    files = set()
+    for path in folder.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("redirected execution archive member")
+        if path.is_file():
+            files.add(path.relative_to(folder).as_posix())
+        elif not path.is_dir():
+            raise ValueError("invalid execution archive member")
+    return files
+
+
+def _identity(metadata, slot):
+    attempt = strict_json_loads(metadata["attempt.json"]) if "attempt.json" in metadata else {}
+    launcher = strict_json_loads(metadata["launcher.json"]) if "launcher.json" in metadata else {}
+    armed = strict_json_loads(metadata["armed.json"]) if "armed.json" in metadata else {}
+    if not attempt and not launcher:
+        raise ValueError("missing launcher and attempt")
+    session = (attempt or launcher).get("session_id")
+    if (
+        not isinstance(session, str)
+        or not session
+        or Path(session).name != session
+        or session in (".", "..")
+    ):
+        raise ValueError("invalid execution session")
+    for obj, key in ((attempt, "slot"), (launcher, "order"), (armed, "slot")):
+        if obj and (
+            type(obj.get(key)) is not int or obj[key] != slot or obj.get("session_id") != session
+        ):
+            raise ValueError("execution slot or session identity mismatch")
+    token = attempt.get("execution_custody")
+    pin = attempt.get("execution_receipt_sha256")
+    if armed and armed.get("execution_custody") != token:
+        raise ValueError("armed and attempt custody reservations differ")
+    if launcher:
+        if launcher.get("execution_receipt_sha256") != pin or (
+            token is None and "execution_receipt_sha256" in launcher
+        ):
+            raise ValueError("launcher and attempt receipt pins differ")
+        if attempt and any(attempt.get(k) != launcher.get(k) for k in ("alias", "ic_id")):
+            raise ValueError("launcher and attempt schedule identities differ")
+    if token is not None:
+        _check_token(token)
+        if attempt.get("status") not in ("INTERRUPTED", "RESERVED", "RETURNED"):
+            raise ValueError("unknown attempt outcome")
+        if launcher and (
+            attempt["status"] != "RETURNED" or launcher.get("exit_code") != attempt.get("exit_code")
+        ):
+            raise ValueError("launcher and attempt outcomes differ")
+        if attempt["status"] != "RESERVED" and "execution_receipt_sha256" not in attempt:
+            raise ValueError("resolved attempt omits execution receipt status")
+    if pin is not None and (token is None or not re.fullmatch(r"[0-9a-f]{64}", str(pin))):
+        raise ValueError("invalid execution receipt digest")
+    return attempt, launcher, session, pin
+
+
+def _receipt(content, metadata, slot, attempt, session, pin):
+    if sha256_hex(content) != pin or "armed.json" not in metadata:
+        raise ValueError("missing armed packet or execution receipt digest mismatch")
+    return _validated_receipt(
+        content, metadata["armed.json"], attempt["execution_custody"], session, slot
+    )
+
+
+def _check_role(raw, item):
+    if len(raw) != item["bytes"] or sha256_hex(raw) != item["sha256"]:
+        raise ValueError(f"execution artifact digest or size mismatch: {item['path']}")
+
+
+def _copy_group(evidence, slot, sessions, dest):
+    metadata = {}
+    for name, relative in _sources(slot).items():
+        path = _fenced(evidence, relative)
+        if path.exists():
+            metadata[name] = path.read_bytes()
+    attempt, _, session, pin = _identity(metadata, slot)
+    dest.mkdir(parents=True, exist_ok=False)
+    if pin:
+        source = _fenced(evidence, f"logs/slot_{slot:03d}.execution.json")
+        content = source.read_bytes()
+        receipt = _receipt(content, metadata, slot, attempt, session, pin)
+        metadata["receipt.json"] = content
+        for item in receipt["artifacts"].values():
+            if item["status"] == "observed":
+                relative = item["path"]
+                raw = _fenced(sessions, f"{session}/{relative}").read_bytes()
+                _check_role(raw, item)
+                target = dest / relative
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(raw)
+    for name, raw in metadata.items():
+        (dest / name).write_bytes(raw)
+    index = {
+        "schema": SCHEMA,
+        "slot": slot,
+        "metadata": {name: sha256_hex(raw) for name, raw in metadata.items()},
+    }
+    raw = canonical_json_line(index)
+    (dest / "index.json").write_bytes(raw)
+    return sha256_hex(raw)
+
+
+def export_attempt(evidence, slot, sessions, out):
+    """Independent export, including interrupted attempts without a launcher rollout record."""
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    with TemporaryDirectory(dir=out.parent, prefix=".execution-") as tmp:
+        dest = Path(tmp) / "attempt"
+        pin = _copy_group(evidence, slot, sessions, dest)
+        # Retain interrupted source bytes even when their tick coverage cannot be replayed.
+        dest.rename(out)
+    return pin
+
+
+def _phase(raw, phase, episode):
+    rows = [strict_json_loads(line) for line in raw.splitlines()]
+    # The sidecar increments its tick for every row, including anonymous timeout resends.
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError("invalid sidecar row")
+        if "tick" in row and (
+            type(row["tick"]) is not int
+            or row["tick"] != i
+            or row.get("phase") != phase
+            or "episode_index" not in row
+            or row["episode_index"] != episode
+            or (episode is not None and type(row["episode_index"]) is not int)
+        ):
+            raise ValueError("execution sidecar phase, episode or tick differs")
+    return len(observation_rows(rows, allow_unknown_prior=phase == "shutdown"))
+
+
+def _replay(folder, receipt, launcher):
+    expected = set()
+    roles = receipt["artifacts"]
+    episode = receipt["episode_index"]
+    cleanup, source = {}, {}
+    for role, item in roles.items():
+        if role in ("park", "shutdown"):
+            cleanup[role] = item["status"]
+        if item["status"] != "observed":
+            continue
+        relative = item["path"]
+        expected.add(relative)
+        raw = _fenced(folder, relative).read_bytes()
+        _check_role(raw, item)
+        if role == "transitions":
+            if not raw or verify_transition_bytes(raw):
+                raise ValueError("execution transition chain is invalid")
+        elif role in ("park", "shutdown"):
+            cleanup[role] = {"observed_rows": _phase(raw, "shutdown", None)}
+        else:
+            source[role] = raw
+        if launcher and role in ("transitions", "rollout"):
+            key = "sidecar" if role == "rollout" else role
+            if (
+                launcher.get(key) != Path(relative).name
+                or launcher.get(f"{key}_sha256") != item["sha256"]
+            ):
+                raise ValueError("launcher and retained artifact disagree")
+    count = None
+    if "rollout" in source:
+        _phase(source["rollout"], "rollout", episode)
+    if "chunks" in source:
+        rows = source["chunks"].splitlines()
+        head = strict_json_loads(rows[0]) if rows else {}
+        if type(head.get("episode_index")) is not int or head["episode_index"] != episode:
+            raise ValueError("chunk episode differs from the reserved attempt")
+        if "rollout" in source:
+            if head.get("sidecar_sha256") != roles["rollout"]["sha256"]:
+                raise ValueError("chunk header omits the matched rollout digest")
+            count = len(verify_chunk_bytes(source["chunks"], source["rollout"]))
+    return expected, cleanup, count
+
+
+def _verify_group(folder, pin, scheduled=None, input_pins=None):
+    raw = _fenced(folder, "index.json").read_bytes()
+    if sha256_hex(raw) != pin:
+        raise ValueError("execution index digest mismatch")
+    index = strict_json_loads(raw)
+    slot = index["slot"]
+    sources = _sources(slot)
+    if index.get("schema") != SCHEMA or (scheduled is not None and slot != scheduled["order"]):
+        raise ValueError("invalid archive schema or scheduled slot")
+    declared = index["metadata"]
+    if not isinstance(declared, dict) or not set(declared) <= {*sources, "receipt.json"}:
+        raise ValueError("invalid execution metadata declaration")
+    metadata = {}
+    for name, digest in declared.items():
+        content = _fenced(folder, name).read_bytes()
+        if sha256_hex(content) != digest:
+            raise ValueError("metadata digest mismatch")
+        metadata[name] = content
+    if input_pins is not None:
+        for name, relative in sources.items():
+            if declared.get(name) != input_pins.get(relative):
+                raise ValueError("execution metadata differs from the sealed block input")
+    attempt, launcher, session, pinned = _identity(metadata, slot)
+    if scheduled is not None:
+        if not launcher or any(launcher.get(key) != scheduled[key] for key in ("alias", "ic_id")):
+            raise ValueError("execution launcher differs from the retained schedule")
+    if bool(pinned) != ("receipt.json" in metadata):
+        raise ValueError("reserved attempt and portable worker receipt disagree")
+    expected = {"index.json", *metadata}
+    cleanup, count, artifacts = {}, None, {}
+    custody = "receipt_unavailable" if "execution_custody" in attempt else "legacy"
+    if pinned:
+        receipt = _receipt(metadata["receipt.json"], metadata, slot, attempt, session, pinned)
+        attachment, cleanup, count = _replay(folder, receipt, launcher)
+        artifacts = {role: item["status"] for role, item in receipt["artifacts"].items()}
+        expected.update(attachment)
+        custody = "bound"
+    if _members(folder) != expected:
+        raise ValueError("execution directory has missing or undeclared members")
+    return {
+        "slot": slot,
+        "session_id": session,
+        "custody": custody,
+        "attempt_status": attempt.get("status"),
+        "episode_index": attempt.get("execution_custody", {}).get("episode_index"),
+        "artifacts": artifacts,
+        "cleanup": cleanup,
+        "reconstructed_ticks": count,
+    }
+
+
+def verify_attempt(folder, index_sha256):
+    return _verify_group(folder, index_sha256)
+
+
+def _retain_execution(bundle, blocks, sessions):
+    entries = []
+    for block, evidence in blocks.items():
+        for scheduled in strict_json_loads((evidence / "schedule.json").read_bytes()):
+            slot = scheduled["order"]
+            folder = bundle / "execution" / block / f"slot_{slot:03d}"
+            pin = _copy_group(evidence, slot, sessions, folder)
+            entries.append({"block": block, "slot": slot, "sha256": pin})
+    raw = canonical_json_line({"schema": SCHEMA, "slots": entries})
+    (bundle / INDEX).write_bytes(raw)
+    return {"step": "retained", "block": "execution", "retained": INDEX, "sha256": sha256_hex(raw)}
+
+
+def start_bundle_with_execution(bundle, blocks, sessions):
+    """Prepare the supplementary copy before creating the caller's fresh bundle."""
+    if bundle.exists() or bundle.is_symlink():
+        raise FileExistsError(bundle)
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=bundle.parent, prefix=".execution-") as tmp:
+        staging = Path(tmp)
+        step = _retain_execution(staging, blocks, sessions)
+        bundle.mkdir(exist_ok=False)
+        (staging / "execution").rename(bundle / "execution")
+    return step
+
+
+def verify_execution_bundle(bundle):
+    problems = verify_bundle(bundle)
+    if problems:
+        raise ValueError(f"sealed bundle integrity: {problems[0]}")
+    steps_file = _fenced(bundle, "steps.jsonl")
+    raw_steps = steps_file.read_bytes() if steps_file.exists() else b""
+    steps = [strict_json_loads(line) for line in raw_steps.splitlines()]
+    binding = [s for s in steps if s.get("retained") == INDEX]
+    root = _fenced(bundle, "execution")
+    if not binding and not root.exists():
+        return {"status": "legacy", "slots": []}
+    raw = _fenced(bundle, INDEX).read_bytes()
+    if len(binding) != 1 or binding[0]["sha256"] != sha256_hex(raw):
+        raise ValueError("execution index not bound to sealed steps")
+    index = strict_json_loads(raw)
+    if index.get("schema") != SCHEMA:
+        raise ValueError("unknown execution index")
+    expected = {}
+    pins = {}
+    for block in BLOCKS:
+        schedule_path = f"grading/{block}/schedule.json"
+        schedule = _fenced(bundle, schedule_path).read_bytes()
+        if [s.get("sha256") for s in steps if s.get("retained") == schedule_path] != [
+            sha256_hex(schedule)
+        ]:
+            raise ValueError("unbound execution schedule")
+        slots = strict_json_loads(schedule)
+        orders = [s["order"] for s in slots]
+        if any(type(order) is not int for order in orders) or orders != list(range(len(orders))):
+            raise ValueError("invalid execution schedule order")
+        expected.update({(block, slot["order"]): slot for slot in slots})
+        pins[block] = {
+            s["file"]: s["sha256"]
+            for s in steps
+            if s.get("step") == "input" and s.get("block") == block
+        }
+    actual, allowed, reports = set(), {"index.json"}, []
+    for entry in index["slots"]:
+        block, slot = entry["block"], entry["slot"]
+        key = (block, slot)
+        if type(slot) is not int or key not in expected or key in actual:
+            raise ValueError("duplicate or foreign execution slot")
+        actual.add(key)
+        prefix = f"{block}/slot_{slot:03d}"
+        folder = _fenced(root, prefix)
+        reports.append(
+            {"block": block, **_verify_group(folder, entry["sha256"], expected[key], pins[block])}
+        )
+        allowed.update(f"{prefix}/{name}" for name in _members(folder))
+    if actual != expected.keys() or _members(root) != allowed:
+        raise ValueError("execution bundle coverage mismatch")
+    return {"status": "verified", "slots": reports}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify-bundle").add_argument("bundle", type=Path)
+    check = commands.add_parser("verify-attempt")
+    check.add_argument("folder", type=Path)
+    check.add_argument("index_sha256")
+    export = commands.add_parser("export-attempt")
+    export.add_argument("evidence", type=Path)
+    export.add_argument("slot", type=int)
+    export.add_argument("sessions", type=Path)
+    export.add_argument("out", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "verify-bundle":
+            result = verify_execution_bundle(args.bundle)
+        elif args.command == "verify-attempt":
+            result = verify_attempt(args.folder, args.index_sha256)
+        else:
+            result = {
+                "index_sha256": export_attempt(args.evidence, args.slot, args.sessions, args.out)
+            }
+    except (OSError, ValueError, KeyError, IndexError, AttributeError, TypeError) as error:
+        print(f"Invalid execution archive: {error}")
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
