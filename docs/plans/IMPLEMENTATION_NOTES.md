@@ -6145,3 +6145,10 @@ optional native skip. Those added checks reject rehashed but contradictory archi
 processor/tensor layout, package metadata, camera timing/content and ideal-follower records.
 The preserved run-04 and all 16 archived file entries still verify. These readers check
 internal consistency; they do not authenticate an arbitrary substitute model or rerun it.
+
+Independent review of the committed matrix implementation found four reader/writer gaps.
+Eight new rejection tests failed before the fix. The writer now rejects the old protocol
+before creating output under current source; the reader replays camera liveness, exact
+logical reply timestamps, and alive/stalled/dead request eligibility. All 38 bench tests pass,
+and both preserved 175-case archives still verify with their original manifest digests.
+These corrections affect evidence checking, not the captured policy or command dynamics.

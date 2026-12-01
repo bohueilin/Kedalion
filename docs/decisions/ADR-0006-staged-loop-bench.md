@@ -2,6 +2,8 @@
 
 Recorded 2026-11-17. Stage 0 is implemented at `f5d7f8f`. The proposed twin stages remain optional under owner decision D-S.
 
+December 1 update: the owner authorized the local production-component fault bench. Its retained 175-case matrices use actual queue and guard code, a moving stub, generated cameras, an immediate fake follower and logical time. They do not model contact, serial delays or a complete hardware twin. The current-camera correction, frozen-content limitation and exact results are in [production feed faults](../protocols/feed-fault-bench.md). The [native CPU ACT smoke](../protocols/native-feed-smoke.md) separately covers the spawned inference interface with between-tick waits. Stage 0 timing results below remain historical; neither new check qualifies real loop deadlines.
+
 ## Decision
 
 Use stage 0 to measure how much host time the control loop consumes when the cage checks a chunk. Keep the measured physical geometry, fault-injection trials and device timing required by the broader Table 9 deliverable as separate evidence. The CPU producer writes a `SIMULATION_ONLY` report. Physical commissioning and promotion still require their own records. [Design §3.12](../plans/2026-11-03-manipulation-lab-design.md) · [Evaluation protocol](../protocols/evaluation.md)

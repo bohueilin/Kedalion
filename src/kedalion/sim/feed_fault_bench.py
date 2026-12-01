@@ -25,7 +25,7 @@ from kedalion.bringup.supervision import Supervisor, SupervisorConfig
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.limiter import LimitsConfig
-from kedalion.safety.liveness import LivenessConfig, LivenessMonitor, Reaction
+from kedalion.safety.liveness import LivenessConfig, LivenessMonitor, LivenessTick, Reaction
 from kedalion.safety.machine import SupervisorMachine
 from kedalion.safety.states import State
 from kedalion.sim.fake_devices import FakeBimanual, FakeBus, FakeCamera
@@ -39,6 +39,7 @@ CONDITIONS = (
     "policy_death",
     "refused_chunk",
 )
+CAMERAS = ("wrist_left", "wrist_right", "overhead")
 MOTORS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 KEYS = tuple(f"{arm}_{motor}.pos" for arm in ("left", "right") for motor in MOTORS)
 CONFIG_PATHS = (
@@ -105,7 +106,7 @@ class MovingFollower(FakeBimanual):
         self.action_features = dict.fromkeys(KEYS, float)
         self.observation_features = dict(self.action_features)
         self.left_arm.bus, self.right_arm.bus = FakeBus(MOTORS), FakeBus(MOTORS)
-        self.cameras = {name: FakeCamera() for name in ("wrist_left", "wrist_right", "overhead")}
+        self.cameras = {name: FakeCamera() for name in CAMERAS}
 
     def get_observation(self):
         active = self.clock.tick >= self.onset
@@ -400,6 +401,11 @@ def run_bench(root: Path, output: Path, protocol_path: Path) -> dict:
     protocol_bytes = protocol_path.read_bytes()
     protocol = json.loads(protocol_bytes)
     _check_protocol(protocol)
+    if (
+        protocol.get("camera_monitor_input") != "current_pending"
+        or protocol["study_id"] == "production-feed-faults-v1"
+    ):
+        raise ValueError("the current camera monitor cannot produce the historical protocol")
     onsets = protocol["onset_ticks"]
     output.mkdir(parents=True, exist_ok=False)
     artifacts = {}
@@ -487,6 +493,7 @@ def _check_protocol(protocol):
 def _validate_trace(rows, case, protocol, live, side):
     fields = set(protocol["per_tick_fields"]) | {"applied_source_ancestry"}
     prior_hash, identical = None, 0
+    monitor = LivenessMonitor(LivenessConfig.model_validate(live))
     for tick, row in enumerate(rows):
         if (
             not fields <= row.keys()
@@ -528,6 +535,13 @@ def _validate_trace(rows, case, protocol, live, side):
                 )
             ):
                 raise ValueError("camera age does not match the declared input and fault")
+        # All three fake cameras receive the same injected input. The ideal fixture
+        # has no exhausted bus reads, in-tick overrun, or monitor-level policy stall.
+        monitor_age = expected_ages[1]
+        camera_ages = dict.fromkeys(CAMERAS, math.inf if monitor_age is None else monitor_age)
+        reaction = monitor.observe(LivenessTick(camera_age_s=camera_ages))
+        if row["liveness_reaction"] != reaction or row["liveness_reasons"] != list(monitor.reasons):
+            raise ValueError("liveness reaction or reasons differ from the enrolled monitor input")
         if condition == "frame_absent" and tick >= onset:
             expected_hash = None
         else:
@@ -572,7 +586,7 @@ def _validate_trace(rows, case, protocol, live, side):
                 raise ValueError("selected source does not identify the current horizon")
 
 
-def _validate_queue_trace(rows, block):
+def _validate_queue_trace(rows, block, *, require_receipt):
     """Independent finite queue replay from recorded delivery bytes, not PolicyFeed calls."""
     settings = block["policy_feed"]
     blend = None
@@ -580,15 +594,26 @@ def _validate_queue_trace(rows, block):
         blend = (settings["blend_old_weight"], settings["blend_new_weight"])
     elif settings["aggregate"] != "latest_only":
         raise ValueError("unknown queue aggregation")
+    refill_at = int(block["chunk_inference"]["budget_factor"] * settings["n_action_steps"])
     queue, pending, sequence, applied_sources = {}, None, 0, []
     for row in rows:
         tick, delivery = row["tick"], row["delivery"]
+        alive = not (row["fault_active"] and row["condition"] == "policy_death")
+        stalled = row["fault_active"] and row["condition"] == "policy_stall"
+        should_deliver = pending is not None and alive and not stalled
+        if (delivery is not None) != should_deliver:
+            raise ValueError("delivery differs from the enrolled one-tick policy response")
         if delivery is not None:
             source = delivery["source_tick"]
             if delivery["arrival_tick"] != tick or pending != source or source >= tick:
                 raise ValueError("delivery is not bound to an earlier outstanding request")
-            if not 0 <= delivery["t_start_ns"] <= delivery["t_end_ns"] <= row["clock_ns"]:
-                raise ValueError("delivery timing is outside the recorded clock")
+            # This fake starts work when the request is accepted and finishes and is taken
+            # when the next logical tick runs. V1 did not record a separate receipt stamp.
+            times = {"t_start_ns": rows[pending]["clock_ns"], "t_end_ns": row["clock_ns"]}
+            if require_receipt or "t_taken_ns" in delivery:
+                times["t_taken_ns"] = row["clock_ns"]
+            if any(type(delivery.get(k)) is not int or delivery[k] != v for k, v in times.items()):
+                raise ValueError("delivery timing differs from the enrolled request and receipt")
             pending = None
             actions = delivery["actions"]
             ahead = actions[tick - source :]
@@ -630,9 +655,17 @@ def _validate_queue_trace(rows, block):
             raise ValueError("queue proposal or ancestry does not reconstruct")
         if len(queue) != row["queue_depth"]:
             raise ValueError("queue depth does not reconstruct")
-        if row["requested"]:
-            if pending is not None:
-                raise ValueError("multiple accepted outstanding requests")
+        expected_request = (
+            pending is None
+            and alive
+            and len(queue) <= refill_at
+            and row["liveness_reaction"] != Reaction.SKIP_INFERENCE
+        )
+        if row["requested"] is not expected_request:
+            raise ValueError(
+                "accepted request differs from link availability and refill eligibility"
+            )
+        if expected_request:
             pending = tick
         outcome = (
             "held"
@@ -693,7 +726,9 @@ def verify_bench(directory: Path) -> dict:
         if len(rows) != protocol["ticks_per_case"] or len(rows) != case["ticks"]:
             raise ValueError("incomplete tick coverage")
         _validate_trace(rows, case, protocol, live, side)
-        _validate_queue_trace(rows, block)
+        _validate_queue_trace(
+            rows, block, require_receipt=protocol.get("camera_monitor_input") == "current_pending"
+        )
         if summarize_trace(rows, case["onset_tick"]) != case["metrics"]:
             raise ValueError("metrics do not reconstruct from trace")
         total += len(rows)

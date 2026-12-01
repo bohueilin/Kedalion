@@ -206,6 +206,13 @@ def test_rehashed_report_metric_must_reconstruct_from_retained_commands(matrix, 
         "camera_age",
         "monitor_age",
         "reaction",
+        "contradictory_reaction",
+        "wrong_reason",
+        "worker_origin",
+        "worker_end",
+        "receipt_time",
+        "missing_receipt",
+        "stall_request",
         "clock",
         "injection",
     ],
@@ -219,7 +226,8 @@ def test_rehashed_trace_still_requires_identity_diagnostics_and_plant_contract(
     out = tmp_path / "copy"
     shutil.copytree(original, out)
     report = json.loads((out / "report.json").read_text())
-    case = report["cases"][0]
+    condition = "policy_stall" if edit == "stall_request" else "control"
+    case = next(c for c in report["cases"] if c["condition"] == condition and c["onset_tick"] == 24)
     path = out / case["trace_path"]
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     row = rows[25]
@@ -229,6 +237,21 @@ def test_rehashed_trace_still_requires_identity_diagnostics_and_plant_contract(
         row["monitor_camera_age_s"] = -123
     elif edit == "reaction":
         row["liveness_reaction"] = "UNRECOGNIZED"
+    elif edit == "contradictory_reaction":
+        row["liveness_reaction"] = "FAULT"
+    elif edit == "wrong_reason":
+        row["liveness_reasons"] = ["FRAME_STALE:wrist_left"]
+    elif edit == "worker_origin":
+        row["delivery"]["t_start_ns"] = 0
+    elif edit == "worker_end":
+        row["delivery"]["t_end_ns"] = row["delivery"]["t_start_ns"]
+    elif edit == "receipt_time":
+        row["delivery"]["t_taken_ns"] = -1
+    elif edit == "missing_receipt":
+        del row["delivery"]["t_taken_ns"]
+    elif edit == "stall_request":
+        assert rows[24]["requested"] is True
+        rows[24]["requested"] = False  # dead link substituted for the enrolled live stall
     elif edit == "clock":
         row["clock_ns"] = -1
     elif edit == "injection":
@@ -324,3 +347,10 @@ def test_bench_cannot_attribute_execution_to_a_different_checkout(tmp_path):
     (other / "src/kedalion/bringup/policy_feed.py").write_text("# different source\n")
     with pytest.raises(ValueError, match="executing checkout"):
         bench().run_bench(other, tmp_path / "out", ROOT / "docs/protocols/feed-fault-bench-v2.json")
+
+
+def test_current_monitor_writer_refuses_historical_protocol_before_output(tmp_path):
+    out = tmp_path / "would-be-v1"
+    with pytest.raises(ValueError, match="current|historical"):
+        bench().run_bench(ROOT, out, ROOT / "docs/protocols/feed-fault-bench.json")
+    assert not out.exists()
