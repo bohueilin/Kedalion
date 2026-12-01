@@ -6332,3 +6332,18 @@ cameras close without another motor write; rollout rechecks affirmative release/
 Seventy-eight focused core cases passed, with one optional native skip; the native regression
 passed separately against the cached dependency (13.25 s). No physical device, firmware,
 threshold or evidence-schema change was involved.
+
+
+The refreshed native CPU smoke file passed all 18 cases after fixture creation moved into the
+adapter layer. The original run-04 bytes and manifest remain unchanged. A separate supplemental
+receipt records the test log and source-file digests. The first native capture's historical
+README remains part of its original manifest; current documentation uses “50 action positions
+in one forward call” to distinguish horizon length from serial decoder iterations.
+
+Remaining reviewed limitations: if a read failure already finalized the pending sidecar row,
+a later terminal release failure can leave its detailed terminal cause only in transition
+and interrupted-selection records; grading still sees READ_FAIL/nonzero outcome. Startup
+exceptions while constructing a pre-connect cage/dataset can also leave pre-connect resources
+without explicit closure. Neither case is represented as a completed physical session. Native
+wall-clock load, physical stop behavior, online fresh-stamped freeze detection and owner
+storage/restore evidence remain separate work.

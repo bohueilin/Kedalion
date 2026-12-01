@@ -1,0 +1,68 @@
+# Shutdown confirmation and failure evidence
+
+The recording, SHADOW and rollout drivers keep command completion, register confirmation and
+an independent cut observation separate. Entering PARKED describes the supervisor state.
+It does not establish that the torque-release operation completed or that physical motion
+has stopped. All checks described here were exercised with fake devices; the rig still
+requires its original commissioning and per-session evidence.
+
+## Release and cut path
+
+The production release callback attempts torque-disable writes on both named follower buses
+before reading either. It returns only when all six named Torque_Enable registers on each
+bus read zero. The guard records callback completion separately from its state. A failure on
+one bus does not prevent an attempt to disable the other. A write or missing/mismatched
+readback leaves release unconfirmed and retains diagnostics. Register readback establishes
+the observed register state, not downstream power, actuator response or stopping distance.
+
+Before final video/dataset processing or closing follower and relay handles, the drivers
+require either completed release in a torque-off state or an explicitly observed open
+monitoring contact/latched relay. Unknown relay state and a disconnected transport do not
+confirm a cut. The operator prompt runs without a heartbeat pause. Missing terminal input,
+EOF or unavailable monitoring leaves confirmation unresolved and preserves the primary error.
+The separate hardware circuit and watchdog retain their own physical evidence requirements.
+
+The MCU parser accepts only complete reference-protocol frames and explicit contact/pedal
+bits. Malformed input invalidates cached evidence. Transport EOF/error and unrecognized
+channels clear both input and relay caches. A finite-timeout empty read is distinct from EOF;
+the reference firmware sends contact changes rather than periodic unchanged samples.
+
+## Partial connection and cleanup order
+
+A connection-attempt marker is set immediately before entering the composite follower's
+connect operation, after preflight checks. One connected arm or camera failure can coexist
+with a false composite is_connected value and no installed supervisor. Such an attempt still
+requires shutdown confirmation. A refusal before any follower connection remains a separate
+case. After a confirmed cut, partial connections close their live bus ports without another
+motor write and close live cameras and the sidecar before closing the relay.
+
+Recording and SHADOW defer the native video context's finalization until after confirmation.
+The context receives the original exception type, object and traceback. Independent policy,
+leader and listener cleanup continues after errors; later failures attach to the first error.
+A save or finalize failure does not skip later confirmed disconnect cleanup. A failed release
+or missing cut observation does not authorize disconnect by itself.
+
+## Evidence limits
+
+A terminal torque-off dispatch suppresses the goal write. Even if release confirmation raises,
+the guard attempts to retain the selected proposal, terminal state and
+`TORQUE_RELEASE_UNCONFIRMED`, with empty raw/applied write fields and no send timestamp. If the
+terminal writer also fails, its exception is attached to the release error; no persisted row
+is claimed. The feed keeps interrupted status and its captured source ancestry. The strict
+full-slot reader rejects claims of complete coverage for that interruption. If an earlier
+read failure already flushed the pending row, that durable row remains READ_FAIL; the later
+terminal cause may be available only in the transition journal and interrupted selection.
+A separate terminal companion for that compound failure is not yet implemented.
+
+The launcher carries an observed terminal e-stop into Stage A fault_terminated and A/A
+outcomes, while normal PARKED is not classified as an e-stop. The separately documented
+[execution custody group](slot-execution-custody.md) retains the available attempt and cleanup
+bytes for offline review. Empty cleanup rows or a file's existence do not establish successful
+physical PARK. Grading, launch authorization and physical prerequisites retain their existing
+contracts.
+
+Regression coverage includes a real software slot from refused refill to held command, PARK,
+release, finalization and launcher record; partial connection; failed release; unavailable
+terminal; explicit cut; malformed monitoring inputs; both-bus readback; and primary/secondary
+cleanup failures. See the dated [implementation notes](../plans/IMPLEMENTATION_NOTES.md) for
+actual checks and [current project state](../plans/CURRENT_STATE.md) for remaining owner inputs.

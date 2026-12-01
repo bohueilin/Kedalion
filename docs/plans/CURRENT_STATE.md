@@ -19,8 +19,20 @@ fixture produced two 25-action chunks through the real spawned link, and its rea
 all 14 logical ticks. The harness waits between ticks, so this is interface evidence rather
 than timing qualification. [Native feed smoke](../protocols/native-feed-smoke.md)
 
-The next software task is full rollout lifecycle evidence: fault onset through slot exit,
-shutdown/PARK and the final bundle, on fake devices. Codec-tolerant card work is deferred.
+The full fake-device lifecycle now reaches from a refused refill through slot exit, PARK,
+release and launcher evidence. Shutdown distinguishes completed torque-register readback from
+supervisor state, malformed or unknown MCU reports, partial connections and an observed cut.
+Recording and SHADOW finalize their video context only after confirmation, and independent
+cleanup preserves the original error. [Shutdown behavior and limits](../protocols/shutdown-confirmation.md)
+
+A report-only execution group binds each attempt's available chunk, rollout, cleanup and
+transition bytes into portable evaluation bundles. It replays commands without the original
+session directory and explicitly labels legacy, missing, preexisting and interrupted evidence.
+It changes no grading or launch authority. [Portable execution custody](../protocols/slot-execution-custody.md)
+
+The next software measurement is native turnaround under a frozen workload on a quiet host,
+separating process startup, warm inference and actual deadline misses. A future online content
+rule needs a named failure model and static-scene controls. Codec-tolerant card work is deferred.
 The card/AV1 studies below remain frozen proxy evidence; they do not establish portafilter
 handling or native ACT quality. Owner Step 1 remains open.
 
@@ -83,7 +95,7 @@ The larger native training cohort, modeled approach studies and independent synt
 | Admit a demonstration | Gate 1 reads the episode sidecar under the recorded configuration. The session ledger and its latest verdict govern admission. The data card reports cell coverage and links the source records. [Collection SOP](../protocols/collection-sop.md) · [Data card](../protocols/data-card.md) |
 | Promote a checkpoint for consideration | SHADOW supplies the envelope, divergence and every-chunk turnaround. The AUTONOMOUS hold-still stub supplies loop latency. Moving learned-policy timing is reported per class with sample counts. None of these issues a session authorization. [Evaluation protocol](../protocols/evaluation.md) |
 | Execute a slot | A human issues HW_SESSION for the session, task, IC and checkpoint. The adapter checks commissioning records and current guards, reserves the slot, and executes through the supervisory state machine. The separate power circuit and supervising human govern physical intervention. [Commissioning](../protocols/commissioning.md) |
-| Evaluate the result | The portable bundle carries schedule, grading proof, digests of available attempt records, timing observations and provenance. Inspect attempt contents in the original session archive. A portable bundle alone cannot establish how many physical attempts occurred. The verifier can rederive the grading and timing covered by those records. The source session sidecars are required to independently check the timing projection against the original acquisition bytes. A digest binds file bytes. Grader independence, timing on the rig and archive custody need separate evidence. [Evaluation protocol](../protocols/evaluation.md) |
+| Evaluate the result | The portable bundle carries schedule, grading proof, digests of available attempt records, timing observations and provenance. Inspect attempt contents in the original session archive. A portable bundle alone cannot establish how many physical attempts occurred. The verifier can rederive the grading and timing covered by those records. Legacy bundles require source session sidecars to check timing against original acquisition bytes. The new report-only execution group can retain the attempt-bound source bytes and independently replay them when available. A digest binds file bytes. Grader independence, timing on the rig and archive custody need separate evidence. [Evaluation protocol](../protocols/evaluation.md) |
 
 ## Verified software and present readiness
 
