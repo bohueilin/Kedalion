@@ -47,6 +47,7 @@ from kedalion.lerobot_adapters.guarded_session import (
     start_supervisor,
 )
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
+from kedalion.lerobot_adapters.session_end import close_partial_followers, shutdown_confirmed
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.machine import GuardFailed
@@ -208,5 +209,7 @@ class KedalionGuarded(GuardedRobot):
             super().disconnect()
         except ConnectionError as error:  # after the e-stop the servos no longer answer
             print(f"disconnect after the e-stop: {error}")
+            if shutdown_confirmed(self, self.link):
+                close_partial_followers(self.inner.inner)
         finally:
             self.link.close()

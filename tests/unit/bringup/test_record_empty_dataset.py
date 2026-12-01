@@ -137,6 +137,7 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
 
     def create(*_a, **kw):
         ds = Writer(Path(kw["root"]))
+        ds.fps, ds.features = _a[1], kw["features"]
         created.append(ds)
         return ds
 

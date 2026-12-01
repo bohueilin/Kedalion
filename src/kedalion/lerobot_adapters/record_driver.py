@@ -183,8 +183,20 @@ def _align_leader(robot, teleop, link) -> None:
     robot.idle()
 
 
+class _RecordingFrames:
+    """LeRobot record_loop's frame sink; the driver owns image-writer shutdown."""
+
+    def __init__(self, dataset):
+        self.fps = dataset.fps
+        self.features = dataset.features
+        self.add_frame = dataset.add_frame
+
+
 def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, **kwargs):
     _align_leader(guarded, teleop, link)
+    dataset = kwargs.get("dataset")
+    if dataset is not None:
+        kwargs["dataset"] = _RecordingFrames(dataset)
     return record_loop(robot=robot, teleop=teleop, **kwargs)
 
 
@@ -407,6 +419,7 @@ def main(argv=None) -> int:
     dataset_calibration = _present(calibration_snapshot(cal_root, rig))  # this session's epoch
     listener = link = supervisor = video = primary_error = None
     follower_connect_attempted = False
+    held_attempt = None
     try:
         link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
         teleop.connect()
@@ -458,7 +471,7 @@ def main(argv=None) -> int:
         if dataset is not None:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()
-        # Transfer the video context so its exit (which finalizes encoding) follows confirmed shutdown.
+        # Retain the video context until shutdown is confirmed. Its exit finalizes encoding.
         with ExitStack() as opened:
             if dataset is not None:
                 opened.enter_context(VideoEncodingManager(dataset))
@@ -518,7 +531,10 @@ def main(argv=None) -> int:
                         single_task=args.task,
                     )
                     sidecar.close_sidecar()
-                if events["rerecord_episode"] or robot.holding:
+                if robot.holding:
+                    held_attempt = path
+                    break  # clearing image buffers can wait on encoder threads
+                if events["rerecord_episode"]:
                     events["rerecord_episode"] = events["exit_early"] = False
                     if dataset is not None:
                         dataset.clear_episode_buffer()
@@ -590,6 +606,12 @@ def main(argv=None) -> int:
                     policy.close()
             if confirmed:
                 with attempt(), link.paused() if link is not None else _null():
+                    if held_attempt is not None:
+                        with attempt():
+                            if dataset is not None:
+                                dataset.clear_episode_buffer()
+                        with attempt():
+                            finalize_attempt(held_attempt, saved=False)
                     if video is not None:
                         kind = type(primary_error) if primary_error is not None else None
                         tb = primary_error.__traceback__ if primary_error is not None else None
@@ -602,6 +624,7 @@ def main(argv=None) -> int:
                             loop_robot.disconnect()
                         except ConnectionError as error:  # followers may no longer answer
                             print(f"disconnect after the e-stop: {error}")
+                            close_partial_followers(inner)
                     elif follower_connect_attempted:
                         close_partial_followers(inner)
             with attempt():

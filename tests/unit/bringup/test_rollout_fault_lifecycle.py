@@ -458,3 +458,39 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
     finally:
         for robot in robots:
             robot.inner.close_sidecar()
+
+
+def test_post_cut_aggregate_disconnect_error_releases_remaining_open_ports(driver):
+    calls = []
+
+    def disconnect():
+        calls.append("aggregate.disconnect")
+        raise ConnectionError("one arm no longer answers")
+
+    bus = SimpleNamespace(
+        is_connected=True,
+        disconnect=lambda disable_torque: calls.append(("bus.close", disable_torque)),
+    )
+    cam = SimpleNamespace(is_connected=True, disconnect=lambda: calls.append("camera.close"))
+    inner = SimpleNamespace(
+        left_arm=SimpleNamespace(bus=SimpleNamespace(is_connected=False), cameras={}),
+        right_arm=SimpleNamespace(bus=bus, cameras={"wrist": cam}),
+    )
+    side = SimpleNamespace(inner=inner, is_connected=True, disconnect=disconnect)
+    robot = object.__new__(driver.KedalionGuarded)
+    GuardedRobot.__init__(robot, side, {})
+    robot.session_end_park_attempted = True
+    robot.link = SimpleNamespace(
+        monitor_closed=False, paused=nullcontext, close=lambda: calls.append("relay.close")
+    )
+    dataset = SimpleNamespace(
+        has_pending_frames=lambda: False, finalize=lambda: calls.append("finalize")
+    )
+    driver._finish(robot, None, dataset)
+    assert calls == [
+        "finalize",
+        "aggregate.disconnect",
+        ("bus.close", False),
+        "camera.close",
+        "relay.close",
+    ]

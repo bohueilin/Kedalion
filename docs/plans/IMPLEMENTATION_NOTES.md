@@ -6316,3 +6316,19 @@ truncated or absent reply. It uses the existing HOLD bound as the serial deadlin
 uses only the remaining monotonic budget, and the caller's original timeout is restored even
 on exceptions. No new physical threshold or firmware change was introduced. The 66 selected
 MCU, CLI, board, firmware and release tests passed on fake serial transport.
+
+## December 1 · capture fault unwinding before image waits
+
+The cached native recording loop's error decorator can stop and join image workers before
+propagating a capture exception. Kedalion now passes an explicit frame sink exposing only FPS,
+feature declarations and add_frame; the host retains dataset/writer finalization authority.
+An installed LeRobot 0.6.1 positive-control test reproduced the original early writer stop and
+verified that the same stock loop through the sink preserves the original failure without that
+stop. Terminal HOLD also leaves the episode loop immediately: buffer discard and raw-attempt
+marking occur only after confirmed shutdown. Ordinary rerecords retain their existing in-loop
+behavior. After a confirmed aggregate disconnect failure, remaining live follower ports and
+cameras close without another motor write; rollout rechecks affirmative release/cut evidence.
+
+Seventy-eight focused core cases passed, with one optional native skip; the native regression
+passed separately against the cached dependency (13.25 s). No physical device, firmware,
+threshold or evidence-schema change was involved.

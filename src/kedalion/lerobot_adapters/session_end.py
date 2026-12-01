@@ -85,6 +85,14 @@ def cleanup_steps(primary=None):
             raise first
 
 
+def shutdown_confirmed(robot, link):
+    """Whether the release callback completed or an independent monitor reports a cut."""
+    if (robot.state in TORQUE_OFF and robot.torque_released) or link.monitor_closed is False:
+        return True
+    relay = link.relay
+    return relay is not None and relay[0] == "LATCHED"
+
+
 def confirm_shutdown(robot, link, prompt):
     """Check completed release or an observed power cut before saving or closing the relay."""
     if robot.state in TORQUE_OFF and robot.torque_released:
@@ -92,10 +100,8 @@ def confirm_shutdown(robot, link, prompt):
     while link.monitor_closed is not False and link.armed:
         prompt()  # no heartbeat pause while awaiting an operator or D-08 cut
     robot.check_estop()
-    if link.monitor_closed is not False:
-        relay = link.relay
-        if relay is None or relay[0] != "LATCHED":
-            raise RuntimeError("shutdown unconfirmed: no open monitoring contact or latched relay")
+    if not shutdown_confirmed(robot, link):
+        raise RuntimeError("shutdown unconfirmed: no open monitoring contact or latched relay")
 
 
 def close_partial_followers(inner):

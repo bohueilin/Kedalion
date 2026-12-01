@@ -31,6 +31,9 @@ from tests.unit.bringup.test_record_empty_dataset import (
         "episode_save",
         "video_finalize",
         "read_and_video",
+        "terminal_hold",
+        "hold_unconfirmed",
+        "aggregate_disconnect",
     ],
 )
 def test_recording_exits_video_only_after_confirmed_shutdown(
@@ -76,13 +79,13 @@ def test_recording_exits_video_only_after_confirmed_shutdown(
     def release(state):
         calls.append("release")
         assert state is State.PARKED
-        if failure.startswith("release_"):
+        if failure.startswith("release_") or failure == "hold_unconfirmed":
             raise ConnectionError("simulated failed release")
 
     def prompt(message):
         if "e-stop" in message:
             calls.append("cut requested")
-            if failure == "release_terminal":
+            if failure in {"release_terminal", "hold_unconfirmed"}:
                 raise EOFError("terminal closed")
             link.monitor_closed = False
         return "100"
@@ -102,6 +105,37 @@ def test_recording_exits_video_only_after_confirmed_shutdown(
 
         monkeypatch.setattr(Writer, "save_episode", save)
 
+    if failure in {"terminal_hold", "hold_unconfirmed"}:
+        from kedalion.bringup.supervision import Level
+
+        def latch_hold(*args, dataset, **kwargs):
+            dataset.add_frame({})
+            supervisor.react(Level.HOLD, "FRAME_STALE", robot.ticks)
+
+        monkeypatch.setattr(
+            sys.modules["lerobot.scripts.lerobot_record"], "record_loop", latch_hold
+        )
+        monkeypatch.setattr(Writer, "clear_episode_buffer", lambda _: calls.append("clear_buffer"))
+    if failure == "aggregate_disconnect":
+        inner = sys.modules["lerobot.robots"].make_robot_from_config(None)
+
+        def left_close():
+            calls.append("follower.disconnect")
+            raise ConnectionError("left port closed; right bus and camera still open")
+
+        fake_bimanual.disconnect = left_close
+        inner.left_arm = SimpleNamespace(bus=SimpleNamespace(is_connected=False), cameras={})
+        inner.right_arm = SimpleNamespace(
+            bus=SimpleNamespace(
+                is_connected=True,
+                disconnect=lambda disable_torque: calls.append(("bus.close", disable_torque)),
+            ),
+            cameras={
+                "wrist": SimpleNamespace(
+                    is_connected=True, disconnect=lambda: calls.append("camera.close")
+                )
+            },
+        )
     original_manager = sys.modules["lerobot.datasets"].VideoEncodingManager
 
     class Manager(original_manager):
@@ -112,11 +146,12 @@ def test_recording_exits_video_only_after_confirmed_shutdown(
             return super().__exit__(kind, error, tb)
 
     monkeypatch.setattr(sys.modules["lerobot.datasets"], "VideoEncodingManager", Manager)
-    if failure == "release_cut":
+    if failure in {"release_cut", "terminal_hold", "aggregate_disconnect"}:
         assert cli.run(early=True) == 0
     else:
         message = {
             "release_terminal": "terminal closed",
+            "hold_unconfirmed": "terminal closed",
             "first_read": "first read failed",
             "read_and_video": "first read failed",
             "episode_save": "episode save failed",
@@ -126,7 +161,7 @@ def test_recording_exits_video_only_after_confirmed_shutdown(
             cli.run(early=failure != "episode_save")
         if failure == "read_and_video":
             assert "video finalize failed" in " ".join(exc.value.__notes__)
-    if failure == "release_terminal":
+    if failure in {"release_terminal", "hold_unconfirmed"}:
         assert calls == ["release", "cut requested"]
         assert not cli.created[0].finalized
     else:
@@ -134,10 +169,15 @@ def test_recording_exits_video_only_after_confirmed_shutdown(
             "RuntimeError" if failure in {"first_read", "episode_save", "read_and_video"} else None
         )
         expected = ["release", "cut requested"] if failure == "release_cut" else ["release"]
+        if failure == "terminal_hold":
+            expected.append("clear_buffer")
+            assert (cli.session / "sidecar/discarded/episode_000000.attempt1.jsonl").exists()
+        ports = [("bus.close", False), "camera.close"] if failure == "aggregate_disconnect" else []
         assert calls == [
             *expected,
             ("video.exit", expected_error),
             "follower.disconnect",
+            *ports,
             "relay.close",
         ]
         assert robot.state is (State.E_STOP_ACTIVE if failure == "release_cut" else State.PARKED)
@@ -235,3 +275,67 @@ def test_record_partial_follower_waits_for_positive_cut_before_port_cleanup(
     assert calls == ([("bus.close", False), "camera.close", "relay.close"] if cut else [])
     if not cut:
         assert "shutdown unconfirmed" in " ".join(exc.value.__notes__)
+
+
+@pytest.fixture
+def native_writer():
+    writer = pytest.importorskip("lerobot.datasets.image_writer")
+    from lerobot.scripts.lerobot_record import record_loop
+
+    return writer.safe_stop_image_writer, record_loop
+
+
+def test_pinned_image_writer_decorator_cannot_stop_before_the_guard_unwinds(
+    native_writer, driver, monkeypatch
+):
+    monkeypatch.setattr(driver, "_align_leader", lambda *args: None)
+    calls = []
+    dataset = SimpleNamespace(
+        fps=30,
+        features={"action": {}},
+        add_frame=lambda frame: calls.append(frame),
+        writer=SimpleNamespace(
+            image_writer=SimpleNamespace(stop=lambda: calls.append("premature_stop"))
+        ),
+    )
+
+    def failed(*, dataset, **kwargs):
+        assert dataset.fps == 30 and dataset.features == {"action": {}}
+        dataset.add_frame("buffered")
+        raise RuntimeError("observation failed")
+
+    decorator, native_loop = native_writer
+    decorated = decorator(failed)
+    with pytest.raises(RuntimeError, match="observation failed"):
+        decorated(dataset=dataset)
+    assert calls == ["buffered", "premature_stop"]  # positive control using the installed decorator
+    calls.clear()
+    with pytest.raises(RuntimeError, match="observation failed"):
+        driver._aligned_record_loop(
+            decorated, robot=None, teleop=None, link=None, guarded=None, dataset=dataset
+        )
+    assert calls == ["buffered"]
+
+    def fail_observation():
+        raise RuntimeError("fixture camera read failed")
+
+    # Call the installed record_loop itself through both paths, before any frame/device work.
+    args = dict(
+        robot=SimpleNamespace(get_observation=fail_observation),
+        teleop=None,
+        dataset=dataset,
+        events={"exit_early": False},
+        fps=30,
+        control_time_s=1,
+        teleop_action_processor=None,
+        robot_action_processor=None,
+        robot_observation_processor=None,
+    )
+    calls.clear()
+    with pytest.raises(RuntimeError, match="fixture camera read failed"):
+        native_loop(**args)
+    assert calls == ["premature_stop"]
+    calls.clear()
+    with pytest.raises(RuntimeError, match="fixture camera read failed"):
+        driver._aligned_record_loop(native_loop, link=None, guarded=None, **args)
+    assert calls == []
