@@ -6082,3 +6082,25 @@ checks passed 31 provenance tests, 6 timeout tests, 19 existing feed tests, 12 d
 13 slot-clock tests and 9 runtime-feature tests. The legacy sidecar, guard, journal and replay
 checks also passed. These scopes overlap with subsequent full-suite verification; they are not
 hardware samples or independent experimental trials.
+
+## December 1 · deterministic production feed fault matrix
+
+The protocol was committed at `3b35b65` before implementation. The moving stub exercises the
+actual queue, guard, sidecar, supervisor and liveness monitor with twelve immediate-following
+joint coordinates and three in-memory cameras. It uses 25 onset ticks for each of seven
+conditions. Refill occurs every 12 ticks in the control, so the matrix covers the full phase
+cycle. It retains the distinction between a selected proposal and an issued held target.
+
+The first test run failed all 11 new cases because the bench did not exist. Implementation
+then passed 10 and exposed a test expectation error: a repeated held target continues aging,
+so the report now distinguishes oldest issued ancestry from oldest ancestry on a changing
+command. Independent review prompted missing-source, rehashed metadata, chunk-value and
+ancestry regressions. Their observed failures were corrected. The final focused run passed
+22 tests, including complete 175-case reconstruction and direct production-step parity.
+
+The verifier requires all source/config/protocol/trace members, checks case identity and
+complete ticks, replays proposals and nested blends from delivery bytes, checks the declared
+immediate-following plant and frame-hash runs, and independently reconstructs metrics. Arm
+excursion uses degrees only; gripper coordinates retain their separate normalized-unit values.
+All post-HOLD ticks are continued component dispatch. The actual rollout slot exits when it
+leaves STREAMING and follows its separate shutdown/PARK path, which this bench does not test.
