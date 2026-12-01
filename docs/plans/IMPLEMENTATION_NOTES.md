@@ -6266,3 +6266,14 @@ All nine new recording cases failed on the isolated prior revision and passed on
 Six recording CLI, 17 PARK/recording, 19 rollout lifecycle, 12 driver and 47 chunk checks also
 passed (110 selected). Fixtures supply the physical contacts and register outcomes. No measured
 stopping distance, power behavior or hardware success follows from these checks.
+
+## December 1 · terminal evidence survives release failure
+
+A torque-release read failure now still attempts the terminal sidecar row: selected proposal,
+no issued goal, terminal state and `TORQUE_RELEASE_UNCONFIRMED`. The release callback remains
+unconfirmed. If writing that row also fails, the original release exception retains the writer
+error as a note. The tick advances once and no later goal is sent. The feed keeps an interrupted
+selection; the strict full-slot reader rejects claims of complete replay for that interruption.
+The chunk ancestry remains available, and an unwritable sidecar is not reported as persisted.
+Two failing regressions now pass; 186 selected provenance, guard, lifecycle, readback and
+evaluation checks passed on fake devices.

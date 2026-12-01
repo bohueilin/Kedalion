@@ -608,3 +608,57 @@ def test_torque_off_evidence_cannot_claim_a_completed_policy_write(
     side.write_bytes(b"".join(canonical_json_line(r) for r in rows))
     with pytest.raises(ValueError, match="write"):
         verify_chunk_log(chunks, side)
+
+
+@pytest.mark.parametrize("unwritable_sidecar", [False, True])
+def test_estop_release_read_failure_keeps_primary_error_and_disposition(
+    tmp_path, fake_bimanual, policy_fakes, step_clock, unwritable_sidecar
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+    from kedalion.safety.states import State
+
+    path = tmp_path / "rollout_000000.jsonl"
+    chunks = tmp_path / "chunks_000000.jsonl"
+    side = SidecarRobot(fake_bimanual, 5, 30, [], clock=step_clock)
+    side.open_sidecar(path, "rollout", 0)
+    cut = False
+
+    def release(state):
+        assert state is State.E_STOP_ACTIVE
+        fake_bimanual.left_arm.bus.sync_read("Torque_Enable", normalize=False)
+
+    robot, supervisor, link, feed = session(
+        tmp_path, side, policy_fakes, release=release, estop_open=lambda: cut
+    )
+    side._clock = link.clock
+    probe = [{"left_gripper.pos": 10.0, "left_shoulder_pan.pos": tick / 10} for tick in range(25)]
+    feed.step(robot, probe=probe)
+    link.clock.tick()
+    run(feed, robot, 1)
+    before = list(fake_bimanual.sent)
+    cut = True
+    fake_bimanual.left_arm.bus.fail = True
+    if unwritable_sidecar:
+        side._file.close()
+        side._file = path.open("rb")  # fail terminal write, retaining earlier successful records
+    with pytest.raises(ConnectionError, match="no status packet") as exc:
+        feed.step(robot)
+    side.close_sidecar()
+
+    assert supervisor.state is State.E_STOP_ACTIVE and not robot.torque_released
+    assert fake_bimanual.sent == before and robot.ticks == 3
+    feed.write_chunk_log(chunks, 0, slot_end="interrupted", planned_ticks=20, sidecar_path=path)
+    header, *rest = read_lines(chunks)
+    assert header["slot_end"] == "interrupted" and header["n_ticks"] == 3
+    assert rest[-1]["issue_outcome"] == "interrupted" and rest[-1]["sources"]
+    with pytest.raises(ValueError):
+        verify_chunk_log(chunks, path)
+    rows = read_lines(path)
+    if unwritable_sidecar:
+        assert len(rows) == 2 and any("UnsupportedOperation" in s for s in exc.value.__notes__)
+    else:
+        terminal = rows[-1]
+        assert terminal["selected_proposal"] == probe[2]
+        assert terminal["tick"] == 2 and not terminal["a_raw"] and not terminal["a_clamped"]
+        assert set(terminal["flags"]) == {"TORQUE_OFF_E_STOP_ACTIVE", "TORQUE_RELEASE_UNCONFIRMED"}
+        assert terminal["t_send_start"] is terminal["t_send_end"] is None

@@ -360,12 +360,30 @@ class GuardedRobot:
             if self.hold_reason is None and state not in STREAMING and self._supervisor.reactions:
                 self.hold_reason = self._supervisor.reactions[-1]["reason"].split(":")[0]
         if state is not None and state in TORQUE_OFF:
-            if not self._released and self._release is not None:
-                self._release(state)
-                self._released = True
-            if hasattr(self.inner, "finish_without_action"):
-                self.inner.finish_without_action([*flags, f"TORQUE_OFF_{state}"])
-            self.ticks += 1
+            release_error = None
+            try:
+                if not self._released and self._release is not None:
+                    self._release(state)
+                    self._released = True
+            except BaseException as error:
+                release_error = error
+                flags.append("TORQUE_RELEASE_UNCONFIRMED")
+                raise
+            finally:
+                try:
+                    if hasattr(self.inner, "finish_without_action"):
+                        try:
+                            self.mark(selected_proposal=dict(proposed or {}))
+                        finally:
+                            self.inner.finish_without_action([*flags, f"TORQUE_OFF_{state}"])
+                except BaseException as error:
+                    if release_error is None:
+                        raise
+                    release_error.add_note(
+                        f"Terminal sidecar failure: {type(error).__name__}: {error}"
+                    )
+                finally:
+                    self.ticks += 1
             return dict(self._last_sent)  # a Goal_Position write would switch torque on again
         if self._bus_lost:  # Table 8e row 6: zero goal writes after the first failed bus read;
             if state is State.PARKING:  # Table 8b PARK_THEN_RELEASE: HOLD on I/O failure
