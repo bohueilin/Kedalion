@@ -24,7 +24,17 @@ def worker(root, *, orphan=False, fallback=False, partial=False):
     logs = evidence / "logs"
     logs.mkdir(parents=True)
     armed_path = logs / "slot_007.armed.json"
-    armed = {"slot": 7, "session_id": "sess-1", "execution_custody": token}
+    armed = {
+        "slot": 7,
+        "session_id": "sess-1",
+        "execution_custody": token,
+        "scope": {
+            "ic_id": "IC",
+            "checkpoint_digest": "c" * 64,
+            "supervising_human": "Test operator",
+            "task": "fixture",
+        },
+    }
     armed_bytes = canonical_json_line(armed)
     armed_path.write_bytes(armed_bytes)
     rig = make_session(source, "control", 1)
@@ -136,3 +146,30 @@ def test_fence_rejects_absolute_or_parent_traversal(tmp_path, name):
 
     with pytest.raises(ValueError):
         _fenced(tmp_path, name)
+
+
+def test_trusted_parent_alias_retains_only_the_closed_writer_inode(tmp_path):
+    from kedalion.bringup import slot_custody as custody
+    from kedalion.sim.feed_fault_bench import make_session
+
+    base = tmp_path / "actual"
+    base.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(base, target_is_directory=True)
+    _, _, paths, _ = worker(alias)
+    receipt = json.loads((base / "evidence/logs/slot_007.execution.json").read_bytes())
+    assert receipt["artifacts"]["rollout"]["status"] == "observed"
+    assert receipt["artifacts"]["park"]["status"] == "observed"
+
+    rig = make_session(Path(__file__).resolve().parents[3], "control", 1)
+    role = paths["shutdown"]
+    rig.side.open_sidecar(role, "shutdown", None)
+    rig.side.close_sidecar()
+    old = role.with_name("original")
+    role.rename(old)
+    role.write_bytes(b"")
+    assert not rig.side.closed_sidecar_matches(role, role.stat())
+    role.unlink()
+    role.symlink_to(old)
+    with pytest.raises(ValueError):
+        custody._fenced(base / "sessions/sess-1", "sidecar/shutdown_000002.jsonl")

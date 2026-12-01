@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -43,6 +44,54 @@ def _members(folder):
     return files
 
 
+def _current_outcome(attempt, launcher):
+    status = attempt.get("status")
+    if status == "RESERVED":
+        if (
+            launcher
+            or {"execution_receipt_sha256", "exit_code", "error", "resolved_at_utc"}
+            & attempt.keys()
+        ):
+            raise ValueError("unresolved reservation claims an outcome")
+        return
+    if "execution_receipt_sha256" not in attempt:
+        raise ValueError("resolved attempt omits execution receipt status")
+    if status == "INTERRUPTED":
+        error = attempt.get("error")
+        if launcher or "exit_code" in attempt or not isinstance(error, str) or not error.strip():
+            raise ValueError("invalid interrupted attempt outcome")
+    elif status == "RETURNED":
+        code = attempt.get("exit_code")
+        if "error" in attempt or type(code) is not int:
+            raise ValueError("returned attempt lacks an integer exit code")
+        if launcher and (
+            type(launcher.get("exit_code")) is not int or launcher["exit_code"] != code
+        ):
+            raise ValueError("launcher and attempt outcomes differ")
+    else:
+        raise ValueError("unknown attempt outcome")
+
+
+def _current_scope(attempt, armed, launcher):
+    if not armed and attempt["status"] == "RESERVED":
+        return
+    scope = armed.get("scope")
+    if not isinstance(scope, dict):
+        raise ValueError("current attempt lacks its armed scope")
+    if any(
+        not isinstance(scope.get(key), str)
+        or not scope[key].strip()
+        or scope[key] != attempt.get(key)
+        for key in ("ic_id", "supervising_human")
+    ):
+        raise ValueError("armed IC or supervising human differs from the attempt")
+    digest = scope.get("checkpoint_digest")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("invalid armed checkpoint digest")
+    if launcher and launcher.get("checkpoint_sha256") != digest:
+        raise ValueError("armed checkpoint differs from the launcher")
+
+
 def _identity(metadata, slot):
     attempt = strict_json_loads(metadata["attempt.json"]) if "attempt.json" in metadata else {}
     launcher = strict_json_loads(metadata["launcher.json"]) if "launcher.json" in metadata else {}
@@ -75,14 +124,8 @@ def _identity(metadata, slot):
             raise ValueError("launcher and attempt schedule identities differ")
     if token is not None:
         _check_token(token)
-        if attempt.get("status") not in ("INTERRUPTED", "RESERVED", "RETURNED"):
-            raise ValueError("unknown attempt outcome")
-        if launcher and (
-            attempt["status"] != "RETURNED" or launcher.get("exit_code") != attempt.get("exit_code")
-        ):
-            raise ValueError("launcher and attempt outcomes differ")
-        if attempt["status"] != "RESERVED" and "execution_receipt_sha256" not in attempt:
-            raise ValueError("resolved attempt omits execution receipt status")
+        _current_outcome(attempt, launcher)
+        _current_scope(attempt, armed, launcher)
     if pin is not None and (token is None or not re.fullmatch(r"[0-9a-f]{64}", str(pin))):
         raise ValueError("invalid execution receipt digest")
     return attempt, launcher, session, pin
@@ -146,6 +189,47 @@ def export_attempt(evidence, slot, sessions, out):
     return pin
 
 
+def _coordinate_map(value):
+    return isinstance(value, dict) and all(
+        isinstance(k, str) and k.endswith(".pos") and type(v) in (int, float) and math.isfinite(v)
+        for k, v in value.items()
+    )
+
+
+def _cleanup_read(row):
+    start, end = row.get("t_bus_read_start"), row.get("t_bus_read_end")
+    if type(start) is not int or type(end) is not int or not 0 <= start <= end:
+        raise ValueError("cleanup lacks an ordered observation read")
+    pose, error = row.get("q_follower"), row.get("read_error")
+    flags = row.get("flags")
+    if not isinstance(flags, list) or not all(isinstance(flag, str) for flag in flags):
+        raise ValueError("invalid cleanup flags")
+    if "read_error" not in row or "q_follower" not in row:
+        raise ValueError("cleanup omits the read result")
+    if error is None:
+        if not pose or not _coordinate_map(pose) or "READ_FAIL" in flags:
+            raise ValueError("cleanup lacks the observed follower pose")
+    elif not isinstance(error, str) or not error or pose is not None or "READ_FAIL" not in flags:
+        raise ValueError("cleanup read failure lacks its recorded disposition")
+    if any(k not in row for k in ("t_send_start", "t_send_end", "a_raw", "a_clamped")):
+        raise ValueError("cleanup omits the write disposition")
+    send_start, send_end = row["t_send_start"], row["t_send_end"]
+    raw, applied = row["a_raw"], row["a_clamped"]
+    if not _coordinate_map(raw) or not _coordinate_map(applied):
+        raise ValueError("invalid cleanup action fields")
+    if send_start is None and send_end is None:
+        if raw or applied:
+            raise ValueError("cleanup claims an action without a write")
+    elif (
+        type(send_start) is not int
+        or type(send_end) is not int
+        or not end <= send_start <= send_end
+        or not applied
+        or error is not None
+    ):
+        raise ValueError("invalid cleanup write timing or applied action")
+
+
 def _phase(raw, phase, episode):
     rows = [strict_json_loads(line) for line in raw.splitlines()]
     # The sidecar increments its tick for every row, including anonymous timeout resends.
@@ -161,6 +245,8 @@ def _phase(raw, phase, episode):
             or (episode is not None and type(row["episode_index"]) is not int)
         ):
             raise ValueError("execution sidecar phase, episode or tick differs")
+        if phase == "shutdown" and "tick" in row:
+            _cleanup_read(row)
     return len(observation_rows(rows, allow_unknown_prior=phase == "shutdown"))
 
 

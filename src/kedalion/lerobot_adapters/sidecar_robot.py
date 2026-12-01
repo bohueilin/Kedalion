@@ -199,7 +199,14 @@ class SidecarRobot:
             finally:
                 file.close()
             if snapshot is not None:
-                self._closed_sidecars[Path(file.name).absolute()] = snapshot
+                path = Path(file.name)
+                # Only the trusted session root can have a platform alias (e.g. a temp root).
+                # Keep the role directory and filename lexical for the archive's member fence.
+                try:
+                    key = path.parent.parent.resolve() / path.parent.name / path.name
+                except (OSError, RuntimeError):
+                    return
+                self._closed_sidecars[key] = snapshot
 
     def closed_sidecar_matches(self, path: Path, actual: os.stat_result) -> bool:
         """Check a successful close on this wrapper before post-shutdown archival."""

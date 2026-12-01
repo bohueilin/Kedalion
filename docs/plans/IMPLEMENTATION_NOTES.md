@@ -6294,3 +6294,14 @@ its PROVEN grading verdict. After deleting the original session and launcher dir
 independent reader reconstructed the bound slot's three policy ticks and reported zero rows
 for its empty cleanup file. It did not infer physical PARK or torque release from that file.
 The protocol documents the export and offline verification commands and their evidence limits.
+
+## December 1 · custody review closure
+
+Independent review reproduced a canonical-parent alias mismatch that made genuine macOS
+sidecars appear unavailable, minimal cleanup rows with no observation evidence, contradictory
+resolved/reserved attempt outcomes and conflicting armed scope. Twenty new cases failed before
+the fix. Capture now matches a canonical trusted parent and actual file identity while retaining
+member fencing. The reader checks a real ordered read/result for nonempty cleanup, typed current
+attempt outcomes and matching IC, checkpoint and human scope. Legacy and unresolved captures
+remain explicit. All 84 selected custody, lifecycle and timeout checks passed; genuine timeout
+companions count once, and valid RETURNED attempts without a launcher record remain supported.

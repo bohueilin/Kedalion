@@ -22,6 +22,8 @@ def attempt(root, *, interrupted=False, orphan=False):
         execution_receipt_sha256=pin,
         alias="A",
         ic_id="IC",
+        supervising_human="Test operator",
+        **({"error": "KeyboardInterrupt"} if interrupted else {"exit_code": 0}),
         status="INTERRUPTED" if interrupted else "RETURNED",
     )
     (evidence / "logs/slot_007.attempt.json").write_bytes(canonical_json_line(info))
@@ -36,6 +38,8 @@ def attempt(root, *, interrupted=False, orphan=False):
                     sidecar_sha256=sha256_hex(paths["rollout"].read_bytes()),
                     transitions=None,
                     transitions_sha256=None,
+                    exit_code=0,
+                    checkpoint_sha256="c" * 64,
                     alias="A",
                     ic_id="IC",
                     execution_receipt_sha256=pin,
@@ -320,3 +324,207 @@ def test_untrusted_schedule_identity_must_match_portable_launcher_and_attempt(tm
     pin = eb.export_attempt(evidence, 7, session.parent, out)
     with pytest.raises(ValueError, match="schedule"):
         eb._verify_group(out, pin, scheduled={"order": 7, "alias": "B", "ic_id": "IC"})
+
+
+def metadata_for_test(evidence):
+    from kedalion.bringup.execution_bundle import _sources
+
+    return {
+        name: (evidence / path).read_bytes()
+        for name, path in _sources(7).items()
+        if (evidence / path).is_file()
+    }
+
+
+@pytest.mark.parametrize(
+    "status,change",
+    [
+        ("RESERVED", {"execution_receipt_sha256": None}),
+        ("RESERVED", {"execution_receipt_sha256": "a" * 64}),
+        ("RESERVED", {"exit_code": 0}),
+        ("RESERVED", {"resolved_at_utc": "now"}),
+        ("RETURNED", {}),
+        ("RETURNED", {"exit_code": False}),
+        ("INTERRUPTED", {}),
+        ("INTERRUPTED", {"error": "KeyboardInterrupt", "exit_code": 1}),
+    ],
+)
+def test_impossible_attempt_outcomes_are_rejected(tmp_path, status, change):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence, _, _ = attempt(tmp_path)
+    metadata = metadata_for_test(evidence)
+    metadata.pop("launcher.json")
+    row = json.loads(metadata["attempt.json"])
+    for key in ("error", "exit_code", "execution_receipt_sha256"):
+        row.pop(key, None)
+    row["status"] = status
+    if status != "RESERVED":
+        row["execution_receipt_sha256"] = None
+    metadata["attempt.json"] = canonical_json_line(row | change)
+    with pytest.raises(ValueError):
+        eb._identity(metadata, 7)
+
+
+def test_returned_before_launcher_and_unresolved_reservation_are_readable(tmp_path):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence, _, _ = attempt(tmp_path)
+    metadata = metadata_for_test(evidence)
+    metadata.pop("launcher.json")
+    eb._identity(metadata, 7)
+    row = json.loads(metadata["attempt.json"])
+    del row["execution_receipt_sha256"], row["exit_code"]
+    metadata["attempt.json"] = canonical_json_line(row | {"status": "RESERVED"})
+    metadata.pop("armed.json")
+    eb._identity(metadata, 7)
+
+
+@pytest.mark.parametrize(
+    "where,key,value",
+    [
+        ("scope", "ic_id", "other"),
+        ("scope", "checkpoint_digest", "d" * 64),
+        ("scope", "supervising_human", "Another operator"),
+        ("armed", "scope", {}),
+        ("launcher", "exit_code", False),
+    ],
+)
+def test_current_armed_scope_and_typed_launcher_must_match(tmp_path, where, key, value):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence, _, _ = attempt(tmp_path)
+    metadata = metadata_for_test(evidence)
+    name = "launcher.json" if where == "launcher" else "armed.json"
+    row = json.loads(metadata[name])
+    (row["scope"] if where == "scope" else row)[key] = value
+    metadata[name] = canonical_json_line(row)
+    with pytest.raises(ValueError):
+        eb._identity(metadata, 7)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "identity_only",
+        "negative_read",
+        "backwards_read",
+        "no_pose_or_error",
+        "write_without_times",
+        "inverted_send",
+    ],
+)
+def test_rebound_cleanup_rows_require_observed_io(tmp_path, change):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence, session, paths = attempt(tmp_path)
+    row = json.loads(paths["park"].read_bytes())
+    if change == "identity_only":
+        row = {key: row[key] for key in ("tick", "phase", "episode_index")}
+    elif change == "negative_read":
+        row["t_bus_read_start"] = -1
+    elif change == "backwards_read":
+        row["t_bus_read_end"] = row["t_bus_read_start"] - 1
+    elif change == "no_pose_or_error":
+        row["q_follower"] = None
+    elif change == "write_without_times":
+        row["t_send_start"] = row["t_send_end"] = None
+    else:
+        row["t_send_end"] = row["t_send_start"] - 1
+    raw = canonical_json_line(row)
+    paths["park"].write_bytes(raw)
+    rebind(evidence, "park", raw)
+    dest = tmp_path / "export"
+    pin = eb.export_attempt(evidence, 7, session.parent, dest)
+    with pytest.raises(ValueError):
+        eb.verify_attempt(dest, pin)
+
+
+@pytest.mark.parametrize("failed_read", [False, True])
+def test_genuine_suppressed_cleanup_read_counts_without_a_write(tmp_path, failed_read):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence, session, paths = attempt(tmp_path)
+    row = json.loads(paths["park"].read_bytes()) | {
+        "a_raw": {},
+        "a_clamped": {},
+        "t_send_start": None,
+        "t_send_end": None,
+    }
+    if failed_read:
+        row.update(q_follower=None, read_error="ConnectionError: read failed", flags=["READ_FAIL"])
+    else:
+        row["flags"] = ["TORQUE_OFF_E_STOP_ACTIVE"]
+    raw = canonical_json_line(row)
+    paths["park"].write_bytes(raw)
+    rebind(evidence, "park", raw)
+    dest = tmp_path / "export"
+    pin = eb.export_attempt(evidence, 7, session.parent, dest)
+    assert eb.verify_attempt(dest, pin)["cleanup"]["park"] == {"observed_rows": 1}
+
+
+def test_cleanup_timeout_companion_counts_the_source_read_once(tmp_path):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+    from kedalion.evidence.hold_resend import JOINTS
+
+    evidence, session, paths = attempt(tmp_path)
+    failed = json.loads(paths["park"].read_bytes())
+    failed.update(
+        q_follower=None,
+        read_error="TimeoutError: camera",
+        flags=["READ_FAIL"],
+        a_raw={},
+        a_clamped={},
+        clamped=[],
+        t_send_start=None,
+        t_send_end=None,
+    )
+    at = failed["t_bus_read_end"]
+    companion = {
+        "a_raw": {},
+        "a_clamped": dict.fromkeys(JOINTS, 0.0),
+        "clamped": [],
+        "flags": ["HOLD_FRAME_STALE"],
+        "read_retry_count": failed["read_retry_count"],
+        "t_send_start": at + 1,
+        "t_send_end": at + 2,
+    }
+    raw = canonical_json_line(failed) + canonical_json_line(companion)
+    paths["park"].write_bytes(raw)
+    rebind(evidence, "park", raw)
+    dest = tmp_path / "export"
+    pin = eb.export_attempt(evidence, 7, session.parent, dest)
+    assert eb.verify_attempt(dest, pin)["cleanup"]["park"] == {"observed_rows": 1}
+
+
+def test_historical_no_custody_metadata_remains_readable_without_new_scope_or_outcome_fields(
+    tmp_path,
+):
+    from kedalion.bringup import execution_bundle as eb
+
+    evidence = tmp_path / "evidence"
+    (evidence / "logs").mkdir(parents=True)
+    (evidence / "rollouts").mkdir()
+    base = {"session_id": "legacy", "alias": "A", "ic_id": "IC"}
+    (evidence / "logs/slot_007.attempt.json").write_bytes(
+        canonical_json_line(base | {"slot": 7, "status": "RETURNED"})
+    )
+    (evidence / "logs/slot_007.armed.json").write_bytes(
+        canonical_json_line({"session_id": "legacy", "slot": 7})
+    )
+    (evidence / "rollouts/slot_007.json").write_bytes(canonical_json_line(base | {"order": 7}))
+    dest = tmp_path / "export"
+    pin = eb.export_attempt(evidence, 7, tmp_path / "sessions", dest)
+    assert eb.verify_attempt(dest, pin)["custody"] == "legacy"
