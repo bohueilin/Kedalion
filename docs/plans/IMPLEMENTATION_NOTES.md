@@ -6215,3 +6215,20 @@ authoring function was moved into `lerobot_adapters/native_feed_fixture.py`; the
 boundary test was unchanged. The original AST assertion and an isolated import blocker over
 all 274 current core modules passed. Native smoke core checks passed 17 with one optional
 native skip. The complete suite will be rerun on the integrated revision.
+
+## December 1 · attempt-bound execution custody producer
+
+A separately versioned, report-only worker receipt now identifies the current attempt's
+rollout, chunk, normal PARK, fallback shutdown and transition artifacts. The launcher reserves
+a nonce and records preexisting roles before starting the worker. A sidecar is attributable
+only when this wrapper successfully opened and closed the same file identity; chunk custody
+uses the digest returned by successful no-clobber publication. Transition head/count must
+match the executing supervisor. Existing orphans, unavailable files and empty shutdowns remain
+explicit; an empty file never establishes completed PARK.
+
+The receipt binds allocated episode index, session, slot, reservation and armed-packet bytes.
+Its digest is attached to returned and interrupted attempt records after the worker finishes.
+No new writes occur within control ticks. Producer and adjacent tests passed 95 cases, and
+four full launcher/worker lifecycle cases verified matching SHA-256 values for the observed
+rollout, chunks, PARK and transitions. Portable copy/replay is the next separate step; this
+producer alone is external-file custody and confers no launch or grading authority.

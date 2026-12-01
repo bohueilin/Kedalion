@@ -317,6 +317,19 @@ def test_refused_refill_exits_slot_parks_and_binds_launcher_evidence(
     assert eval_bundle._observed_sidecar(record, folder.parent) == sidepath.read_bytes()
     attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
     assert (attempt["status"], attempt["exit_code"]) == ("RETURNED", exit_code)
+    receipt_bytes = (evidence / "logs/slot_000.execution.json").read_bytes()
+    assert (
+        attempt["execution_receipt_sha256"]
+        == record["execution_receipt_sha256"]
+        == sha256_hex(receipt_bytes)
+    )
+    artifacts = json.loads(receipt_bytes)["artifacts"]
+    assert artifacts["shutdown"]["status"] == "unavailable"
+    for role in ("rollout", "park", "chunks", "transitions"):
+        assert artifacts[role]["status"] == "observed"
+        assert artifacts[role]["sha256"] == sha256_hex(
+            (folder / artifacts[role]["path"]).read_bytes()
+        )
 
 
 @pytest.mark.parametrize(

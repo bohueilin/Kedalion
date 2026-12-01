@@ -110,7 +110,7 @@ def write_chunk_log(
     slot_end: SlotEnd,
     planned_ticks: int | None,
     sidecar_path: Path | None = None,
-) -> None:
+) -> str:
     body = bytearray()
     for delivery in deliveries:
         row = asdict(delivery)
@@ -138,11 +138,15 @@ def write_chunk_log(
     with TemporaryDirectory(prefix=".chunks-", dir=path.parent) as stage:
         staged = Path(stage) / "slot.jsonl"
         with staged.open("xb") as stream:
-            stream.write(canonical_json_line(header))
+            header_bytes = canonical_json_line(header)
+            stream.write(header_bytes)
             stream.write(body)
             stream.flush()
             os.fsync(stream.fileno())
         path.hardlink_to(staged)  # expose complete bytes only; never replace earlier evidence
+    digest = hashlib.sha256(header_bytes)
+    digest.update(body)
+    return digest.hexdigest()
 
 
 def _read_rows(lines, kind, cls):

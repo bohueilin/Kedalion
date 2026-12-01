@@ -144,7 +144,9 @@ def _promotion_verdict(root: Path, bundle: Path, plan: dict, checkpoint_digest: 
     return str(result.verdict)
 
 
-def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Path | None:
+def _reserve_attempt(
+    evidence: Path, slot: dict, args: argparse.Namespace, custody=None
+) -> Path | None:
     """Run 8 N5: atomically reserve the slot's one launch attempt before arming. Any prior
     attempt (interrupted, still running or concurrent) refuses; nothing authorizes a replay."""
     path = evidence / "logs" / f"slot_{slot['order']:03d}.attempt.json"
@@ -158,6 +160,8 @@ def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Pa
         "reserved_at_utc": utc_now(),
         "status": "RESERVED",
     }
+    if custody is not None:
+        reservation["execution_custody"] = custody
     if getattr(args, "observe_clock", False):
         reservation["clock_observation_requested"] = True
         reservation["clock_observation_id"] = uuid.uuid4().hex
@@ -180,6 +184,12 @@ def _reserve_attempt(evidence: Path, slot: dict, args: argparse.Namespace) -> Pa
 def _resolve_attempt(path: Path, **outcome: object) -> None:
     """Record how the reserved attempt ended; the file is replaced atomically, never removed."""
     payload = json.loads(path.read_bytes()) | outcome | {"resolved_at_utc": utc_now()}
+    if "execution_custody" in payload:
+        from kedalion.bringup.slot_custody import receipt_pin
+
+        payload["execution_receipt_sha256"] = receipt_pin(
+            path, payload["execution_custody"], payload["session_id"], payload["slot"]
+        )
     if payload.get("clock_observation_requested") is True:
         from kedalion.bringup.slot_clock import receipt_digest
 
@@ -236,7 +246,12 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     if weights != assigned["sha256"]:
         print("NOT ARMED the sealed checkpoint's model.safetensors differs from its sealed digest")
         return 2
-    attempt = _reserve_attempt(evidence, slot, args)
+    from kedalion.bringup.slot_custody import reserve
+
+    session = Path(args.session_dir)
+    sidecar = next_rollout_sidecar(session)
+    custody = reserve(session, sidecar)
+    attempt = _reserve_attempt(evidence, slot, args, custody)
     if attempt is None:
         return 2
     armed = evidence / "logs" / f"slot_{slot['order']:03d}.armed.json"  # read by kedalion_guarded
@@ -252,6 +267,7 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
             "session_id": args.session_id,
             "slot": slot["order"],
             **observation,
+            "execution_custody": custody,
             "guards": guards,
             "authorization": authorization,
             "scope": {
@@ -278,7 +294,6 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
             *(["--observe-clock"] if getattr(args, "observe_clock", False) else []),
         ],
     )
-    sidecar = next_rollout_sidecar(Path(args.session_dir))
     started = utc_now()
     print(f"slot {slot['order']:03d}: IC {slot['ic_id']} alias {slot['alias']} (log hidden)")
     try:
@@ -288,6 +303,9 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         raise
     _resolve_attempt(attempt, status="RETURNED", exit_code=code)
     record = rollout_record(root, slot, assigned["sha256"], args.session_id, started, code, sidecar)
+    record["execution_receipt_sha256"] = json.loads(attempt.read_bytes())[
+        "execution_receipt_sha256"
+    ]
     packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
     if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
         raise ValueError("captured provenance differs from the launch authorization/session")

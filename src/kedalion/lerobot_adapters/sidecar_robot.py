@@ -35,6 +35,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
+import os
 import time
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
@@ -101,6 +102,7 @@ class SidecarRobot:
         self._clock = clock
         self._stride = frame_hash_stride
         self._file: IO[bytes] | None = None
+        self._closed_sidecars: dict[Path, os.stat_result] = {}
         self._phase = "idle"
         self._episode: int | None = None
         self._tick = 0
@@ -186,8 +188,29 @@ class SidecarRobot:
     def close_sidecar(self) -> None:
         self._timeout_feed_marks = None
         if self._file is not None:
-            self._file.close()
+            file = self._file
             self._file = None
+            try:
+                snapshot = (
+                    os.fstat(file.fileno()) if self._phase in ("rollout", "shutdown") else None
+                )
+            except OSError:
+                snapshot = None
+            finally:
+                file.close()
+            if snapshot is not None:
+                self._closed_sidecars[Path(file.name).absolute()] = snapshot
+
+    def closed_sidecar_matches(self, path: Path, actual: os.stat_result) -> bool:
+        """Check a successful close on this wrapper before post-shutdown archival."""
+        saved = self._closed_sidecars.get(path.absolute())
+        if saved is None:
+            return False
+        return (
+            os.path.samestat(actual, saved)
+            and actual.st_size == saved.st_size
+            and actual.st_mtime_ns == saved.st_mtime_ns
+        )
 
     def note(self, raw: dict[str, float] | None = None, flags: Iterable[str] = ()) -> None:
         """Called by an outer wrapper before send_action: the pre-guard action and flags."""

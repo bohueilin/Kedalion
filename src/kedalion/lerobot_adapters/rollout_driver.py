@@ -248,6 +248,11 @@ def main(argv=None) -> int:
         "action_names": list(dataset.features["action"]["names"]),
     }
     observation = payload = feed = None
+    try:
+        custody_armed = Path(args.armed_guards).read_bytes()
+    except OSError:
+        custody_armed = None
+    chunk_sha = None
     archive_failed = False
     slot_error = None
     slot_end = "interrupted"
@@ -326,7 +331,7 @@ def main(argv=None) -> int:
                 index = robot.rollout_index
                 path = Path(args.session_dir) / "sidecar" / f"chunks_{index:06d}.jsonl"
                 try:
-                    feed.write_chunk_log(
+                    chunk_sha = feed.write_chunk_log(
                         path,
                         index,
                         slot_end=slot_end or "unreported",
@@ -345,6 +350,21 @@ def main(argv=None) -> int:
                             }
                         )
                     )
+            if custody_armed is not None:
+                from kedalion.bringup.slot_custody import publish_worker
+
+                try:
+                    publish_worker(
+                        Path(args.armed_guards),
+                        custody_armed,
+                        Path(args.session_dir),
+                        robot.rollout_index,
+                        robot.inner,
+                        chunk_sha,
+                        robot.supervisor,
+                    )
+                except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+                    print(f"Execution custody unavailable: {error}")
             if observation is not None:
                 observation.persist()
             if payload is not None and info.get("runtime_features") is not None:

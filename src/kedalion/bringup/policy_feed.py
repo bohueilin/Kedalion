@@ -191,9 +191,9 @@ class PolicyFeed:
         slot_end: SlotEnd = "unreported",
         planned_ticks: int | None = None,
         sidecar_path: Path | None = None,
-    ) -> None:
+    ) -> str:
         """Archive the slot outside the actuation loop, retaining partial attempts."""
-        write_chunk_log(
+        return write_chunk_log(
             path,
             episode_index,
             self.queue.blend,
