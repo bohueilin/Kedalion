@@ -2,6 +2,28 @@
 
 Kedalion asks whether a policy trained from demonstrations can hand over and dock a lightweight object on a particular supervised bench, and whether a second analyst can reconstruct the conclusion. It uses two SO-ARM101 leader–follower pairs, ACT action chunks, a Mac mini M4 Pro and LeRobot 0.6.1. An operator collects demonstrations, reviewers admit episodes, a frozen rule selects the checkpoint, and the planned blinded grading procedure scores recorded slots against the preregistered rubric. The first comparison is a same-checkpoint A/A pilot followed by Stage A. [Design §§3.5–3.10](2026-11-03-manipulation-lab-design.md)
 
+## December 1 · production queue and fault evidence
+
+The next build direction is now the production control path. A retained 175-case matrix
+(19,600 ticks) exercises the actual queue, guard, sidecar and supervisor with a moving stub,
+logical time and immediate fake joint response. The matched correction checks current camera
+timing before the queued goal is issued: stopped-camera HOLD moves from five to four ticks
+after onset; an absent frame faults on the onset tick with zero changed targets. All 125
+paired non-camera cases retain identical metrics. Policy loss can still drain 12–23 queued
+commands. Fresh-stamped frozen content remains undetected; repeated sampled hashes are now
+logged without changing the online reaction. [Protocol, results and limits](../protocols/feed-fault-bench.md)
+
+Production rollouts now retain delivered chunks, source horizons, nested blends and issued
+outcomes in a separate archive bound to the completed sidecar. A seeded, untrained CPU ACT
+fixture produced two 25-action chunks through the real spawned link, and its reader rebuilt
+all 14 logical ticks. The harness waits between ticks, so this is interface evidence rather
+than timing qualification. [Native feed smoke](../protocols/native-feed-smoke.md)
+
+The next software task is full rollout lifecycle evidence: fault onset through slot exit,
+shutdown/PARK and the final bundle, on fake devices. Codec-tolerant card work is deferred.
+The card/AV1 studies below remain frozen proxy evidence; they do not establish portafilter
+handling or native ACT quality. Owner Step 1 remains open.
+
 ## Decision facing the next reviewer
 
 Owner step 1 is open. One SSD is owner-reported. The owner still needs the archive identity, an independent local destination, a completed backup and a verified restore. The physical task requires an admitted demonstration dataset and a named supervisor. All results in this section come from generated observations or local CPU programs.
@@ -23,7 +45,7 @@ On equal-ink cards the frozen spatial learner reached 0.132° first-action error
 
 The lossless glyph check preserved the frozen learner’s 0.119° first-action error and 5.97 mm whole-path error on 32 further clean starts. All 512 malformed-card trajectories held exactly. A swapped valid card still reversed the task, and some rejected defects left the original learner capable of useful tracking. The next transfer question is whether decoded video retains the cue and whether a previously queued action would move the receiver after a cue goes invalid. [Abstention results](../protocols/card-abstention-results.md) · [Study runner](../../src/kedalion/sim/card_abstention_study.py)
 
-After a real local AV1 encode and decode, the lossless rule admitted 0/128 clean primary presentations, compared with 128/128 source presentations on the same 32 fresh simulated starts. It kept the receiver stationary on all 512 decoded malformed trials. Clean trajectory error was 6.18 mm for the ungated learner and 19.57 mm when the gate withheld movement. Keep this lossless baseline and test a codec-tolerant rule on a fresh cohort before a native queued experiment. [Codec results and frame provenance](../protocols/codec-card-results.md) · [Matched simulator](../../src/kedalion/sim/codec_card_study.py)
+After a real local AV1 encode and decode, the lossless rule admitted 0/128 clean primary presentations, compared with 128/128 source presentations on the same 32 fresh simulated starts. It kept the receiver stationary on all 512 decoded malformed trials. Clean trajectory error was 6.18 mm for the ungated learner and 19.57 mm when the gate withheld movement. Keep this lossless baseline frozen. The production queue study above now takes priority; codec-tolerant admission is deferred. [Codec results and frame provenance](../protocols/codec-card-results.md) · [Matched simulator](../../src/kedalion/sim/codec_card_study.py)
 
 For the next software study, freeze original start groups before selecting a policy, retain every signed trajectory, compare against holding and the current-Jacobian teacher, and report unusual groups and refusal counts alongside averages. For the first real session, follow the owner procedures and record the evidence against each numbered criterion. [Owner steps and tested progress](IMPLEMENTATION_NOTES.md)
 

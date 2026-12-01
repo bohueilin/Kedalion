@@ -6125,3 +6125,23 @@ and the actual monitor input, uses captured configuration bytes, refuses a diffe
 checkout or inputs changed during a run, and validates declared injected content, clocks and
 report identity. Its expanded set passed 30 tests after six additional rejection tests failed.
 The unchanged v1 archive still reconstructs all 175 cases and 19,600 ticks.
+
+## December 1 · paired fault result and real CPU policy link
+
+Both archived matrix versions reconstruct all 175 cases and 19,600 ticks. The current-camera
+correction changes all 50 stopped/absent camera cases: four changing targets instead of five
+for stopped timestamps, and zero instead of one when the current frame is absent. All metric
+maps in the other 125 paired cases are identical. Policy loss permits 12–23 changing commands
+from already queued actions, depending on onset phase. Fresh-stamped frozen content remains
+undetected in all 25 cases. The new results note retains baseline and comparison digests.
+
+A seeded untrained CPU ACT fixture crossed the real spawned policy link. A single forward
+produces 50 action positions; the adapter returns 25. Source ticks 0 and 12 delivered at ticks
+1 and 13, and the reader reconstructed all 14 logical ticks, including the overlap. Camera,
+sidecar and child times use the host monotonic clock. The control deadline clock is logical
+and the harness waits between ticks; no 30 Hz or physical result follows. Native tests passed
+9 cases before additional portable verifier checks; the final core file passed 17 with one
+optional native skip. Those added checks reject rehashed but contradictory architecture,
+processor/tensor layout, package metadata, camera timing/content and ideal-follower records.
+The preserved run-04 and all 16 archived file entries still verify. These readers check
+internal consistency; they do not authenticate an arbitrary substitute model or rerun it.
