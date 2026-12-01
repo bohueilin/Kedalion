@@ -2,11 +2,14 @@
 
 The chunk archive is written after shutdown. The reader replays queue replacement and overlap
 from deliveries, checks the recorded contributor list, then compares the proposal with the
-separate guard sidecar. Its digest detects byte changes; it does not establish authenticity.
+separate guard sidecar. A production header binds the exact completed sidecar bytes by digest.
+Historical unbound pairs establish proposal reconstruction only. Digests do not authenticate
+the recorder or establish physical execution.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 from dataclasses import asdict, dataclass, fields
@@ -16,6 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt, TypeAdapter
 
+from kedalion.bringup.supervision import TORQUE_OFF
 from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
 from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
 
@@ -24,6 +28,8 @@ SlotEnd = Literal[
 ]
 Nonfinite = Literal["NaN", "Infinity", "-Infinity"]
 Outcome = Literal["sent", "held", "park", "no_action", "no_write", "unobserved", "interrupted"]
+
+_NO_WRITE_FLAGS = {"READ_FAIL", "HOLD_READ_FAIL"} | {f"TORQUE_OFF_{state}" for state in TORQUE_OFF}
 
 
 class _Closed:
@@ -48,6 +54,7 @@ class CapturedDelivery(_Closed):
     disposition: Literal["committed", "expired", "empty", "refused", "interrupted"] = "interrupted"
     refused: tuple[str, ...] = ()
     commit_seq: PositiveInt | None = None
+    t_taken_ns: NonNegativeInt | None = None
 
 
 @dataclass(slots=True)
@@ -68,6 +75,7 @@ class _Header(BaseModel):
     planned_ticks: NonNegativeInt | None
     slot_end: SlotEnd
     body_sha256: str
+    sidecar_sha256: str | None = None
 
 
 def issue_outcome(row: dict | None) -> Outcome:
@@ -76,7 +84,7 @@ def issue_outcome(row: dict | None) -> Outcome:
         return "unobserved"
     flags = row.get("flags", [])
     if row.get("t_send_end") is None:
-        return "no_write" if {"READ_FAIL", "HOLD_READ_FAIL"}.intersection(flags) else "unobserved"
+        return "no_write" if _NO_WRITE_FLAGS.intersection(flags) else "unobserved"
     if any(flag.startswith("HOLD") for flag in flags):
         return "held"
     if "PARK" in flags:
@@ -101,6 +109,7 @@ def write_chunk_log(
     selections,
     slot_end: SlotEnd,
     planned_ticks: int | None,
+    sidecar_path: Path | None = None,
 ) -> None:
     body = bytearray()
     for delivery in deliveries:
@@ -122,6 +131,9 @@ def write_chunk_log(
         "slot_end": slot_end,
         "body_sha256": sha256_hex(body),
     }
+    if sidecar_path is not None:
+        with sidecar_path.open("rb") as stream:
+            header["sidecar_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".chunks-", dir=path.parent) as stage:
         staged = Path(stage) / "slot.jsonl"
@@ -138,6 +150,9 @@ def _read_rows(lines, kind, cls):
     names = {f.name for f in fields(cls)}
     for line in lines:
         row = strict_json_loads(line)
+        # Older v1 writers retained the worker clock and the sidecar write boundary only.
+        if cls is CapturedDelivery and isinstance(row, dict):
+            row.setdefault("t_taken_ns", None)
         if not isinstance(row, dict) or row.pop("kind", None) != kind or row.keys() != names:
             raise ValueError(f"malformed {kind} record")
         yield schema.validate_json(canonical_json_line(row), strict=True)
@@ -193,6 +208,34 @@ def _check_delivery(d, next_commit, n_ticks):
             raise ValueError("invalid committed coordinates")
 
 
+def _check_delivery_clock(delivery, rows):
+    source_end = rows[delivery.source_tick].get("t_bus_read_end")
+    arrival = delivery.arrival_tick
+    row = rows[arrival]
+    # The feed takes a reply after this observation and before the issue/suppression decision.
+    # Older v1 captures lack the receipt stamp. A following observation can conservatively
+    # bound their no-write period when no send-start was recorded.
+    upper = row.get("t_send_start")
+    if upper is None and arrival + 1 < len(rows):
+        upper = rows[arrival + 1].get("t_bus_read_start")
+    receipt = delivery.t_taken_ns
+    if receipt is not None:
+        arrival_read_end = row.get("t_bus_read_end")
+        if (
+            type(arrival_read_end) is not int
+            or not 0 <= arrival_read_end <= receipt
+            or (upper is not None and (type(upper) is not int or receipt > upper))
+        ):
+            raise ValueError("delivery receipt timestamp conflicts with the arrival observation")
+        upper = receipt
+    if (
+        type(source_end) is not int
+        or type(upper) is not int
+        or not 0 <= source_end <= delivery.t_start_ns <= delivery.t_end_ns <= upper
+    ):
+        raise ValueError("delivery timing is outside the observed request and arrival")
+
+
 def _replay_tick(tick, commits, blend):
     # From the latest commit, walk backwards only while its predecessor still covers this tick.
     # A short replacement can cut off an older, longer chunk even after the short chunk expires.
@@ -217,7 +260,42 @@ def _replay_tick(tick, commits, blend):
     return tuple(sources), raw
 
 
-def _check_guard(row, selection, sources, arrived, raw):
+def _check_issued_target(row, outcome, raw, previous):
+    applied = row.get("a_clamped")
+    observed = row.get("q_follower")
+    reference = previous if previous is not None else observed
+    if (
+        not isinstance(reference, dict)
+        or not reference
+        or any(type(v) not in (int, float) for v in reference.values())
+        or not isinstance(applied, dict)
+        or applied.keys() != reference.keys()
+        or (raw and applied.keys() != raw.keys())
+        or any(type(v) not in (int, float) for v in applied.values())
+    ):
+        raise ValueError("incomplete issued target")
+    if row.get("clamped") != sorted(k for k, v in raw.items() if applied[k] != v):
+        raise ValueError("clamp attribution differs from the issued target")
+    if outcome not in ("held", "no_action"):
+        return
+    for key, value in applied.items():
+        if value == reference[key]:
+            continue
+        # Class C may open one or both jaws away from the closing target before latching HOLD.
+        # The calibrated opening distance lives outside these two rollout records.
+        if (
+            "PINCH_RELEASE" in row["flags"]
+            and key in ("left_gripper.pos", "right_gripper.pos")
+            and isinstance(observed, dict)
+            and type(observed.get(key)) in (int, float)
+            and 0 <= value <= 100
+            and (reference[key] < observed[key] <= value or value <= observed[key] < reference[key])
+        ):
+            continue
+        raise ValueError("held or no-action write differs from the latched target")
+
+
+def _check_guard(row, selection, sources, arrived, raw, previous):
     tick = selection.tick
     flags = row.get("flags")
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
@@ -226,6 +304,8 @@ def _check_guard(row, selection, sources, arrived, raw):
     if selection.issue_outcome != outcome or outcome in ("interrupted", "unobserved"):
         raise ValueError(f"unverified guard outcome at tick {tick}")
     start, end = row.get("t_send_start"), row.get("t_send_end")
+    if _NO_WRITE_FLAGS.intersection(flags) and outcome != "no_write":
+        raise ValueError("suppressed guard operation records a write")
     if outcome == "no_write":
         if (
             row.get("a_clamped") != {}
@@ -238,14 +318,7 @@ def _check_guard(row, selection, sources, arrived, raw):
     elif type(start) is not int or type(end) is not int or not 0 <= start <= end:
         raise ValueError("invalid guard write timestamps")
     if outcome != "no_write":
-        applied = row.get("a_clamped")
-        if (
-            not isinstance(applied, dict)
-            or not applied
-            or (raw and applied.keys() != raw.keys())
-            or any(type(v) not in (int, float) for v in applied.values())
-        ):
-            raise ValueError("incomplete issued target")
+        _check_issued_target(row, outcome, raw, previous)
     if (outcome == "sent" and not sources) or (outcome == "no_action" and sources):
         raise ValueError("guard write disagrees with queue selection")
 
@@ -264,8 +337,8 @@ def _check_guard(row, selection, sources, arrived, raw):
     return outcome
 
 
-def _sidecar_ticks(path):
-    rows = [strict_json_loads(line) for line in path.read_bytes().splitlines()]
+def _sidecar_ticks(data):
+    rows = [strict_json_loads(line) for line in data.splitlines()]
     if any(
         not isinstance(r, dict) or FOLLOWUP in r or ("rollout_read" in r and "tick" in r)
         for r in rows
@@ -286,7 +359,7 @@ def _sidecar_ticks(path):
         if companion is not None:
             extra += 1
             row.update(companion["rollout_read"])
-            for k in ("a_raw", "a_clamped", "t_send_start", "t_send_end", "flags"):
+            for k in ("a_raw", "a_clamped", "clamped", "t_send_start", "t_send_end", "flags"):
                 row[k] = companion[k]
         row["tick"] = ordinal  # guard/feed count control periods, not physical JSONL lines
     return observations
@@ -295,7 +368,10 @@ def _sidecar_ticks(path):
 def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, float]]:
     """Verify coverage of recorded ticks. The header separately identifies how the slot ended."""
     header, deliveries, selections = _load(path)
-    sidecar = _sidecar_ticks(sidecar_path)
+    sidecar_bytes = sidecar_path.read_bytes()
+    if header.sidecar_sha256 is not None and sha256_hex(sidecar_bytes) != header.sidecar_sha256:
+        raise ValueError("rollout sidecar digest differs from the chunk archive")
+    sidecar = _sidecar_ticks(sidecar_bytes)
     if len(sidecar) != len(selections):
         raise ValueError("incomplete sidecar tick coverage")
     arrivals, next_commit = {}, 1
@@ -309,6 +385,7 @@ def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, floa
         next_commit += d.commit_seq is not None
     commits, rebuilt = [], {}
     in_flight = None
+    previous_target = None
     for tick, (selection, row) in enumerate(zip(selections, sidecar, strict=True)):
         if (
             selection.tick != tick
@@ -324,6 +401,7 @@ def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, floa
         if arrived:
             if in_flight != arrived.source_tick:
                 raise ValueError(f"delivery lacks its earlier in-flight request at tick {tick}")
+            _check_delivery_clock(arrived, sidecar)
             in_flight = None
             if arrived.commit_seq is not None:
                 commits.append(arrived)
@@ -338,8 +416,13 @@ def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, floa
         sources, raw = _replay_tick(tick, commits, header.blend)
         if selection.sources != sources:
             raise ValueError(f"queue sources differ at tick {tick}")
-        if _check_guard(row, selection, sources, arrived is not None, raw) == "no_write":
+        if (
+            _check_guard(row, selection, sources, arrived is not None, raw, previous_target)
+            == "no_write"
+        ):
             raw = {}
+        else:
+            previous_target = row["a_clamped"]
         observed = row.get("a_raw")
         if (
             not isinstance(observed, dict)

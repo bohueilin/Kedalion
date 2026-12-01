@@ -17,6 +17,7 @@ def timeout_slot(tmp_path, fake_bimanual, policy_fakes, step_clock):
     path = tmp_path / "rollout_000002.jsonl"
     side.open_sidecar(path, "rollout", 2)
     robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    side._clock = link.clock
     chunk = [dict.fromkeys(JOINTS, tick * 0.1) for tick in range(25)]
     feed.step(robot, probe=chunk)
     link.clock.tick()

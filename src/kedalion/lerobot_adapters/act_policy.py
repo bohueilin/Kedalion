@@ -86,6 +86,7 @@ def act_chunks(
 
     act.info = {
         "checkpoint_sha256": checkpoint_sha256(Path(policy_path)),
+        "parameter_devices": sorted({str(p.device) for p in policy.parameters()}),
         "n_action_steps": n_action_steps,
         "runtime_features": feature_mapper(policy.config, names),
     }

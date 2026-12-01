@@ -305,3 +305,35 @@ def test_packet_error_from_partial_attempt_survives_clean_retry(fake_bimanual):
     side.send_action(fake_bimanual.positions)
     assert side.last_tick["packet_error"]["left/shoulder_pan"] == 2
     assert side.last_tick["read_retry_count"]["left"] == 1
+
+
+def test_per_camera_hash_runs_track_sampled_content_and_reset_across_gaps_and_episodes(
+    tmp_path, fake_bimanual, step_clock
+):
+    from kedalion.sim.fake_devices import FakeCamera
+
+    left = fake_bimanual.cameras["wrist_left"]
+    right = fake_bimanual.cameras["wrist_right"] = FakeCamera()
+    side = SidecarRobot(fake_bimanual, 30, 30, [], clock=step_clock, frame_hash_stride=2)
+    side.open_sidecar(tmp_path / "rollout_000000.jsonl", "rollout", 0)
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+    unsampled = image.copy()
+    unsampled[1, 1] = 255
+    for tick, frame in enumerate([image, unsampled, None, image, image + 1, image + 1]):
+        left.latest_frame = frame
+        left.latest_timestamp = None if frame is None else tick / 30
+        right.latest_frame, right.latest_timestamp = image + tick, tick / 30
+        side.get_observation()
+        side.send_action(fake_bimanual.positions)
+    side.close_sidecar()
+    rows = [
+        json.loads(line) for line in (tmp_path / "rollout_000000.jsonl").read_bytes().splitlines()
+    ]
+    assert [r["cam_wrist_left_identical_hash_run"] for r in rows] == [1, 2, 0, 1, 1, 2]
+    assert [r["cam_wrist_right_identical_hash_run"] for r in rows] == [1] * 6
+    assert all(r["flags"] == [] for r in rows)
+    side.open_sidecar(tmp_path / "rollout_000001.jsonl", "rollout", 1)
+    side.get_observation()
+    side.send_action(fake_bimanual.positions)
+    side.close_sidecar()
+    assert side.last_tick["cam_wrist_left_identical_hash_run"] == 1

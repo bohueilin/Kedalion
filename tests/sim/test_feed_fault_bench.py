@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -34,13 +35,13 @@ def test_control_uses_moving_production_queue_with_actual_blended_ancestry():
 def test_stopped_camera_uses_real_monitor_and_preserves_blind_motion():
     case = bench().run_case(ROOT, "camera_stopped", 24, 72)
     rows = case["trace"]
-    assert rows[25]["liveness_reaction"] == "NONE"
-    assert rows[26]["liveness_reaction"] == "SKIP_INFERENCE"
-    assert rows[29]["liveness_reaction"] == "HOLD"
-    assert case["metrics"]["ticks_to_hold"] == 5
-    assert case["metrics"]["ticks_to_fault"] == 31
-    assert case["metrics"]["changed_target_ticks_after_onset"] == 5
-    assert all(r["applied"] == rows[28]["applied"] for r in rows[29:])
+    assert rows[24]["liveness_reaction"] == "NONE"
+    assert rows[25]["liveness_reaction"] == "SKIP_INFERENCE"
+    assert rows[28]["liveness_reaction"] == "HOLD"
+    assert case["metrics"]["ticks_to_hold"] == 4
+    assert case["metrics"]["ticks_to_fault"] == 30
+    assert case["metrics"]["changed_target_ticks_after_onset"] == 4
+    assert all(r["applied"] == rows[27]["applied"] for r in rows[28:])
     assert rows[29]["proposal"] != rows[29]["applied"]
     assert rows[29]["issue_outcome"] == "held"
 
@@ -48,9 +49,9 @@ def test_stopped_camera_uses_real_monitor_and_preserves_blind_motion():
 def test_absent_frame_faults_via_actual_nonfinite_camera_age():
     case = bench().run_case(ROOT, "frame_absent", 24, 72)
     assert case["trace"][24]["camera_age_s"] is None
-    assert case["trace"][25]["liveness_reaction"] == "FAULT"
-    assert case["metrics"]["ticks_to_fault"] == 1
-    assert case["metrics"]["changed_target_ticks_after_onset"] == 1
+    assert case["trace"][24]["liveness_reaction"] == "FAULT"
+    assert case["metrics"]["ticks_to_fault"] == 0
+    assert case["metrics"]["changed_target_ticks_after_onset"] == 0
 
 
 def test_fresh_stamped_frozen_content_remains_visible_as_undetected():
@@ -127,7 +128,7 @@ def test_run_rejects_unknown_fault_and_short_or_invalid_onset():
 def matrix(tmp_path_factory):
     module = bench()
     out = tmp_path_factory.mktemp("fault-matrix") / "bench"
-    report = module.run_bench(ROOT, out, ROOT / "docs/protocols/feed-fault-bench.json")
+    report = module.run_bench(ROOT, out, ROOT / "docs/protocols/feed-fault-bench-v2.json")
     return out, report
 
 
@@ -146,7 +147,7 @@ def test_full_matrix_retains_all_traces_and_reconstructs_every_case(matrix):
     checked = module.verify_bench(out)
     assert checked["cases"] == 175 and checked["ticks"] == 19600
     with pytest.raises(FileExistsError):
-        module.run_bench(ROOT, out, ROOT / "docs/protocols/feed-fault-bench.json")
+        module.run_bench(ROOT, out, ROOT / "docs/protocols/feed-fault-bench-v2.json")
 
 
 def test_trace_byte_edit_is_rejected(matrix, tmp_path):
@@ -193,7 +194,21 @@ def test_rehashed_report_metric_must_reconstruct_from_retained_commands(matrix, 
 
 
 @pytest.mark.parametrize(
-    "edit", ["condition", "fault_active", "diagnostic", "hash_run", "plant", "chunk", "ancestry"]
+    "edit",
+    [
+        "condition",
+        "fault_active",
+        "diagnostic",
+        "hash_run",
+        "plant",
+        "chunk",
+        "ancestry",
+        "camera_age",
+        "monitor_age",
+        "reaction",
+        "clock",
+        "injection",
+    ],
 )
 def test_rehashed_trace_still_requires_identity_diagnostics_and_plant_contract(
     matrix, tmp_path, edit
@@ -208,7 +223,18 @@ def test_rehashed_trace_still_requires_identity_diagnostics_and_plant_contract(
     path = out / case["trace_path"]
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     row = rows[25]
-    if edit == "condition":
+    if edit == "camera_age":
+        row["camera_age_s"] = -1
+    elif edit == "monitor_age":
+        row["monitor_camera_age_s"] = -123
+    elif edit == "reaction":
+        row["liveness_reaction"] = "UNRECOGNIZED"
+    elif edit == "clock":
+        row["clock_ns"] = -1
+    elif edit == "injection":
+        row["frame_hash"] = rows[24]["frame_hash"]
+        row["identical_hash_run"] = rows[24]["identical_hash_run"] + 1
+    elif edit == "condition":
         row["condition"] = "frozen_content"
     elif edit == "fault_active":
         row["fault_active"] = True
@@ -274,3 +300,27 @@ def test_control_capture_matches_direct_production_steps():
         setup.clock.advance()
     recorded = module.run_case(ROOT, "control", 24, 48)
     assert direct == [(r["tick"], r["proposal"], r["applied"]) for r in recorded["trace"]]
+
+
+@pytest.mark.parametrize("field,value", [("scope", "HARDWARE"), ("study_id", "unrelated")])
+def test_rehashed_report_cannot_relabel_the_protocol(matrix, tmp_path, field, value):
+    original, _ = matrix
+    out = tmp_path / "copy"
+    shutil.copytree(original, out)
+    report = json.loads((out / "report.json").read_text())
+    report[field] = value
+    (out / "report.json").write_text(json.dumps(report))
+    _rehash(out, "report.json")
+    with pytest.raises(ValueError, match="report identity"):
+        bench().verify_bench(out)
+
+
+def test_bench_cannot_attribute_execution_to_a_different_checkout(tmp_path):
+    other = tmp_path / "other"
+    for relative in (*bench().CONFIG_PATHS, *bench().SOURCE_PATHS):
+        path = other / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, path)
+    (other / "src/kedalion/bringup/policy_feed.py").write_text("# different source\n")
+    with pytest.raises(ValueError, match="executing checkout"):
+        bench().run_bench(other, tmp_path / "out", ROOT / "docs/protocols/feed-fault-bench-v2.json")

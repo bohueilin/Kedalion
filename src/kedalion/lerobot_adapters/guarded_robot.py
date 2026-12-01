@@ -186,11 +186,15 @@ class GuardedRobot:
             if failed:
                 self._bus_lost = True
                 self._latch("READ_FAIL")
-            # Keep the completed tick's work duration, but count this observation's
-            # read failures now, before dispatch (Table 8e row 6 / Table 5).
+            # Keep the completed tick's work duration, but check this observation's
+            # camera age and read failures before dispatch (Table 8e row 6 / Table 5).
             live_tick = dict(last_tick or current)
             for field in ("read_error", "status_byte", "telemetry"):
                 live_tick[field] = current.get(field)
+            for field in list(live_tick):
+                if field.startswith("t_cam_"):
+                    del live_tick[field]
+            live_tick.update({k: v for k, v in current.items() if k.startswith("t_cam_")})
             last_tick = current
         else:
             live_tick = last_tick
@@ -354,6 +358,9 @@ class GuardedRobot:
             if not self._released and self._release is not None:
                 self._release(state)
                 self._released = True
+            if hasattr(self.inner, "finish_without_action"):
+                self.inner.finish_without_action([*flags, f"TORQUE_OFF_{state}"])
+            self.ticks += 1
             return dict(self._last_sent)  # a Goal_Position write would switch torque on again
         if self._bus_lost:  # Table 8e row 6: zero goal writes after the first failed bus read;
             if state is State.PARKING:  # Table 8b PARK_THEN_RELEASE: HOLD on I/O failure

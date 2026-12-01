@@ -190,6 +190,7 @@ class PolicyFeed:
         *,
         slot_end: SlotEnd = "unreported",
         planned_ticks: int | None = None,
+        sidecar_path: Path | None = None,
     ) -> None:
         """Archive the slot outside the actuation loop, retaining partial attempts."""
         write_chunk_log(
@@ -200,6 +201,7 @@ class PolicyFeed:
             self._selections,
             slot_end,
             planned_ticks,
+            sidecar_path,
         )
 
     def step(
@@ -220,12 +222,14 @@ class PolicyFeed:
         delivery = self.link.take()
         ahead = [] if delivery is None else delivery.actions[max(0, tick - delivery.tick) :]
         if delivery is not None:
+            capture_time = getattr(sidecar, "capture_time_ns", None)
             capture = CapturedDelivery(
                 tick,
                 delivery.tick,
                 delivery.t_start_ns,
                 delivery.t_end_ns,
                 [dict(action) for action in delivery.actions],
+                t_taken_ns=capture_time() if capture_time is not None else None,
             )
             self._deliveries.append(capture)
             if not ahead:

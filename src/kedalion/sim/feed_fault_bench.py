@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import math
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from kedalion.bringup.supervision import Supervisor, SupervisorConfig
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.limiter import LimitsConfig
-from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
+from kedalion.safety.liveness import LivenessConfig, LivenessMonitor, Reaction
 from kedalion.safety.machine import SupervisorMachine
 from kedalion.safety.states import State
 from kedalion.sim.fake_devices import FakeBimanual, FakeBus, FakeCamera
@@ -96,9 +97,10 @@ class TickClock:
 class MovingFollower(FakeBimanual):
     """Immediate target following, with explicit faulty camera publications."""
 
-    def __init__(self, clock: TickClock, condition: str, onset: int):
+    def __init__(self, clock: TickClock, condition: str, onset: int, *, capture_clock=None):
         super().__init__()
         self.clock, self.condition, self.onset = clock, condition, onset
+        self.capture_clock = clock if capture_clock is None else capture_clock
         self.positions = {k: 10.0 if "gripper" in k else 0.0 for k in KEYS}
         self.action_features = dict.fromkeys(KEYS, float)
         self.observation_features = dict(self.action_features)
@@ -113,7 +115,7 @@ class MovingFollower(FakeBimanual):
                 if active and self.condition == "frame_absent":
                     camera.latest_frame = camera.latest_timestamp = None
                 elif not (active and self.condition == "camera_stopped"):
-                    camera.latest_timestamp = self.clock() / 1e9
+                    camera.latest_timestamp = self.capture_clock() / 1e9
                     if not (active and self.condition == "frozen_content"):
                         camera.latest_frame = np.full((8, 8, 3), self.clock.tick % 256, np.uint8)
                 if camera.latest_frame is not None:
@@ -179,6 +181,16 @@ class MovingPolicy:
         return Delivery(source, actions, start, self.clock())
 
 
+class ObservedLivenessMonitor(LivenessMonitor):
+    """Retain the actual input without changing production monitor behavior."""
+
+    last_input = None
+
+    def observe(self, tick):
+        self.last_input = tick
+        return super().observe(tick)
+
+
 @dataclass
 class BenchSession:
     clock: TickClock
@@ -187,10 +199,12 @@ class BenchSession:
     supervisor: Supervisor
     robot: GuardedRobot
     feed: PolicyFeed
-    monitor: LivenessMonitor
+    monitor: ObservedLivenessMonitor
 
 
-def make_session(root: Path, condition: str, onset_tick: int) -> BenchSession:
+def make_session(
+    root: Path, condition: str, onset_tick: int, *, capture_clock=None
+) -> BenchSession:
     """Compose the production path without opening a device, stream, or output file."""
     if condition not in CONDITIONS or type(onset_tick) is not int or onset_tick < 1:
         raise ValueError("unknown condition or invalid onset tick")
@@ -200,12 +214,12 @@ def make_session(root: Path, condition: str, onset_tick: int) -> BenchSession:
     supervisor_cfg = SupervisorConfig.from_yaml(root / "configs/safety/supervisor.yaml")
     block = Block1Config.from_yaml(root / "configs/bringup/block1.yaml")
     clock = TickClock(1_000_000_000 // live.loop_hz)
-    follower = MovingFollower(clock, condition, onset_tick)
+    follower = MovingFollower(clock, condition, onset_tick, capture_clock=capture_clock)
     cfg = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text())
     cfg.pop("schema_version")
-    side = SidecarRobot(follower, **cfg, clock=clock)
+    side = SidecarRobot(follower, **cfg, clock=follower.capture_clock)
     supervisor = Supervisor(SupervisorMachine(State.TELEOP_RECORD), supervisor_cfg, limits, live)
-    monitor = LivenessMonitor(live)
+    monitor = ObservedLivenessMonitor(live)
     robot = GuardedRobot(
         side,
         limits.caps_for_mode("AUTONOMOUS", KEYS),
@@ -290,9 +304,8 @@ def run_case(root: Path, condition: str, onset_tick: int, ticks: int) -> dict:
     if type(ticks) is not int or ticks <= onset_tick:
         raise ValueError("ticks must extend beyond onset")
     session = make_session(root, condition, onset_tick)
-    rows, prior_hash, identical, applied_sources = [], None, 0, []
+    rows, applied_sources = [], []
     for _ in range(ticks):
-        prior_tick = dict(session.side.last_tick or {})
         before = dict(session.follower.positions)
         before_reactions = len(session.supervisor.reactions)
         step = session.feed.step(session.robot)
@@ -300,10 +313,7 @@ def run_case(root: Path, condition: str, onset_tick: int, ticks: int) -> dict:
         if raw is None or raw["tick"] != step.tick:
             raise ValueError("production tick did not retain a completed sidecar observation")
         frame_hash = raw["cam_wrist_left_hash"]
-        identical = identical + 1 if frame_hash is not None and frame_hash == prior_hash else 1
-        if frame_hash is None:
-            identical = 0
-        prior_hash = frame_hash
+        age = session.monitor.last_input.camera_age_s["wrist_left"]
         sources = [asdict(source) for source in step.sources]
         if step.issue_outcome == "sent":
             applied_sources = sources
@@ -317,9 +327,9 @@ def run_case(root: Path, condition: str, onset_tick: int, ticks: int) -> dict:
                 "condition": condition,
                 "fault_active": step.tick >= onset_tick and condition != "control",
                 "camera_age_s": _age(raw),
-                "monitor_camera_age_s": _age(prior_tick or raw),
+                "monitor_camera_age_s": age if math.isfinite(age) else None,
                 "frame_hash": frame_hash,
-                "identical_hash_run": identical,
+                "identical_hash_run": raw["cam_wrist_left_identical_hash_run"],
                 "liveness_reaction": str(session.robot.liveness_reaction),
                 "liveness_reasons": list(session.monitor.reasons),
                 "supervisor_state": str(session.supervisor.state),
@@ -377,6 +387,16 @@ def _aggregate(cases):
 def run_bench(root: Path, output: Path, protocol_path: Path) -> dict:
     """Write the complete preregistered matrix, source snapshots and content manifest."""
     root, output, protocol_path = Path(root), Path(output), Path(protocol_path)
+    if root.resolve() != Path(__file__).resolve().parents[3]:
+        raise ValueError("source root must be the executing checkout")
+    for relative in SOURCE_PATHS:
+        if relative.startswith("src/") and relative.endswith(".py"):
+            module = sys.modules.get(relative[4:-3].replace("/", "."))
+            if (
+                module is not None
+                and Path(module.__file__).resolve() != (root / relative).resolve()
+            ):
+                raise ValueError("imported source is outside the executing checkout")
     protocol_bytes = protocol_path.read_bytes()
     protocol = json.loads(protocol_bytes)
     _check_protocol(protocol)
@@ -396,7 +416,7 @@ def run_bench(root: Path, output: Path, protocol_path: Path) -> dict:
     cases = []
     for condition in CONDITIONS:
         for onset in onsets:
-            case = run_case(root, condition, onset, protocol["ticks_per_case"])
+            case = run_case(output / "inputs", condition, onset, protocol["ticks_per_case"])
             trace = case.pop("trace")
             relative = f"traces/{condition}-{onset:04d}.jsonl"
             write(relative, b"".join(_bytes(row) for row in trace))
@@ -423,6 +443,10 @@ def run_bench(root: Path, output: Path, protocol_path: Path) -> dict:
             "continued component dispatch after HOLD; a rollout slot exits and parks separately",
         ],
     }
+    # Detect edits while the matrix runs; never publish a completed manifest for mixed inputs.
+    for relative in (*CONFIG_PATHS, *SOURCE_PATHS):
+        if _sha(_member(root, relative).read_bytes()) != artifacts[f"inputs/{relative}"]:
+            raise ValueError("source or config changed during the run")
     write("report.json", _bytes(report))
     (output / "manifest.json").write_bytes(_bytes({"schema_version": 1, "sha256": artifacts}))
     return report
@@ -444,6 +468,8 @@ def _check_protocol(protocol):
         or protocol.get("scope") != "SIMULATION_ONLY"
         or protocol.get("conditions") != list(CONDITIONS)
         or protocol.get("config_paths") != list(CONFIG_PATHS)
+        or protocol.get("camera_monitor_input", "previous_completed")
+        not in ("previous_completed", "current_pending")
     ):
         raise ValueError("protocol does not match the implemented component matrix")
     onsets, ticks = protocol.get("onset_ticks"), protocol.get("ticks_per_case")
@@ -458,7 +484,7 @@ def _check_protocol(protocol):
         raise ValueError("protocol needs distinct onset ticks and the minimum coverage")
 
 
-def _validate_trace(rows, case, protocol):
+def _validate_trace(rows, case, protocol, live, side):
     fields = set(protocol["per_tick_fields"]) | {"applied_source_ancestry"}
     prior_hash, identical = None, 0
     for tick, row in enumerate(rows):
@@ -471,6 +497,55 @@ def _validate_trace(rows, case, protocol):
             is not (tick >= case["onset_tick"] and case["condition"] != "control")
         ):
             raise ValueError("trace identity, fault onset or diagnostic coverage mismatch")
+        if row["liveness_reaction"] not in set(Reaction) or row["supervisor_state"] not in set(
+            State
+        ):
+            raise ValueError("unknown liveness reaction or supervisor state")
+        slot_ns = 1_000_000_000 // live["loop_hz"]
+        if type(row["clock_ns"]) is not int or row["clock_ns"] != tick * slot_ns:
+            raise ValueError("trace clock differs from the enrolled deterministic clock")
+        condition, onset = case["condition"], case["onset_tick"]
+
+        def age_at(at, condition=condition, onset=onset, slot_ns=slot_ns):
+            if condition == "frame_absent" and at >= onset:
+                return None
+            camera_tick = min(at, onset - 1) if condition == "camera_stopped" else at
+            # Production camera seconds are converted back to integer nanoseconds.
+            return (at * slot_ns - int((camera_tick * slot_ns / 1e9) * 1e9)) / 1e9
+
+        current = protocol.get("camera_monitor_input") == "current_pending"
+        expected_ages = (age_at(tick), age_at(tick if current else max(0, tick - 1)))
+        for key, expected in zip(
+            ("camera_age_s", "monitor_camera_age_s"), expected_ages, strict=True
+        ):
+            value = row[key]
+            if (expected is None and value is not None) or (
+                expected is not None
+                and (
+                    type(value) not in (int, float)
+                    or not math.isfinite(value)
+                    or not math.isclose(value, expected, rel_tol=0.0, abs_tol=1e-12)
+                )
+            ):
+                raise ValueError("camera age does not match the declared input and fault")
+        if condition == "frame_absent" and tick >= onset:
+            expected_hash = None
+        else:
+            frame_tick = (
+                min(tick, onset - 1) if condition in ("camera_stopped", "frozen_content") else tick
+            )
+            samples = len(range(0, 8, side["frame_hash_stride"])) ** 2 * 3
+            expected_hash = _sha(bytes([frame_tick % 256]) * samples)
+        if row["frame_hash"] != expected_hash:
+            raise ValueError("camera content does not match the declared fault injection")
+        if tick >= onset and condition in ("policy_stall", "policy_death") and row["delivery"]:
+            raise ValueError("policy delivered during the declared unavailable interval")
+        if tick >= onset and condition == "policy_death" and row["requested"]:
+            raise ValueError("dead policy accepted a request")
+        delivery = row["delivery"]
+        if delivery and condition == "refused_chunk" and tick >= onset:
+            if any(a.get("left_shoulder_pan.pos") != 95.0 for a in delivery["actions"]):
+                raise ValueError("refused-chunk injection is missing")
         if row["follower_after"] != row["applied"] or (
             tick and row["follower_before"] != rows[tick - 1]["follower_after"]
         ):
@@ -587,7 +662,15 @@ def verify_bench(directory: Path) -> dict:
         raise ValueError("protocol digest mismatch")
     protocol = json.loads(protocol_bytes)
     _check_protocol(protocol)
+    if (
+        report.get("schema_version") != 1
+        or report.get("scope") != protocol["scope"]
+        or report.get("study_id") != protocol["study_id"]
+    ):
+        raise ValueError("report identity differs from its protocol")
     block = yaml.safe_load(_member(directory, "inputs/configs/bringup/block1.yaml").read_text())
+    live = yaml.safe_load(_member(directory, "inputs/configs/safety/liveness.yaml").read_text())
+    side = yaml.safe_load(_member(directory, "inputs/configs/data/sidecar.yaml").read_text())
     required = {
         "report.json",
         "protocol.json",
@@ -609,7 +692,7 @@ def verify_bench(directory: Path) -> dict:
         rows = [json.loads(line) for line in data.splitlines()]
         if len(rows) != protocol["ticks_per_case"] or len(rows) != case["ticks"]:
             raise ValueError("incomplete tick coverage")
-        _validate_trace(rows, case, protocol)
+        _validate_trace(rows, case, protocol, live, side)
         _validate_queue_trace(rows, block)
         if summarize_trace(rows, case["onset_tick"]) != case["metrics"]:
             raise ValueError("metrics do not reconstruct from trace")
@@ -629,12 +712,17 @@ def verify_bench(directory: Path) -> dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--protocol", type=Path)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--out", type=Path)
     action.add_argument("--verify", type=Path)
     args = parser.parse_args(argv)
     if args.out is not None:
-        run_bench(args.root, args.out, args.root / "docs/protocols/feed-fault-bench.json")
+        run_bench(
+            args.root,
+            args.out,
+            args.protocol or args.root / "docs/protocols/feed-fault-bench-v2.json",
+        )
     print(json.dumps(verify_bench(args.verify or args.out), sort_keys=True))
     return 0
 

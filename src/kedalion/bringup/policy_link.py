@@ -20,6 +20,7 @@ of the self-tests and the tests. No lerobot import here.
 from __future__ import annotations
 
 import importlib
+import math
 import multiprocessing
 import random
 import threading
@@ -152,6 +153,17 @@ class PolicyLink:
         sender.daemon = True
         sender.start()
         return True
+
+    def reply_ready(self, timeout_s: float) -> bool:
+        """Wait off the control clock for the pending pipe to become readable, without taking it."""
+        if type(timeout_s) not in (int, float) or not math.isfinite(timeout_s) or timeout_s < 0:
+            raise ValueError("reply timeout must be finite and nonnegative")
+        if self._in_flight is None:
+            return False
+        try:
+            return self._replies.poll(timeout_s)
+        except OSError:
+            return False
 
     def take(self) -> Delivery | None:
         """The reply to the request in flight, if it has arrived; never blocks."""

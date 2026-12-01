@@ -23,6 +23,9 @@ sync_read. feetech-servo-sdk 1.0.0 GroupSyncRead.rxPacket discards that third re
 LeRobot only checks the communication result. No additional request is sent. A tick retains
 the OR of successful reply error bytes per motor, including replies before a retried partial
 read; the original readRx is restored even when sync_read raises.
+Each camera's identical_hash_run counts consecutive sidecar snapshots with the same sampled
+hash within the current file. An absent frame resets the count to zero. Static scenes and
+unsampled pixel changes can repeat a hash. This diagnostic does not drive a guard reaction.
 Not observable at v0.6.1 and therefore absent: the camera reader thread's full arrival log
 (only the latest frame is kept).
 """
@@ -108,6 +111,7 @@ class SidecarRobot:
         self._timeout_feed_marks: dict[str, Any] | None = None
         self._cam_last: dict[str, int | None] = {}
         self._cam_seq: dict[str, int] = {}
+        self._hash_runs: dict[str, tuple[str | None, int]] = {}
         self._camera_freezes: dict[str, tuple] = {}
         self.last_tick: dict[str, Any] | None = None
         self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
@@ -177,6 +181,7 @@ class SidecarRobot:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._file = Path(path).open("xb")  # noqa: SIM115 (open across ticks; see close_sidecar)
         self._phase, self._episode, self._tick, self._prev_start = phase, episode_index, 0, None
+        self._hash_runs.clear()
 
     def close_sidecar(self) -> None:
         self._timeout_feed_marks = None
@@ -188,6 +193,10 @@ class SidecarRobot:
         """Called by an outer wrapper before send_action: the pre-guard action and flags."""
         self._note_raw = raw
         self._note_flags = list(flags)
+
+    def capture_time_ns(self) -> int:
+        """Sample the same clock as the sidecar's observation and write timestamps."""
+        return self._clock()
 
     def mark(self, **fields: Any) -> None:
         """Add fields to the current tick before it is written (F-05: refill_requested)."""
@@ -246,7 +255,14 @@ class SidecarRobot:
             )
             fields[f"t_cam_{name}"] = stamp_ns
             fields[f"cam_{name}_seq"] = self._cam_seq.get(name, 0)
-            fields[f"cam_{name}_hash"] = None if frame is None else frame_hash(frame, self._stride)
+            digest = None if frame is None else frame_hash(frame, self._stride)
+            previous, count = self._hash_runs.get(name, (None, 0))
+            count = count + 1 if digest == previous else 1
+            if digest is None:
+                count = 0
+            self._hash_runs[name] = digest, count
+            fields[f"cam_{name}_hash"] = digest
+            fields[f"cam_{name}_identical_hash_run"] = count
         fields["t_cam_snapshot"] = self._clock()
         fields["returned_frame_matches_snapshot"] = matches
         return fields

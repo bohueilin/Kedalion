@@ -3,6 +3,7 @@
 # ruff: noqa: F811 -- imported pytest fixtures are also function parameter names
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -23,6 +24,7 @@ def archive(tmp_path, fake_bimanual, policy_fakes, step_clock, blend=(0.3, 0.7))
     path = tmp_path / "rollout_000000.jsonl"
     side.open_sidecar(path, "rollout", 0)
     robot, _, link, feed = session(tmp_path, side, policy_fakes, blend=blend)
+    side._clock = link.clock
     responses = [
         None,
         Delivery(0, chunk([91, 0.1, 2.3, 1.7, 1.5, 0.4]), 4, 6),
@@ -39,7 +41,9 @@ def archive(tmp_path, fake_bimanual, policy_fakes, step_clock, blend=(0.3, 0.7))
         if d is not None:
             assert link.pending[1] == d.tick
             link.pending = None
-        return d
+            origin = d.tick * link.clock.slot
+            return replace(d, t_start_ns=origin + d.t_start_ns, t_end_ns=origin + d.t_end_ns)
+        return None
 
     link.take = take
     steps = run(feed, robot, len(responses))
@@ -139,6 +143,7 @@ def test_failed_bus_poll_preserves_popped_selection_and_records_no_raw_write(
     path = tmp_path / "rollout_000002.jsonl"
     side.open_sidecar(path, "rollout", 2)
     robot, _, _, feed = session(tmp_path, side, policy_fakes)
+    side._clock = feed.link.clock
     run(feed, robot, 2)
     fake_bimanual.left_arm.bus.fail = True
     fake_bimanual.left_arm.bus.retries = 1
@@ -208,6 +213,7 @@ def test_interrupted_slot_keeps_deliveries_after_shutdown(
     chunks = folder / "sidecar/chunks_000000.jsonl"
     side.open_sidecar(sidecar_path, "rollout", 0)
     robot, _, _, feed = session(tmp_path, side, policy_fakes)
+    side._clock = feed.link.clock
     robot.rollout_index = driver.KedalionGuarded(None).rollout_index = 0
     monkeypatch.setattr(driver, "PolicyFeed", lambda *a, **kw: feed)
     monkeypatch.setattr(driver, "Pacer", lambda *_: SimpleNamespace(wait=feed.link.clock.tick))
@@ -230,6 +236,7 @@ def test_interrupted_slot_keeps_deliveries_after_shutdown(
     assert "finished" in calls
     assert chunks.is_file(), "the driver must flush chunk evidence after an interrupted slot"
     assert [r["source_tick"] for r in read_lines(chunks) if r["kind"] == "delivery"] == [0, 12]
+    assert read_lines(chunks)[0]["sidecar_sha256"] == sha256_hex(sidecar_path.read_bytes())
     assert read_lines(chunks)[0]["slot_end"] == "interrupted"
     assert read_lines(chunks)[0]["planned_ticks"] > 14
     assert len(verify_chunk_log(chunks, sidecar_path)) == 14
@@ -379,6 +386,7 @@ def test_camera_read_error_followed_by_unidentified_guard_row_refuses_replay(
     path = tmp_path / "rollout_000000.jsonl"
     side.open_sidecar(path, "rollout", 0)
     robot, _, _, feed = session(tmp_path, side, policy_fakes)
+    side._clock = feed.link.clock
     run(feed, robot, 2)
 
     def missing():
@@ -408,4 +416,195 @@ def test_a_claimed_full_duration_must_cover_all_planned_ticks(
     header.update(slot_end="duration_elapsed", planned_ticks=8)
     chunks.write_bytes(b"".join(canonical_json_line(r) for r in [header, *body]))
     with pytest.raises(ValueError, match="duration|planned"):
+        verify_chunk_log(chunks, side)
+
+
+@pytest.mark.parametrize(
+    "edit", ["initial_key", "initial_value", "held_arm", "held_gripper", "clamp"]
+)
+def test_replayed_issued_goals_agree_with_observation_latch_and_sidecar_clamp(
+    tmp_path, fake_bimanual, policy_fakes, step_clock, edit
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    chunks, side, _, _ = archive(tmp_path, fake_bimanual, policy_fakes, step_clock)
+    rows = read_lines(side)
+    if edit == "initial_key":
+        rows[0]["a_clamped"] = {"left_shoulder_pan.pos": 0}
+    elif edit == "initial_value":
+        rows[0]["a_clamped"]["left_shoulder_pan.pos"] = 4
+    elif edit == "clamp":
+        rows[1]["clamped"] = ["left_shoulder_pan.pos"]
+    else:
+        key = "left_shoulder_pan.pos" if edit == "held_arm" else "left_gripper.pos"
+        rows[5]["a_clamped"][key] = 19.0
+        rows[5]["clamped"] = sorted(
+            k for k, v in rows[5]["a_raw"].items() if v != rows[5]["a_clamped"][k]
+        )
+    side.write_bytes(b"".join(canonical_json_line(r) for r in rows))
+    with pytest.raises(ValueError, match="target|clamp"):
+        verify_chunk_log(chunks, side)
+
+
+@pytest.mark.parametrize("field", ["early", "late", "missing_read_end"])
+def test_delivery_time_is_bounded_by_observed_request_and_arrival(
+    tmp_path, fake_bimanual, policy_fakes, step_clock, field
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    chunks, side, _, _ = archive(tmp_path, fake_bimanual, policy_fakes, step_clock)
+    header, *body = read_lines(chunks)
+    rows = read_lines(side)
+    delivery = body[1]
+    if field == "early":
+        delivery["t_start_ns"] = rows[1]["t_bus_read_end"] - 1
+        delivery["t_end_ns"] = rows[1]["t_bus_read_end"]
+    elif field == "late":
+        delivery["t_end_ns"] = rows[2]["t_send_start"] + 1
+    else:
+        del rows[1]["t_bus_read_end"]
+    data = b"".join(canonical_json_line(r) for r in body)
+    header["body_sha256"] = sha256_hex(data)
+    chunks.write_bytes(canonical_json_line(header) + data)
+    side.write_bytes(b"".join(canonical_json_line(r) for r in rows))
+    with pytest.raises(ValueError, match="timing|timestamp"):
+        verify_chunk_log(chunks, side)
+
+
+def test_terminal_suppressed_write_keeps_a_clock_bound_on_the_delivery(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    side = SidecarRobot(fake_bimanual, 30, 30, [], clock=step_clock)
+    path = tmp_path / "rollout_000001.jsonl"
+    side.open_sidecar(path, "rollout", 1)
+    robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    side._clock = link.clock
+    run(feed, robot, 1)
+    fake_bimanual.obs_error = ConnectionError("fixture lost bus")
+    step = feed.step(robot)
+    side.close_sidecar()
+    chunks = tmp_path / "chunks_000001.jsonl"
+    feed.write_chunk_log(chunks, 1, slot_end="supervisor_stopped", planned_ticks=20)
+    assert step.issue_outcome == "no_write" and step.arrived == 0
+    assert verify_chunk_log(chunks, path)[1] == {}
+    header, delivery, *rest = read_lines(chunks)
+    delivery["t_end_ns"] = link.clock() + 1
+    data = b"".join(canonical_json_line(r) for r in [delivery, *rest])
+    header["body_sha256"] = sha256_hex(data)
+    chunks.write_bytes(canonical_json_line(header) + data)
+    with pytest.raises(ValueError, match="timing|timestamp"):
+        verify_chunk_log(chunks, path)
+
+
+def test_estop_during_feed_tick_retains_no_write_without_issuing_another_goal(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+    from kedalion.safety.states import State
+
+    path = tmp_path / "rollout_000000.jsonl"
+    chunks = tmp_path / "chunks_000000.jsonl"
+    side = SidecarRobot(fake_bimanual, 5, 30, [], clock=step_clock)
+    side.open_sidecar(path, "rollout", 0)
+    cut = False
+    robot, supervisor, link, feed = session(tmp_path, side, policy_fakes, estop_open=lambda: cut)
+    side._clock = link.clock
+    run(feed, robot, 2)
+    before = list(fake_bimanual.sent)
+    cut = True
+    step = feed.step(robot)
+    side.close_sidecar()
+    feed.write_chunk_log(chunks, 0, slot_end="supervisor_stopped", planned_ticks=20)
+    assert supervisor.state is State.E_STOP_ACTIVE and fake_bimanual.sent == before
+    assert step.sources and step.issue_outcome == "no_write"
+    assert robot.ticks == 3 and verify_chunk_log(chunks, path)[2] == {}
+    terminal = read_lines(path)[-1]
+    assert terminal["flags"] == ["TORQUE_OFF_E_STOP_ACTIVE"]
+    assert terminal["t_send_start"] is None and terminal["t_send_end"] is None
+
+
+def test_recorded_pinch_opens_the_jaw_while_the_arm_holds(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+    from kedalion.bringup.pinch import PinchLatch
+    from tests.unit.bringup.test_pinch import MEASURED
+
+    original_read = fake_bimanual.left_arm.bus.sync_read
+
+    def high_current(register, *args, **kwargs):
+        values = original_read(register, *args, **kwargs)
+        if register == "Present_Current":
+            values["gripper"] = 400
+        return values
+
+    fake_bimanual.left_arm.bus.sync_read = high_current
+    side = SidecarRobot(fake_bimanual, 30, 1, ["Present_Current"], clock=step_clock)
+    sidecar = tmp_path / "rollout_000000.jsonl"
+    chunks = tmp_path / "chunks_000000.jsonl"
+    side.open_sidecar(sidecar, "rollout", 0)
+    robot, supervisor, link, feed = session(tmp_path, side, policy_fakes)
+    side._clock = link.clock
+    supervisor.pinch = PinchLatch(MEASURED)
+    closing = [{"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 0.0}] * 25
+    for _ in range(36):
+        feed.step(robot, probe=closing)
+        link.clock.tick()
+        if "PINCH_RELEASE" in side.last_tick["flags"]:
+            break
+    assert "PINCH_RELEASE" in side.last_tick["flags"]
+    assert side.last_tick["a_clamped"] == {"left_shoulder_pan.pos": 0.0, "left_gripper.pos": 30.0}
+    side.close_sidecar()
+    feed.write_chunk_log(chunks, 0)
+    assert verify_chunk_log(chunks, sidecar)[robot.ticks - 1] == closing[0]
+
+
+def test_v1_files_without_receipt_time_use_the_observed_write_bound(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    chunks, side, _, _ = archive(tmp_path, fake_bimanual, policy_fakes, step_clock)
+    header, *body = read_lines(chunks)
+    for row in body:
+        if row["kind"] == "delivery":
+            del row["t_taken_ns"]
+    data = b"".join(canonical_json_line(r) for r in body)
+    header["body_sha256"] = sha256_hex(data)
+    chunks.write_bytes(canonical_json_line(header) + data)
+    assert len(verify_chunk_log(chunks, side)) == 7
+
+
+def test_published_slot_binds_exact_sidecar_bytes_across_same_numbered_sessions(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    old, side, _, feed = archive(tmp_path, fake_bimanual, policy_fakes, step_clock)
+    other = tmp_path / "second-session" / side.name
+    other.parent.mkdir()
+    rows = read_lines(side)
+    rows[-1]["t_send_end"] += 1  # same slot number, proposals, latch and observed outcomes
+    other.write_bytes(b"".join(canonical_json_line(r) for r in rows))
+    assert verify_chunk_log(old, side) == verify_chunk_log(old, other)  # historical unbound pair
+    bound = tmp_path / "bound.jsonl"
+    feed.write_chunk_log(bound, 0, sidecar_path=side)
+    assert read_lines(bound)[0]["sidecar_sha256"] == sha256_hex(side.read_bytes())
+    assert len(verify_chunk_log(bound, side)) == 7
+    with pytest.raises(ValueError, match="sidecar digest"):
+        verify_chunk_log(bound, other)
+
+
+def test_torque_off_evidence_cannot_claim_a_completed_policy_write(
+    tmp_path, fake_bimanual, policy_fakes, step_clock
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    chunks, side, _, _ = archive(tmp_path, fake_bimanual, policy_fakes, step_clock)
+    rows = read_lines(side)
+    rows[1]["flags"].append("TORQUE_OFF_E_STOP_ACTIVE")
+    side.write_bytes(b"".join(canonical_json_line(r) for r in rows))
+    with pytest.raises(ValueError, match="write"):
         verify_chunk_log(chunks, side)

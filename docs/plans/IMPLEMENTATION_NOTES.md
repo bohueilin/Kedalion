@@ -6104,3 +6104,24 @@ immediate-following plant and frame-hash runs, and independently reconstructs me
 excursion uses degrees only; gripper coordinates retain their separate normalized-unit values.
 All post-HOLD ticks are continued component dispatch. The actual rollout slot exits when it
 leaves STREAMING and follows its separate shutdown/PARK path, which this bench does not test.
+
+## December 1 · current camera inputs and bound rollout evidence
+
+The retained v1 matrix exposed a one-tick camera-observation delay. The guard now combines
+current pending camera timestamps with the prior completed loop's duration. Four focused
+regressions passed after the three new camera cases first failed: newly stale and missing
+frames stop the next queued goal, fresh recovery leaves the skip band immediately, and
+completed overruns remain observable. No liveness threshold changed. The v2 protocol was
+committed at `390bef3` before this correction or its comparative run.
+
+Independent review also tightened held-target and clamp attribution, reply timestamp bounds,
+and terminal e-stop no-write coverage. Production chunk logs bind the completed sidecar's
+SHA-256; old unbound logs support reconstruction without that byte-identity claim. A real
+PinchLatch fixture retains its permitted jaw-opening behavior. The sidecar now records each
+camera's consecutive matching sampled hash count, resetting on absence and episode boundaries.
+It remains diagnostic: static scenes and changes outside the sampled pixels can share a hash.
+The focused production set passed 177 tests. The bench now records this production diagnostic
+and the actual monitor input, uses captured configuration bytes, refuses a different execution
+checkout or inputs changed during a run, and validates declared injected content, clocks and
+report identity. Its expanded set passed 30 tests after six additional rejection tests failed.
+The unchanged v1 archive still reconstructs all 175 cases and 19,600 ticks.

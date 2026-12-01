@@ -288,6 +288,7 @@ def main(argv=None) -> int:
                         index,
                         slot_end=slot_end or "unreported",
                         planned_ticks=round(args.episode_time_s * args.fps),
+                        sidecar_path=path.with_name(f"rollout_{index:06d}.jsonl"),
                     )
                 except (OSError, ValueError) as error:
                     archive_failed = True
