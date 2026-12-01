@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from kedalion.bringup.rt_clock import NS_PER_S, Pacer
-from kedalion.bringup.supervision import Level
+from kedalion.bringup.supervision import TORQUE_OFF, Level
 from kedalion.safety.states import State
 
 
@@ -60,3 +60,52 @@ def _park_on_exit(robot, sidecar, supervisor, path: Path, period_s: float, *, no
                     sidecar.close_sidecar()
                 except Exception as error:  # noqa: BLE001 (cleanup must reach the e-stop fallback)
                     print(f"shutdown log close failed: {type(error).__name__}: {error}")
+
+
+@contextmanager
+def cleanup_steps(primary=None):
+    """Attempt independent cleanup and retain the first error with all subsequent diagnostics."""
+    errors = []
+
+    @contextmanager
+    def attempt():
+        try:
+            yield
+        except BaseException as error:
+            errors.append(error)
+
+    yield attempt
+    if errors:
+        first = primary if primary is not None else errors.pop(0)
+        for error in errors:
+            first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
+            for note in getattr(error, "__notes__", ()):
+                first.add_note(note)
+        if primary is None:
+            raise first
+
+
+def confirm_shutdown(robot, link, prompt):
+    """Check completed release or an observed power cut before saving or closing the relay."""
+    if robot.state in TORQUE_OFF and robot.torque_released:
+        return
+    while link.monitor_closed is not False and link.armed:
+        prompt()  # no heartbeat pause while awaiting an operator or D-08 cut
+    robot.check_estop()
+    if link.monitor_closed is not False:
+        relay = link.relay
+        if relay is None or relay[0] != "LATCHED":
+            raise RuntimeError("shutdown unconfirmed: no open monitoring contact or latched relay")
+
+
+def close_partial_followers(inner):
+    """Close open components after confirmed shutdown when BiSOFollower.disconnect refuses."""
+    with cleanup_steps() as attempt:
+        for arm in (inner.left_arm, inner.right_arm):
+            with attempt():
+                if arm.bus.is_connected:
+                    arm.bus.disconnect(disable_torque=False)  # close the port without a motor write
+            for camera in arm.cameras.values():
+                with attempt():
+                    if camera.is_connected:
+                        camera.disconnect()

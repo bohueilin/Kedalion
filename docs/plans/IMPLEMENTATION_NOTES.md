@@ -6250,3 +6250,19 @@ values retain diagnostics from both buses and require the independent cut fallba
 register-state evidence, not a measurement of downstream power or physical stopping. The
 primitive torque-off state restriction is unchanged. Twenty-five parser tests, thirteen
 readback tests and 84 adjacent checks passed (122 selected), with no device access.
+
+## December 1 · recording and SHADOW shutdown order
+
+The recording path shared the PARKED-only shortcut, and its native video context finalized
+before checking release. Recording and SHADOW now run PARK and the shared positive release/cut
+confirmation before exiting that video context or pausing the heartbeat for finalization.
+The original exception type, object and traceback reach the video manager. Later video,
+policy, leader and listener cleanup errors attach to the first failure. An unavailable cut
+confirmation prevents explicit follower/relay closure. On a confirmed cut, partially connected
+followers close their live buses without another motor write and close live cameras and the
+sidecar before the relay. Pre-connect refusal remains distinct from partial connection.
+
+All nine new recording cases failed on the isolated prior revision and passed on the candidate.
+Six recording CLI, 17 PARK/recording, 19 rollout lifecycle, 12 driver and 47 chunk checks also
+passed (110 selected). Fixtures supply the physical contacts and register outcomes. No measured
+stopping distance, power behavior or hardware success follows from these checks.

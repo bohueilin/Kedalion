@@ -66,7 +66,7 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
     monkeypatch.setattr(driver, "SidecarRobot", lambda *_a, **_kw: side)
     fake = MagicMock(cameras=fake_bimanual.cameras, action_features=fake_bimanual.action_features)
     fake.is_connected = False
-    guard = MagicMock(state=None, holding=False, is_connected=False)
+    guard = MagicMock(state=None, holding=False, is_connected=True)
     guard.episode_start_refusal.return_value = None
     monkeypatch.setattr(driver, "GuardedRobot", lambda *_a, **_kw: guard)
     cam = SimpleNamespace(name="wrist_left", fps=30)
@@ -90,7 +90,7 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
         ),
         "build_configs": lambda *_: (None, None),
         "calibration_snapshot": lambda *_: {"kd_follower_left": DIGEST},
-        "heartbeat": lambda *_: MagicMock(paused=nullcontext),
+        "heartbeat": lambda *_: MagicMock(paused=nullcontext, monitor_closed=False, armed=False),
         "restore_registers": MagicMock(),
         "apply_timeouts": MagicMock(),
         "ready_guards": MagicMock(),

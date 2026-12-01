@@ -60,6 +60,7 @@ import json
 import os
 import time
 from collections.abc import Mapping
+from contextlib import ExitStack
 from pathlib import Path
 
 import yaml
@@ -88,7 +89,7 @@ from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.shadow import shadow_record
 from kedalion.bringup.storage import load_recording_config
-from kedalion.bringup.supervision import TORQUE_OFF, SupervisorConfig
+from kedalion.bringup.supervision import SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes, canonical_json_line, sha256_hex
 from kedalion.exit_criteria import exit_record_path, load_exit_record
 from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
@@ -107,7 +108,12 @@ from kedalion.lerobot_adapters.guarded_session import (
 from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
 from kedalion.lerobot_adapters.provenance import validate_authorization, write_session_provenance
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
-from kedalion.lerobot_adapters.session_end import _park_on_exit
+from kedalion.lerobot_adapters.session_end import (
+    _park_on_exit,
+    cleanup_steps,
+    close_partial_followers,
+    confirm_shutdown,
+)
 from kedalion.lerobot_adapters.shadow_tap import ShadowTap
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
@@ -399,10 +405,12 @@ def main(argv=None) -> int:
     ledger = session / "gate1_ledger.jsonl"
     cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
     dataset_calibration = _present(calibration_snapshot(cal_root, rig))  # this session's epoch
-    listener = link = supervisor = None
+    listener = link = supervisor = video = primary_error = None
+    follower_connect_attempted = False
     try:
         link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
         teleop.connect()
+        follower_connect_attempted = True
         loop_robot.connect(calibrate=False)
         apply_timeouts(root, inner)
         restore_registers(root, inner, "TELEOP", session / "registers" / f"{stamp}.json")
@@ -450,7 +458,11 @@ def main(argv=None) -> int:
         if dataset is not None:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()
-        with VideoEncodingManager(dataset) if dataset is not None else _null():
+        # Transfer the video context so its exit (which finalizes encoding) follows confirmed shutdown.
+        with ExitStack() as opened:
+            if dataset is not None:
+                opened.enter_context(VideoEncodingManager(dataset))
+                video = opened.pop_all()
             saved, attempt = 0, 1
             while saved < args.episodes and not events["stop_recording"]:
                 k = dataset.num_episodes if dataset is not None else saved
@@ -559,41 +571,48 @@ def main(argv=None) -> int:
                         )
                         print(f"episode {k}: Gate 1 {verdict}")
                 saved, attempt = saved + 1, 1
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
-        try:
-            shutdown_log = session / "sidecar" / f"shutdown_{stamp}.jsonl"
-            with _park_on_exit(robot, sidecar, supervisor, shutdown_log, 1.0 / recording.fps):
-                with link.paused() if link is not None else _null():
+        with cleanup_steps(primary_error) as attempt:
+            with attempt():
+                shutdown_log = session / "sidecar" / f"shutdown_{stamp}.jsonl"
+                with _park_on_exit(robot, sidecar, supervisor, shutdown_log, 1.0 / recording.fps):
                     sidecar.close_sidecar()
-                    if dataset is not None:
-                        dataset.finalize()
-        finally:
-            # Table 8c: torque off only in PARKED, IDLE (machine not started) or E_STOP_ACTIVE
-            holding = robot.state is not None and robot.state not in TORQUE_OFF
-            if holding:  # PARK did not complete: require the e-stop before closing the heartbeat
-                # Outside the pause: unanswered, the beat stops after the Table 8b HOLD bound and
-                # the D-08 relay opens; Enter alone never disconnects a holding follower.
-                while link.monitor_closed is not False and link.armed:
-                    input(
-                        "Followers are holding. Supervising human: press the e-stop now "
-                        "(E_STOP_ACTIVE; Table 8b class D onto the padded table); "
-                        "hands stay out of "
-                        "both envelopes (S4). Then press Enter to disconnect: "
-                    )
-                robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
-            if policy is not None:  # a dead child ends the tap's waiting worker (ShadowTap.join)
-                policy.close()
-            if loop_robot.is_connected:
-                try:
-                    loop_robot.disconnect()
-                except ConnectionError as error:  # after the e-stop the servos no longer answer
-                    print(f"disconnect after the e-stop: {error}")
-            if teleop.is_connected:
-                teleop.disconnect()
-            if link is not None:
-                link.close()
-            if listener is not None:
-                listener.stop()
+            confirmed = False
+            with attempt():
+                if follower_connect_attempted:
+                    confirm_shutdown(robot, link, _cut_prompt)
+                confirmed = True
+            with attempt():
+                if policy is not None:  # release a ShadowTap worker waiting on the policy
+                    policy.close()
+            if confirmed:
+                with attempt(), link.paused() if link is not None else _null():
+                    if video is not None:
+                        kind = type(primary_error) if primary_error is not None else None
+                        tb = primary_error.__traceback__ if primary_error is not None else None
+                        video.__exit__(kind, primary_error, tb)
+                    elif dataset is not None:
+                        dataset.finalize()  # startup failure before opening the video context
+                with attempt():
+                    if loop_robot.is_connected:
+                        try:
+                            loop_robot.disconnect()
+                        except ConnectionError as error:  # followers may no longer answer
+                            print(f"disconnect after the e-stop: {error}")
+                    elif follower_connect_attempted:
+                        close_partial_followers(inner)
+            with attempt():
+                if teleop.is_connected:
+                    teleop.disconnect()
+            with attempt():
+                if link is not None and confirmed:
+                    link.close()
+            with attempt():
+                if listener is not None:
+                    listener.stop()
     if dataset is not None:
         # LeRobot counts persisted frames. A normal first-episode refusal has no ledger yet.
         print(
@@ -611,6 +630,14 @@ def main(argv=None) -> int:
         divergence = record["divergence"].items()
         print({h: {k: v["p99"] for k, v in keys.items()} for h, keys in divergence})
     return 0
+
+
+def _cut_prompt():
+    input(
+        "Followers are holding. Supervising human: press the e-stop now "
+        "(E_STOP_ACTIVE; Table 8b class D onto the padded table); "
+        "hands stay out of both envelopes (S4). Then press Enter to disconnect: "
+    )
 
 
 class _null:

@@ -32,7 +32,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +43,12 @@ from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
 from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
 from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
-from kedalion.lerobot_adapters.session_end import _park_on_exit
+from kedalion.lerobot_adapters.session_end import (
+    _park_on_exit,
+    cleanup_steps,
+    close_partial_followers,
+    confirm_shutdown,
+)
 
 ACT = "kedalion.lerobot_adapters.act_policy:act_chunks"
 
@@ -110,86 +114,64 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
     return run
 
 
-def _confirm_shutdown(robot: Any) -> None:
-    """Return after release completed or an independent monitor reported a power cut."""
-    if robot.state is None and not robot.is_connected and not robot.connect_attempted:
-        return
-    if robot.state in TORQUE_OFF and robot.torque_released:
-        return
-    # The heartbeat stays unpaused while waiting for the operator or the D-08 relay.
-    if robot.link.monitor_closed is not False and robot.link.armed:
-        with (
-            open("/dev/tty", "a", encoding="utf-8") as out,
-            open("/dev/tty", encoding="utf-8") as tty,
-        ):
-            while robot.link.monitor_closed is not False and robot.link.armed:
-                out.write(
-                    "Followers are holding. Supervising human: press the e-stop now "
-                    "(E_STOP_ACTIVE; Table 8b class D onto the padded table); hands stay out of "
-                    "both envelopes (S4). Then press Enter: "
-                )
-                out.flush()
-                if tty.readline() == "":
-                    raise EOFError("operator terminal closed before shutdown confirmation")
-    robot.check_estop()  # the monitoring contact logs the cut (Table 8b CUT)
-    if robot.link.monitor_closed is not False:
-        relay = robot.link.relay
-        if relay is None or relay[0] != "LATCHED":
-            raise RuntimeError("shutdown unconfirmed: no open monitoring contact or latched relay")
+def _cut_prompt() -> None:
+    # eval_cli redirects worker stdout into a blinded slot log.
+    with open("/dev/tty", "a", encoding="utf-8") as out, open("/dev/tty", encoding="utf-8") as tty:
+        out.write(
+            "Followers are holding. Supervising human: press the e-stop now "
+            "(E_STOP_ACTIVE; Table 8b class D onto the padded table); hands stay out of "
+            "both envelopes (S4). Then press Enter: "
+        )
+        out.flush()
+        if tty.readline() == "":
+            raise EOFError("operator terminal closed before shutdown confirmation")
 
 
 def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
     """Complete independent cleanup and report its first error with any later failures."""
-    errors: list[BaseException] = []
-
-    @contextmanager
-    def attempt():
-        try:
-            yield
-        except BaseException as error:  # includes an operator interruption during cleanup
-            errors.append(error)
-
-    with attempt():
-        if policy is not None:
-            policy.close()
-    with attempt():
-        if (
-            robot.is_connected
-            and robot.state not in TORQUE_OFF
-            and not getattr(robot, "session_end_park_attempted", False)
-        ):
-            supervisor = robot.supervisor
-            period = 1.0 / supervisor.liveness.loop_hz if supervisor is not None else 0.0
-            path = (
-                Path(robot.config.session_dir)
-                / "sidecar"
-                / (f"shutdown_{robot.rollout_index:06d}.jsonl")
-            )
-            with _park_on_exit(
-                robot, robot.inner, supervisor, path, period, notice=_operator_notice
-            ):
-                pass
-    confirmed = False
-    with attempt():
-        _confirm_shutdown(robot)
-        confirmed = True
-    if confirmed:
-        with attempt(), robot.link.paused():
-            with attempt():
-                if dataset.has_pending_frames():
-                    dataset.save_episode()
-            with attempt():
-                dataset.finalize()
+    with cleanup_steps() as attempt:
         with attempt():
-            if robot.is_connected:
-                robot.disconnect()  # closes the MCU link
-            else:
-                robot.link.close()
-    if errors:
-        first, *later = errors
-        for error in later:
-            first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
-        raise first
+            if policy is not None:
+                policy.close()
+        with attempt():
+            if (
+                robot.is_connected
+                and robot.state not in TORQUE_OFF
+                and not getattr(robot, "session_end_park_attempted", False)
+            ):
+                supervisor = robot.supervisor
+                period = 1.0 / supervisor.liveness.loop_hz if supervisor is not None else 0.0
+                path = (
+                    Path(robot.config.session_dir)
+                    / "sidecar"
+                    / (f"shutdown_{robot.rollout_index:06d}.jsonl")
+                )
+                with _park_on_exit(
+                    robot, robot.inner, supervisor, path, period, notice=_operator_notice
+                ):
+                    pass
+        confirmed = False
+        with attempt():
+            if robot.state is not None or robot.is_connected or robot.connect_attempted:
+                confirm_shutdown(robot, robot.link, _cut_prompt)
+            confirmed = True
+        if confirmed:
+            with attempt(), robot.link.paused():
+                with attempt():
+                    if dataset.has_pending_frames():
+                        dataset.save_episode()
+                with attempt():
+                    dataset.finalize()
+            with attempt():
+                if robot.is_connected:
+                    robot.disconnect()  # closes the MCU link
+                else:
+                    with attempt():
+                        robot.inner.close_sidecar()
+                    if robot.connect_attempted:
+                        with attempt():
+                            close_partial_followers(robot.inner.inner)
+                    robot.link.close()
 
 
 def _prepare_episode(robot: Any, telemetry_period_s: float) -> None:

@@ -351,7 +351,17 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
     fake_bimanual.is_connected = False
     fake_bimanual.left_arm.is_connected = False
 
+    for arm in (fake_bimanual.left_arm, fake_bimanual.right_arm):
+        arm.bus.is_connected = False
+        arm.cameras = {}
+    camera = SimpleNamespace(is_connected=False, disconnect=lambda: calls.append("camera.close"))
+    fake_bimanual.left_arm.cameras["first"] = camera
+    fake_bimanual.left_arm.bus.disconnect = lambda disable_torque: calls.append(
+        ("bus.close", disable_torque)
+    )
+
     def connect(calibrate):
+        fake_bimanual.left_arm.bus.is_connected = camera.is_connected = True
         fake_bimanual.left_arm.is_connected = True
         calls.append("left.connect")
         raise ConnectionError("right follower failed")
@@ -432,7 +442,16 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
                 assert calls == ["left.connect", "policy.close"]
                 assert "shutdown unconfirmed" in " ".join(exc.value.__notes__)
             else:
-                assert calls == ["left.connect", "policy.close", "finalize", "relay.close"]
+                assert calls == [
+                    "left.connect",
+                    "policy.close",
+                    "finalize",
+                    ("bus.close", False),
+                    "camera.close",
+                    "relay.close",
+                ]
+                assert robots[0].inner._file is None
+
         if scenario in {"policy_refused", "energize_refused"}:
             assert calls == ["policy.close", "finalize", "relay.close"]
         assert robots[0].connect_attempted is scenario.startswith("partial_")
