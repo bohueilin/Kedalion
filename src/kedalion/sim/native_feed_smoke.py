@@ -14,6 +14,7 @@ from pathlib import Path
 from kedalion.bringup.chunk_provenance import verify_chunk_log
 from kedalion.bringup.policy_link import PolicyLink
 from kedalion.evidence.canonical import canonical_digest, canonical_json_line, strict_json_loads
+from kedalion.lerobot_adapters.native_feed_fixture import write_cpu_feed_fixture
 from kedalion.lerobot_adapters.policy_payload import observation_payload
 from kedalion.sim.feed_fault_bench import KEYS, make_session
 
@@ -39,52 +40,6 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _fixture(dest):
-    import torch
-    from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
-    from lerobot.policies.act import ACTConfig, ACTPolicy
-    from lerobot.policies.factory import make_pre_post_processors
-
-    torch.manual_seed(SEED)
-    torch.set_num_threads(1)
-    inputs = {"observation.state": PolicyFeature(FeatureType.STATE, (12,))}
-    inputs.update(
-        {"observation.images." + k: PolicyFeature(FeatureType.VISUAL, (3, 8, 8)) for k in CAMERAS}
-    )
-    cfg = ACTConfig(
-        device="cpu",
-        push_to_hub=False,
-        pretrained_backbone_weights=None,
-        chunk_size=50,
-        n_action_steps=25,
-        input_features=inputs,
-        output_features={"action": PolicyFeature(FeatureType.ACTION, (12,))},
-        dim_model=32,
-        n_heads=4,
-        dim_feedforward=64,
-        n_encoder_layers=1,
-        n_decoder_layers=1,
-        use_vae=False,
-        dropout=0.0,
-        normalization_mapping={
-            "STATE": NormalizationMode.IDENTITY,
-            "VISUAL": NormalizationMode.IDENTITY,
-            "ACTION": NormalizationMode.MEAN_STD,
-        },
-    )
-    # An explicit reference pose and unit scales define fixture output units. No training data.
-    stats = {
-        "action": {
-            "mean": torch.tensor([10.0 if "gripper" in k else 0.0 for k in KEYS]),
-            "std": torch.ones(len(KEYS)),
-        }
-    }
-    ACTPolicy(cfg).save_pretrained(dest)
-    pre, post = make_pre_post_processors(cfg, dataset_stats=stats)
-    pre.save_pretrained(dest)
-    post.save_pretrained(dest)
-
-
 def check_ready(ready, digest, n):
     if (
         ready.get("parameter_devices") != ["cpu"]
@@ -108,7 +63,7 @@ def run(root: Path, out: Path):
     out.mkdir(parents=True, exist_ok=False)
     os.environ.update(HF_HUB_OFFLINE="1", HF_DATASETS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     ckpt = out / "checkpoint"
-    _fixture(ckpt)
+    write_cpu_feed_fixture(ckpt, seed=SEED, action_names=KEYS, cameras=CAMERAS)
     session = make_session(root, "control", 1, capture_clock=time.perf_counter_ns)
     session.follower.observation_features.update(dict.fromkeys(CAMERAS, (8, 8, 3)))
     session.feed.payload = observation_payload(session.follower)

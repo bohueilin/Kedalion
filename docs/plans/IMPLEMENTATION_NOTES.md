@@ -6205,3 +6205,13 @@ A read-only connection-attempt marker now distinguishes this from a true pre-con
 Unknown power after partial connection retains the original error and relay handle. Positive
 cut observation permits cleanup. The 19 lifecycle, 11 guarded-device and 12 driver tests passed;
 policy mismatch and authorization denial before connection still keep their original behavior.
+
+## December 1 · full-suite boundary correction
+
+The first locked core check at `234887a` passed 3,778 tests, skipped 16 and deselected 2,
+with one failure: the native fixture's optional LeRobot imports were outside the designated
+adapter layer. Ruff, format, diff and both tree/history public-text checks passed. The fixture
+authoring function was moved into `lerobot_adapters/native_feed_fixture.py`; the protected
+boundary test was unchanged. The original AST assertion and an isolated import blocker over
+all 274 current core modules passed. Native smoke core checks passed 17 with one optional
+native skip. The complete suite will be rerun on the integrated revision.
