@@ -27,15 +27,35 @@ import threading
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 HEARTBEAT = b"HB\n"
 HEARTBEAT_STOP = b"HB,STOP\n"
 ARMED_STATES = ("ARMED", "RUNNING")  # relay closed (hardware/mcu/hbrelay.py)
+RELAY_REPORTS = {
+    ("LATCHED", "BOOT"),
+    ("LATCHED", "STOP"),
+    ("LATCHED", "CONTACT"),
+    ("LATCHED", "TIMEOUT"),
+    ("ARMED", "ARM"),
+    ("RUNNING", "HB"),
+}
 NS_PER_S = 1_000_000_000  # unit conversion
 
 
 def _fields(line: bytes) -> list[str]:
-    return line.decode("ascii", "replace").strip().split(",")
+    fields = line.removesuffix(b"\n").removesuffix(b"\r").decode("ascii", "replace").split(",")
+    # A partial read identifies the channel but cannot confirm a contact or relay state.
+    return fields if line.endswith(b"\n") else fields[:1]
+
+
+def _relay_report(fields: list[str]) -> tuple[str, str] | None:
+    if fields[0] != "R" or len(fields) not in (3, 4):
+        return None
+    if len(fields) == 4 and fields[3] not in ("ARM", "?"):
+        return None
+    report = (fields[1], fields[2])
+    return report if report in RELAY_REPORTS else None
 
 
 def arm(serial) -> tuple[str, str]:
@@ -45,7 +65,15 @@ def arm(serial) -> tuple[str, str]:
     while True:
         fields = _fields(serial.readline())
         if len(fields) == 4 and fields[0] == "R" and fields[3] == "ARM":
-            return fields[1], fields[2]
+            reply = _relay_report(fields)
+            if reply is not None:
+                return reply
+
+
+class _Signals(NamedTuple):
+    monitor_closed: bool | None = None
+    pedal_held: bool = False
+    relay: tuple[str, str] | None = None
 
 
 class McuLink:
@@ -60,9 +88,7 @@ class McuLink:
         self._stale_ns = round(stale_s * NS_PER_S)
         self._asked: str | None = None
         self._reply: tuple[str, str] | None = None
-        self.monitor_closed: bool | None = None
-        self.pedal_held = False  # False until the first EN,1 line
-        self.relay: tuple[str, str] | None = None  # (state, reason) of the last R line
+        self._signals = _Signals()
         self.relay_log: list[tuple[int, str, str]] = []  # (perf_counter_ns, state, reason)
         self.last_beat_ns: int | None = None  # perf_counter_ns just before the last HB write
         threading.Thread(target=self._read, daemon=True).start()
@@ -70,8 +96,21 @@ class McuLink:
         self._beater.start()
 
     @property
+    def monitor_closed(self) -> bool | None:
+        return self._signals.monitor_closed
+
+    @property
+    def pedal_held(self) -> bool:
+        return self._signals.pedal_held
+
+    @property
+    def relay(self) -> tuple[str, str] | None:
+        return self._signals.relay
+
+    @property
     def armed(self) -> bool:
-        return self.relay is not None and self.relay[0] in ARMED_STATES
+        relay = self.relay
+        return relay is not None and relay[0] in ARMED_STATES
 
     def feed(self) -> None:
         """Loop progress: GuardedRobot calls it every tick."""
@@ -100,18 +139,37 @@ class McuLink:
 
     def _read(self) -> None:
         while True:  # blocking reads; the daemon thread ends with the process
-            line = self._serial.readline()
-            if not line and self._closed.is_set():
-                return
+            try:
+                line = self._serial.readline()
+            except OSError:
+                break
+            if not line:
+                if self._closed.is_set():
+                    return
+                if self._serial.timeout is not None:
+                    continue  # pyserial read timeout, no message arrived
+                break  # EOF on the blocking serial connection
             fields = _fields(line)
-            if len(fields) == 4 and fields[0] == "M" and fields[2] == "EN":
-                self.monitor_closed, self.pedal_held = fields[1] == "1", fields[3] == "1"
-            elif len(fields) in (3, 4) and fields[0] == "R":
-                self.relay = (fields[1], fields[2])
-                self.relay_log.append((time.perf_counter_ns(), fields[1], fields[2]))
+            if fields[0] == "M":
+                match fields:
+                    case ["M", ("0" | "1") as contact, "EN", ("0" | "1") as pedal]:
+                        self._signals = _Signals(contact == "1", pedal == "1", self.relay)
+                    case _:
+                        self._signals = _Signals(relay=self.relay)
+            elif fields[0] == "R":
+                report = _relay_report(fields)
+                self._signals = self._signals._replace(relay=report)
+                if report is not None:
+                    self.relay_log.append((time.perf_counter_ns(), *report))
                 if len(fields) == 4 and fields[3] == self._asked:
-                    self._reply = self.relay
+                    self._reply = report
                     self._answered.set()
+            else:
+                # Neither channel is identifiable, so neither cached report can confirm a cut.
+                self._signals = _Signals()
+        self._signals = _Signals()
+        self._reply = None
+        self._answered.set()
 
     def _beat(self, period_s: float) -> None:
         while not self._stop.wait(period_s):

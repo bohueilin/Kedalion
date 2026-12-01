@@ -56,7 +56,7 @@ from kedalion.safety.liveness import LivenessConfig
 from kedalion.safety.machine import SupervisorMachine
 from kedalion.safety.registers import RegisterManifest, load_write_policy
 from kedalion.safety.states import State
-from kedalion.safety.stop_actions import release
+from kedalion.safety.stop_actions import TorqueOffRefused, release
 
 FOLLOWERS = {"left": "follower_left", "right": "follower_right"}  # G5 bus names (ports.yaml)
 REGISTERS = "configs/safety/registers.yaml"
@@ -161,11 +161,35 @@ def mode_writer(root: Path, robot: Any) -> Callable[[str], None]:
 
 
 def releaser(robot: Any) -> Callable[[State], None]:
-    """GuardedRobot release: G5's torque off on each follower bus (only in PARKED/IDLE/E_STOP)."""
+    """Release both followers and confirm every named Torque_Enable register reads zero."""
 
     def release_all(state: State) -> None:
-        for bus in follower_buses(robot).values():
-            release(LeRobotMotorBus(bus), list(SO101_MOTORS), state)
+        buses = {name: LeRobotMotorBus(bus) for name, bus in follower_buses(robot).items()}
+        if set(buses) != set(FOLLOWERS.values()):
+            raise RuntimeError("torque release unconfirmed: both follower buses are required")
+        motors = list(SO101_MOTORS)
+        expected = dict.fromkeys(motors, 0)
+        failures = []
+        # Sync writes have no per-motor acknowledgement. Disable both arms before reading either.
+        for name, bus in buses.items():
+            try:
+                release(bus, motors, state)
+            except TorqueOffRefused:
+                raise
+            except Exception as error:  # noqa: BLE001 (still attempt the other bus)
+                failures.append(f"{name} write: {type(error).__name__}: {error}")
+        for name, bus in buses.items():
+            try:
+                observed = bus.sync_read("Torque_Enable", motors)
+            except Exception as error:  # noqa: BLE001 (retain both bus outcomes)
+                failures.append(f"{name} read: {type(error).__name__}: {error}")
+            else:
+                if observed != expected:
+                    failures.append(
+                        f"{name} expected six zero Torque_Enable registers, got {observed}"
+                    )
+        if failures:
+            raise RuntimeError("torque release unconfirmed: " + ", ".join(failures))
 
     return release_all
 

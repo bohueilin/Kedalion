@@ -6232,3 +6232,21 @@ No new writes occur within control ticks. Producer and adjacent tests passed 95 
 four full launcher/worker lifecycle cases verified matching SHA-256 values for the observed
 rollout, chunks, PARK and transitions. Portable copy/replay is the next separate step; this
 producer alone is external-file custody and confers no launch or grading authority.
+
+## December 1 · explicit monitoring inputs and torque register readback
+
+The MCU parser previously converted any contact token other than `1` to an open contact.
+It now accepts only complete protocol frames and explicit input bits. Malformed contact or
+pedal reports clear the pair to unknown/disabled, including after an earlier open report.
+Invalid relay reports revoke cached relay state. Unknown/garbled channels, blocking-read EOF
+and read errors invalidate both caches. A finite-timeout empty read remains a timeout because
+the reference firmware publishes inputs on change. Valid behavior remains covered with the
+reference firmware through fake serial; no firmware or protocol threshold was changed.
+
+A successful sync-write call alone has no per-motor acknowledgement. The production release
+callback now attempts disable writes on both follower buses before reading either, and returns
+only when all twelve named Torque_Enable registers read zero. Errors or missing/mismatched
+values retain diagnostics from both buses and require the independent cut fallback. This is
+register-state evidence, not a measurement of downstream power or physical stopping. The
+primitive torque-off state restriction is unchanged. Twenty-five parser tests, thirteen
+readback tests and 84 adjacent checks passed (122 selected), with no device access.

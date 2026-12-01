@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from kedalion.hardware.mcu import McuLink, arm
 
 REPO = Path(__file__).resolve().parents[3]
@@ -22,6 +24,8 @@ class Wire:
     """Fake serial port: host writes go into hbrelay.Relay and its lines come back. readline()
     runs the firmware's timer check and returns b"" after 10 ms without a line, as pyserial
     does with a read timeout."""
+
+    timeout = 0.01  # pyserial returns an empty read when this configured timeout expires
 
     def __init__(self, timeout_ms):
         self.fw = hbrelay().Relay(timeout_ms)
@@ -96,3 +100,110 @@ def test_the_contact_reaches_the_host_and_only_arm_closes_the_relay_again():
     assert link.request("ARM", 5.0) == ("ARMED", "ARM")
     until(lambda: link.relay == ("RUNNING", "HB"))
     link.close()
+
+
+@pytest.mark.parametrize("prior", ["0", "1"])
+@pytest.mark.parametrize(
+    "bad", [b"M,?,EN,1\n", b"M,0,EN,?\n", b"M,0,OTHER,1\n", b"M,0,EN\n", b"M,0,EN,1"]
+)
+def test_invalid_monitor_report_cannot_confirm_contact_or_enable_pedal(prior, bad):
+    wire = Wire(timeout_ms=10_000)
+    link = McuLink("fake", 1.0, stale_s=60.0, serial=wire)
+    try:
+        wire.lines.put(f"M,{prior},EN,1\n".encode())
+        until(lambda: link.pedal_held)
+        wire.lines.put(bad)
+        # The subsequent valid R report proves the reader has consumed the malformed M.
+        wire.lines.put(b"R,RUNNING,HB\n")
+        until(lambda: link.armed)
+        assert link.monitor_closed is None
+        assert not link.pedal_held
+    finally:
+        link.close()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"R,LATCHED,typo\n",
+        b"R,ARMED,HB\n",
+        b"R,UNKNOWN,BOOT\n",
+        b"R,LATCHED,CONTACT,junk\n",
+        b"R,LATCHED\n",
+        b"R,LATCHED,CONTACT",
+    ],
+)
+def test_invalid_relay_report_revokes_cached_cut_without_fabricating_an_armed_state(bad):
+    wire = Wire(timeout_ms=10_000)
+    link = McuLink("fake", 1.0, stale_s=60.0, serial=wire)
+    try:
+        until(lambda: link.relay == ("LATCHED", "BOOT"))
+        wire.lines.put(bad)
+        wire.lines.put(b"M,1,EN,1\n")
+        until(lambda: link.pedal_held)
+        assert link.relay is None and not link.armed
+        assert [row[1:] for row in link.relay_log] == [("LATCHED", "BOOT")]
+    finally:
+        link.close()
+
+
+def test_corrupt_arm_reply_cannot_confirm_a_successful_arm():
+    wire = Wire(timeout_ms=10_000)
+    wire.lines.put(b"R,ARMED,TYPO,ARM\n")
+    assert arm(wire) == ("ARMED", "ARM")
+
+
+def test_reader_transport_loss_invalidates_last_known_contact_and_relay():
+    class LostWire(Wire):
+        def readline(self):
+            data = super().readline()
+            if data == b"disconnect":
+                raise OSError("fake serial transport lost")
+            return data
+
+    wire = LostWire(timeout_ms=10_000)
+    link = McuLink("fake", 1.0, stale_s=60.0, serial=wire)
+    try:
+        wire.lines.put(b"M,0,EN,1\n")
+        until(lambda: link.monitor_closed is False and link.relay == ("LATCHED", "BOOT"))
+        wire.lines.put(b"disconnect")
+        until(lambda: link.monitor_closed is None and link.relay is None, wait_s=0.5)
+        assert not link.pedal_held and not link.armed
+    finally:
+        link.close()
+
+
+@pytest.mark.parametrize("bad", [b"X,0,EN,1\n", b"\xff,BOGUS\n", b"\n"])
+def test_unknown_protocol_line_revokes_both_sources_of_cut_evidence(bad):
+    wire = Wire(timeout_ms=10_000)
+    link = McuLink("fake", 1.0, stale_s=60.0, serial=wire)
+    try:
+        wire.lines.put(b"M,0,EN,1\n")
+        until(lambda: link.monitor_closed is False and link.relay == ("LATCHED", "BOOT"))
+        wire.lines.put(bad)
+        until(lambda: link.monitor_closed is None and link.relay is None, wait_s=0.5)
+        assert not link.pedal_held
+        wire.lines.put(b"M,1,EN,1\n")
+        until(lambda: link.monitor_closed is True and link.pedal_held)
+        assert link.relay is None
+    finally:
+        link.close()
+
+
+def test_blocking_serial_eof_revokes_previous_cut_but_timed_empty_read_is_idle():
+    wire = Wire(timeout_ms=10_000)
+    link = McuLink("fake", 1.0, stale_s=60.0, serial=wire)
+    try:
+        wire.lines.put(b"M,0,EN,1\n")
+        until(lambda: link.monitor_closed is False and link.relay == ("LATCHED", "BOOT"))
+        # Two empty reads at a finite timeout must not invent a monitoring transition.
+        wire.lines.put(b"")
+        wire.lines.put(b"")
+        wire.lines.put(b"M,0,EN,0\n")
+        until(lambda: not link.pedal_held)
+        assert link.monitor_closed is False and link.relay == ("LATCHED", "BOOT")
+        wire.timeout = None
+        wire.lines.put(b"")
+        until(lambda: link.monitor_closed is None and link.relay is None, wait_s=0.5)
+    finally:
+        link.close()
