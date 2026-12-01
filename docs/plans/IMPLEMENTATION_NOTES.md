@@ -6178,3 +6178,23 @@ checks passed, as did six Chromium tests and nine cases each in Firefox and WebK
 static/JavaScript views, phone/desktop layouts and altered queue data. Screenshots were
 inspected at 360 and 1280 pixels; the original 812-pixel phone coverage gate remains satisfied.
 These are rendering and program checks. Human hallway sessions remain unobserved.
+
+## December 1 · full slot cleanup and observed torque release
+
+A separate fake-device lifecycle harness calls the launcher, actual worker slot, production
+feed and guard, session-end PARK, finalizers and launcher record. The first chunk commits;
+the source-12 refill is refused at tick 13 while an older proposal remains queued. The slot
+holds the prior issued target, exits, parks and releases once. All 14 raw proposals replay
+from the chunk archive, the launcher and chunk digests match the original rollout sidecar,
+and the transition digest matches. No goal follows release. The harness supplies a scripted
+policy, ideal follower, fake relay, fixture rest measurements, logical time and a simulated
+OS grant/arming result; it establishes no physical readiness.
+
+Cleanup now attempts independent remaining steps after policy-close, save or finalize errors
+and preserves the first exception with later errors attached. The caller preserves a primary
+slot interruption if cleanup also fails. A read-only torque-release property exposes whether
+the callback returned. PARKED with a failed release write, an unknown relay or a lost transport
+connection cannot authorize disconnect. The existing monitored open contact or explicitly
+latched relay can confirm a cut. Missing terminal or monitor confirmation retains the control
+handles and reports failure; no cut is synthesized. Fifteen new lifecycle tests passed after
+12 initial failures; 12 driver, 13 slot-clock and 45 chunk tests also passed (85 selected).

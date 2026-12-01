@@ -130,6 +130,11 @@ class GuardedRobot:
         self.inner.disconnect()
 
     @property
+    def torque_released(self) -> bool:
+        """The configured torque-release callback returned successfully."""
+        return self._released
+
+    @property
     def holding(self) -> bool:
         if self._bus_lost:
             return True
