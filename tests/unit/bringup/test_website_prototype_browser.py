@@ -68,6 +68,13 @@ class OfflinePrototype(unittest.TestCase):
                     self.assertLessEqual(
                         bottom, 812, "paired codec costs must be early on the phone"
                     )
+                page.locator('[data-open="B"]').click()
+                self.assertIn("27924", page.locator("#cohort-badge").inner_text())
+                if width < 640:
+                    mobile = page.locator(".mobile-plot")
+                    self.assertEqual(mobile.locator("svg circle").count(), 1)
+                    self.assertEqual(mobile.locator("svg polygon").count(), 1)
+                page.locator('nav a[href="#lab"]').click()
                 page.locator('[data-open="A"]').click()
                 page.wait_for_selector("#replay.active")
                 self.assertIn("78.59", page.locator("#tick-table").inner_text())
@@ -116,10 +123,27 @@ class OfflinePrototype(unittest.TestCase):
             page = self.page()
             page.goto((clone / "index.html").as_uri())
             page.wait_for_selector("html[data-integrity=failed]")
-            self.assertTrue(page.locator("#trace-failure").is_visible())
+            self.assertIn("Study extract", page.locator("#trace-failure").inner_text())
             self.assertEqual(page.locator("[data-curve]").count(), 0)
             self.assertTrue(page.locator(".coverage-panel").first.is_visible())
             self.assertEqual(page.locator("#slot:disabled").count(), 1)
+
+    def test_corrupt_plate_identifies_the_failing_asset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            for name in ("site.css", "replay.js"):
+                shutil.copyfile(SITE / name, clone / name)
+            html = (SITE / "index.html").read_text()
+            edited, count = re.subn(
+                r'(<source [^>]*?data-sha=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, html
+            )
+            self.assertEqual(count, 1)
+            (clone / "index.html").write_text(edited)
+            page = self.page()
+            page.goto((clone / "index.html").as_uri())
+            page.wait_for_selector("html[data-integrity=failed]")
+            self.assertIn("Mobile figure", page.locator("#trace-failure").inner_text())
+            self.assertEqual(page.locator("[data-curve]").count(), 0)
 
     def test_no_javascript_initial_replay_tables_and_mobile(self):
         page = self.page(width=360, javascript=False)
@@ -127,6 +151,10 @@ class OfflinePrototype(unittest.TestCase):
         for body in ("#tick-table", "#cohort-table", "#static-frame", "#readiness"):
             self.assertTrue(page.locator(body).is_visible())
         self.assertIn("78.59", page.locator("#tick-table").inner_text())
+        self.assertIn("27884", page.locator("#cohort-badge").inner_text())
+        self.assertFalse(page.locator('[data-open="B"]').is_visible())
+        self.assertEqual(page.locator(".mobile-plot svg circle").count(), 1)
+        self.assertEqual(page.locator(".mobile-plot svg polygon").count(), 1)
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 360)
 
 

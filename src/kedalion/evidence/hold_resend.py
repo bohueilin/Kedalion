@@ -19,6 +19,19 @@ def _goals(value):
     )
 
 
+class _RolloutRead(BaseModel):
+    """Feed marks observed after the rollout's timeout was written to disk."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    phase: Literal["rollout"]
+    episode_index: int = Field(ge=0)
+    tick: int = Field(ge=0)
+    refill_attempted: bool
+    refill_requested: bool
+    chunk_arrived: bool
+    policy_chunk_seq: int | None = Field(gt=0)
+
+
 class _Resend(BaseModel):
     """The exact action-only record emitted when a HOLD follows an already logged timeout."""
 
@@ -30,6 +43,7 @@ class _Resend(BaseModel):
     t_send_start: int = Field(ge=0)
     t_send_end: int = Field(ge=0)
     read_retry_count: dict[str, int]
+    rollout_read: _RolloutRead | None = None
 
 
 def _attach_timeout_resend(previous, row, last_goal, *, allow_unknown_prior=False):
@@ -47,6 +61,17 @@ def _attach_timeout_resend(previous, row, last_goal, *, allow_unknown_prior=Fals
         or previous.get("t_send_start") is not None
     ):
         raise ValueError("anonymous write is not immediately preceded by a failed timeout read")
+    if "rollout_read" in row:
+        ref = resend.rollout_read
+        if (
+            ref is None
+            or previous.get("phase") != ref.phase
+            or type(previous.get("episode_index")) is not int
+            or previous["episode_index"] != ref.episode_index
+            or previous["tick"] != ref.tick
+            or (ref.refill_requested and not ref.refill_attempted)
+        ):
+            raise ValueError("rollout HOLD write differs from the preceding failed read or request")
     # Retrospective reports can count a structurally valid operation without proving its
     # relation to the prior target. The D-V study always requires the prior full goal.
     unknown_prior = last_goal is None and allow_unknown_prior
@@ -73,9 +98,10 @@ def observation_rows(rows, *, allow_unknown_prior=False):
     """Attach the single supported action-only record to its preceding durable failed read.
 
     SidecarRobot flushes a failed read immediately. GuardedRobot can then return its
-    previous observation and resend its last goal. With no pending observation the
-    older sender writes an anonymous action line and advances the tick counter again.
-    The raw bytes remain bound to the study manifest.
+    previous observation and resend its last goal. The separate action line advances
+    the writer's tick counter again. A rollout feed can identify its parent read and
+    queue selection in rollout_read. Earlier sources have only the operation ordering,
+    prior goal and timestamps. The raw bytes remain bound to the study manifest.
     """
     observations = []
     last_goal = None

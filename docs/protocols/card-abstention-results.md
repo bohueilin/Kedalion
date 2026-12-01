@@ -22,6 +22,12 @@ Clean and style each had zero false rejections. The paired clean difference betw
 
 The four malformed families accounted for 512 trajectories. All 512 held exactly, through 15,872 post-opening command opportunities. Blank cards and absent observations added 128 stationary trajectories each. On the rejected present images the model still produced a raw proposal. On missing inputs neither learned variant invoked the model. Receiver displacement was zero throughout every held trajectory. The 18.50 mm tracking error on those trajectories measures the moving donor's unfulfilled request. The unfiltered learner clipped commands on 1,956/4,096 scrambled slots and reached a maximum receiver displacement of 759.29 mm from its opening site in this kinematic model. The original component-count reader still issued movements on notch, offset and third-level cards.
 
+## Reading the confirmation evidence · 2026-12-01
+
+The gate classified one fixed image per trajectory. The 15,872 command opportunities are 512 gate decisions applied over 31 post-opening ticks each. The 512 malformed presentations contain 384 distinct images by pixel content (128 notched, 128 third-level, 64 scrambled and 64 off-axis). The blank condition contains two distinct images. Swapping the task sign yields the clean image for the opposite request, so the swap and clean conditions share all 128 distinct images. Their different task labels still matter to the tracking score.
+
+On the third-gray-level condition, applying the gate increased mean tracking error by **12.41 mm** over the unguarded learner (95% paired whole-start bootstrap interval **10.59–14.31 mm**, 32 starts). Each start contributed its paired errors before rounding. The score report identifies the frozen protocol by digest. That protocol specifies 5,000 paired whole-start bootstrap draws with PCG64 seed 1198.
+
 ## What transfers
 
 Withholding movement trades task completion for abstention. On notched and third-level cards the unguarded model often tracked the intended movement well, and the strict rule discarded that information. A geometrically valid substitution passed the check and reversed the movement. This experiment used static lossless images and immediate joint response in free space. Encoded video, changing observations, delayed frames, already queued commands and physical contact require separate evidence. Owner step 1 stays open.

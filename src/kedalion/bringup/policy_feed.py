@@ -41,9 +41,20 @@ from __future__ import annotations
 import math
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from kedalion.bringup.chunk_provenance import (
+    ActionSource,
+    CapturedDelivery,
+    Outcome,
+    SlotEnd,
+    TickSelection,
+    issue_outcome,
+    write_chunk_log,
+)
 from kedalion.bringup.supervision import Level, Supervisor
 from kedalion.safety.limiter import ClampMonitorConfig, clamp_step
 from kedalion.safety.liveness import Reaction
@@ -55,7 +66,8 @@ class ChunkQueue:
     ticks both cover (blend = (old weight, new weight)); blend None replaces them."""
 
     def __init__(self, blend: tuple[float, float] | None = None) -> None:
-        self._actions: dict[int, dict[str, float]] = {}
+        self._actions: dict[int, tuple[dict[str, float], tuple[ActionSource, ...]]] = {}
+        self.last_sources: tuple[ActionSource, ...] = ()
         self.commits = 0
         self.blend = blend
 
@@ -68,10 +80,13 @@ class ChunkQueue:
             if tick < now:
                 continue
             values = {k: float(v) for k, v in action.items()}
+            sources = (ActionSource(self.commits + 1, obs_tick, j),)
             if self.blend is not None and tick in old:
                 w_old, w_new = self.blend
-                values = {k: w_old * old[tick][k] + w_new * v for k, v in values.items()}
-            new[tick] = values
+                parent, ancestry = old[tick]
+                values = {k: w_old * parent[k] + w_new * v for k, v in values.items()}
+                sources = ancestry + sources
+            new[tick] = values, sources
         self._actions = new
         self.commits += 1
         return len(new)
@@ -79,7 +94,8 @@ class ChunkQueue:
     def pop(self, tick: int) -> dict[str, float] | None:
         """This tick's action (None: nothing committed for it); older ones are dropped."""
         self._actions = {t: a for t, a in self._actions.items() if t >= tick}
-        return self._actions.pop(tick, None)
+        values, self.last_sources = self._actions.pop(tick, (None, ()))
+        return values
 
     def remaining(self, tick: int) -> int:
         """Actions committed for the ticks after `tick`."""
@@ -128,12 +144,15 @@ def screen_chunk(
 @dataclass(frozen=True)
 class Step:
     tick: int  # the tick this step sent
-    played: bool  # a committed action was sent (False: a hold tick)
+    played: bool  # a committed action was popped and submitted to the guard
     requested: bool  # a chunk was requested in this step
     queued: int  # actions committed for the ticks after this one
     refused: tuple[str, ...] = ()
     observation: dict[str, Any] = field(default_factory=dict, repr=False)
     arrived: int | None = None  # observation tick of a chunk taken in this step (None: none)
+
+    sources: tuple[ActionSource, ...] = ()  # oldest to newest, preserving blend order
+    issue_outcome: Outcome = "unobserved"
 
 
 class PolicyFeed:
@@ -151,11 +170,37 @@ class PolicyFeed:
         self.link, self.supervisor = link, supervisor
         self.ranges, self.refill_at, self.grace_ticks = dict(ranges), refill_at, grace_ticks
         self.payload = payload
+        self._deliveries: list[CapturedDelivery] = []
+        self._selections: list[TickSelection] = []
         self.queue = ChunkQueue(blend)  # Block1Config.policy_feed.blend (temporal blend)
         self._first_request: int | None = None
         limits = supervisor.limits
         self._monitor = limits.clamp_monitor
         self._window = limits.ticks(limits.clamp_monitor.saturation_window_s)
+
+    @property
+    def deliveries(self) -> tuple[CapturedDelivery, ...]:
+        """Detached post-observation snapshots for diagnostics and reporting."""
+        return tuple(deepcopy(self._deliveries))
+
+    def write_chunk_log(
+        self,
+        path: Path,
+        episode_index: int,
+        *,
+        slot_end: SlotEnd = "unreported",
+        planned_ticks: int | None = None,
+    ) -> None:
+        """Archive the slot outside the actuation loop, retaining partial attempts."""
+        write_chunk_log(
+            path,
+            episode_index,
+            self.queue.blend,
+            self._deliveries,
+            self._selections,
+            slot_end,
+            planned_ticks,
+        )
 
     def step(
         self,
@@ -165,10 +210,26 @@ class PolicyFeed:
     ) -> Step:
         """One control period (module docstring); `stall(queued)` sets a request's stall_s, and
         a request made in this step carries `probe` (the Table 8e row 3 probe chunk)."""
+        sidecar = getattr(robot, "inner", None)
+        previous_row = getattr(sidecar, "last_tick", None)
+        selection = TickSelection(robot.ticks)
+        self._selections.append(selection)
         obs = robot.get_observation()
         tick, refused = robot.ticks, ()
+        selection.tick = tick
         delivery = self.link.take()
         ahead = [] if delivery is None else delivery.actions[max(0, tick - delivery.tick) :]
+        if delivery is not None:
+            capture = CapturedDelivery(
+                tick,
+                delivery.tick,
+                delivery.t_start_ns,
+                delivery.t_end_ns,
+                [dict(action) for action in delivery.actions],
+            )
+            self._deliveries.append(capture)
+            if not ahead:
+                capture.disposition = "expired" if delivery.actions else "empty"
         if ahead:  # a chunk wholly in the past is dropped
             caps, cage = robot.caps, robot.cage
             reasons = screen_chunk(
@@ -176,14 +237,17 @@ class PolicyFeed:
             )
             if reasons:
                 refused = tuple(reasons)
+                capture.disposition, capture.refused = "refused", refused
                 self.supervisor.react(Level.HOLD, ";".join(reasons), tick)
             else:
                 self.queue.commit(delivery.tick, delivery.actions, tick)
+                capture.disposition, capture.commit_seq = "committed", self.queue.commits
         waited = None if self._first_request is None else tick - self._first_request
         if self.queue.commits == 0 and waited is not None and waited >= self.grace_ticks:
             reason = f"{Signal.HEARTBEAT_LOST}:policy no first chunk in {waited} ticks"
             self.supervisor.react(Level.FAULT, reason, tick)
         action = self.queue.pop(tick)
+        selection.sources = self.queue.last_sources
         queued = self.queue.remaining(tick)
         requested = False
         attempt = queued <= self.refill_at and robot.liveness_reaction != Reaction.SKIP_INFERENCE
@@ -206,4 +270,16 @@ class PolicyFeed:
         else:
             robot.send_action(action)
         arrived = None if delivery is None else delivery.tick
-        return Step(tick, action is not None, requested, queued, refused, obs, arrived)
+        last = getattr(sidecar, "last_tick", None)
+        selection.issue_outcome = issue_outcome(last if last is not previous_row else None)
+        return Step(
+            tick,
+            action is not None,
+            requested,
+            queued,
+            refused,
+            obs,
+            arrived,
+            selection.sources,
+            selection.issue_outcome,
+        )

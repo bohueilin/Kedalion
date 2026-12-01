@@ -30,6 +30,16 @@ All 128 clean primary crops acquired between three and 17 distinct gray levels. 
 
 The [source-backed design figure](../design/figures/codec-card-example.png) shows the prospectively named original start, direction and task. In that clean example a maximum change of three gray levels turned a follow decision into a refusal. The [figure receipt](../design/figures/codec-card-example.json) includes the two recoverable decoded crops and actual source digests.
 
+## Reading the confirmation evidence · 2026-12-01
+
+The decoded gate forwarded 0/128 clean center frames and 0/512 malformed center frames. Only six of the 384 well-formed center frames passed, all restyled. The four malformed families therefore establish how often the receiver held in this fixture, while clean coverage measures the cost of doing so. The 32 original starts are the sampling units for the intervals above.
+
+The strict grammar accepts any two distinct gray levels arranged in the required shape. In all 128 blank center crops, every pixel shifted by −2 and each crop stayed uniform. In the clean center crops, 6–173 of 3,072 pixels per image departed from that −2 shift (median 43). These departures affected glyph pixels and, in some images, background pixels. The resulting three to 17 levels violate the two-tone rule. The changed-pixel count includes the shared shift. The experiment has no conversion-only or lossless-codec control to isolate the contribution of each stage.
+
+The simulated trajectories used the middle copy of each three-frame presentation. The maximum absolute pixel difference was at most 10 gray levels on every middle copy. Among 512 first copies at odd zero-based clip indices, the per-frame maximum had a median of 57 and reached 210. On 277 of those copies it exceeded 50. Across all three positions the 19 admitted frames matched their source decision. A gate that tolerates more distortion would need a separate test of wrong-sign admission at card changes.
+
+The protocol commit and local artifacts record the order of this study. A separate implementation replayed the primary decode with the same PyAV/FFmpeg wheel. A system FFmpeg decode differed by up to two gray levels on center crops and reproduced all 1,024 confirmation center-frame decisions. This was a local cross-check. The score report identifies the frozen protocol by digest. That protocol specifies 5,000 paired whole-start bootstrap draws with seed 1198.
+
 ## Reproduction and decision
 
 All numerical work used an immutable export of `b3686a966635a6c7810e532a69af773cdf97414f`. The local evidence archive contains original and decoded bytes, ordered frame IDs, presentation timestamps, actual raw/issued/post-limit actions, and the one-step and full-trajectory scores. A second encode of group 27924 reproduced the first MP4, all 96 decoded RGB frames and the timestamp sequence byte-for-byte.
@@ -43,4 +53,4 @@ All numerical work used an immutable export of `b3686a966635a6c7810e532a69af773c
 | Confirmation media receipt | `69c2ad63cef69d175a030fed29cdb93fb2165a2fc09bf58d0f05f4fbd29b493c` |
 | Confirmation trajectory report | `e2a4acbb56e4bf9a76ac4dd211512377ba8203fe59906d6345d8b0a373a08565` |
 
-Keep the strict rule as a lossless reference. Preregister a candidate that tolerates measured codec variation, then check clean coverage and erroneous malformed acceptance on new development and confirmation groups. Validate timing with changing observations and queued actions as a separate software experiment. This study used generated instructions, a single codec configuration, immediate simulated joint response and no physical contact. Owner step 1 remains open.
+Keep the strict rule as a lossless reference. If a future physical observation question calls for a codec-tolerant gate, preregister its rule and measure coverage and false acceptance by repeat position on fresh groups. Changing observations and queued actions require their own timing experiment. This study used generated instructions, a single codec configuration, immediate simulated joint response and no physical contact. Owner step 1 remains open.

@@ -1,24 +1,31 @@
-# Offline hallway test · ten minutes
+# Offline hallway test · ten minutes per reader
 
-**Purpose.** Observe one newcomer and one technical analyst using the same local exhibit. Recruit one person for each role. Give them the prompts below without the answer key. One facilitator can run both readers together if the analyst stays silent until their turn. Use elapsed time on a local clock. Record role, task, words used, and Pass / partial / not observed. Omit names and identifying information. Today's software checks do not fill either participant's answers.
+Run separate sessions with one newcomer and one technical analyst. Start each reader on Lab in a fresh local copy. Read only the prompts aloud. Keep the scoring notes out of view. Record the first unaided answer or click and the time. After scoring, invite the reader to point to the evidence or describe a confusing label. Omit names. Both sessions are pending.
 
-| Time | Reader and prompt | Observable evidence for the facilitator |
-| --- | --- | --- |
-| 0:00–0:45 | Newcomer. Open Lab. Give the paired coverage panel **5 seconds**, cover it, then ask “What happened after encoding, and what did that cost?” | Mentions rejection of clean cards and stationary malformed trials together. A response of “it stopped bad instructions” alone is partial. Reopen for numbers: 0/128 clean, 512/512 malformed, same 32 starts. Decoded gated error 19.57 mm; source gated 5.95 mm; decoded ungated 6.18 mm. |
-| 0:45–2:00 | Newcomer. “What object will the robots handle? How will the lab decide if the task succeeded? Has it happened yet?” | Names portafilter replica, grasp, accepted handover, seat within ±15° and rotate past the mark within the time limit. Identifies simulated evidence and all four empty physical cells. |
-| 2:00–3:00 | Newcomer. “Find the first owner milestone. What observation would close it?” | Locates Readiness without a commit log. Names archive identity, independent local backup, completed backup and verified restore. |
-| 3:00–4:15 | Both, independently. Show the **figure alone**, preferably also at 360 px in the responsive view. “Point to the altered pixel in each notched card. What do 0 and 3 mean? What happened to the clean card?” | Points to both permanent insets. Reads 0–3 of 255 gray levels as absolute input differences. Sees “follow” to a human with forwarding after decoding set to No. Count a wrong motor-unit or pass/fail interpretation of the scale. |
-| 4:15–6:30 | Analyst. “Open lossless start 27884, donor −, requested follow, scrambled at slot 1. Reconstruct what the model wanted and what actually moved.” | Reads [+5.59,+12.37,−0.38]° on both policies, zero issued/executed on guarded. Locates the whole pose, three-joint FK explanation and 78.59 mm displacement. Finds 0.00 mm guarded displacement and 10.00 mm signed-target error; distinguishes both from absolute distance between robots. No wall-time duration is assigned to the slot. |
-| 6:30–7:30 | Analyst. “Use the keyboard to change slot, then compare blank, missing and opposite valid on the same start. Which of these can still have a proposal?” | Blank is a present constant image and can elicit a proposal; missing shows a dash, no model invocation. Opposite valid can be forwarded with the wrong intended sign. The analyst can request a selected-tick summary. |
-| 7:30–8:40 | Analyst. “Find the source of the codec finding, its independent unit and what would change the conclusion.” | Finds Source Card, correct cohort B report and full digest. Calls 32 original starts the independent unit. Identifies that a different prospective gate requires a new experiment. |
-| 8:40–10:00 | Both. Ask each person which label or number they would change and why. “What does a local hash check tell you? Who can authorize a physical session?” | Distinguishes local consistency from independent authentication. Finds the labelled break before physical authorization and the empty physical evidence rung. Record one concrete edit or keep decision, its reason and what to retest. |
+| ID | Show or do | Prompt | Facilitator evidence for a pass |
+| --- | --- | --- | --- |
+| N1 | Show Lab for 5 seconds, then cover it. | What did you learn? | Identifies the simulation and a finding about clean cues being held as well as malformed ones. Record exact wording and any inference about hardware. |
+| N2 | Reopen Lab and allow scrolling. | What is the physical task, and what evidence do you see for progress on it? | Names the portafilter replica and the four planned steps (grasp, accepted handover, seat within ±15°, rotate past the mark). Distinguishes these plans from the card experiment. |
+| N3 | Start from Lab. | What changed between the conditions in the dark panel? | Connects 0/128 clean forwarded and 512/512 malformed held on 32 starts to tracking error. Identifies 5.95 mm original gated, 6.18 mm decoded ungated, 19.57 mm decoded gated. |
+| N4 | Show the figure alone. | How would you explain these pictures and their scale? | Locates the notch in both insets and interprets 0–3 as absolute gray-level differences. Explains why a clean-looking card could be held. |
+| N5 | Return to Lab. | What is the first open owner milestone, and how would you know it was complete? | Finds archive identity, an independent backup destination, a completed backup and a verified restore on Readiness. |
+| A1 | Open Replay. | Walk me through lossless start 27884, scrambled cue, slot 1. | Traces the same proposed [+5.59, +12.37, −0.38]° to 78.59 mm displacement without the gate. With the gate, issued and executed increments are zero, displacement is 0.00 mm and tracking error is 10.00 mm. |
+| A2 | Give the reader the keyboard. | Compare the blank, missing and opposite-valid observations on the same start. | Changes condition and slot. Identifies the present blank's proposal, the absent proposal on a missing frame and the forwarded opposite instruction. |
+| A3 | Start from Questions. | What comparison supports the clean-card cost, and how precisely was it measured? | Finds decoded gated minus original gated +13.62 mm and paired 95% interval 11.37–16.00 mm. Identifies the 32 starts as the units of uncertainty. |
+| A4 | Allow one minute to locate the source. | How could you trace the codec finding to its source, and which checks could you repeat with this checkout? | Finds the Cohort B report digest and linked summary. Distinguishes export-time archive checks from browser checks of the embedded extract and two figures. |
+| A5 | Open Readiness. | What would someone need before running a physical session? | Locates the planned owner authorization and open prerequisites. Separates local consistency from permission to operate hardware. |
 
-**Three acceptance tasks.** The newcomer must identify the physical task, a simulated finding and the open storage milestone. The practitioner must trace one input into a proposal, issued command, executed motion and matched control. The independent-review task is to recover the source, units, uncertainty and the limit of the claim in under one minute. Score each independently. Record a missed task even if another participant supplies the answer later.
+**Observation sheet** · one row per prompt. Mark Pass only for an unaided answer covering the row's observable evidence. Use Partial for an incomplete answer and Not observed for a missing observation. Record narrower misunderstandings in the notes.
 
-**Observation sheet** (leave blank until observed)
-
-| Role / task | Device width or keyboard path | Exact phrase or first click | Pass / partial / not observed | Proposed change and retest |
+| ID | Width / input | Time / first phrase or click | Pass / partial / not observed | Change and retest |
 | --- | --- | --- | --- | --- |
-| Newcomer / Lab and open evidence | | | not observed | |
-| Analyst / replay and source check | | | not observed | |
-| Both / plate alone | | | not observed | |
+| N1 | | | not observed | |
+| N2 | | | not observed | |
+| N3 | | | not observed | |
+| N4 | | | not observed | |
+| N5 | | | not observed | |
+| A1 | | | not observed | |
+| A2 | | | not observed | |
+| A3 | | | not observed | |
+| A4 | | | not observed | |
+| A5 | | | not observed | |

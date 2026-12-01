@@ -105,6 +105,7 @@ class SidecarRobot:
         self._pending: dict[str, Any] = {}
         self._note_raw: dict[str, float] | None = None
         self._note_flags: list[str] = []
+        self._timeout_feed_marks: dict[str, Any] | None = None
         self._cam_last: dict[str, int | None] = {}
         self._cam_seq: dict[str, int] = {}
         self._camera_freezes: dict[str, tuple] = {}
@@ -178,6 +179,7 @@ class SidecarRobot:
         self._phase, self._episode, self._tick, self._prev_start = phase, episode_index, 0, None
 
     def close_sidecar(self) -> None:
+        self._timeout_feed_marks = None
         if self._file is not None:
             self._file.close()
             self._file = None
@@ -191,6 +193,8 @@ class SidecarRobot:
         """Add fields to the current tick before it is written (F-05: refill_requested)."""
         if self._pending:
             self._pending.update(fields)
+        elif self._timeout_feed_marks is not None:
+            self._timeout_feed_marks.update(fields)
 
     @property
     def pending_tick(self) -> dict[str, Any] | None:
@@ -276,6 +280,7 @@ class SidecarRobot:
         return reading
 
     def get_observation(self) -> dict[str, Any]:
+        self._timeout_feed_marks = None
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
         self._tick_packet_errors = {}
         start = self._clock()
@@ -325,6 +330,14 @@ class SidecarRobot:
         self._pending = tick
         if obs is None:
             self._flush({}, {}, ["READ_FAIL"])
+            if self._phase == "rollout" and error.startswith("TimeoutError:"):
+                # The read is already durable. A subsequent feed selection and actual HOLD
+                # write can now identify this operation without reopening its record.
+                self._timeout_feed_marks = {
+                    "phase": self._phase,
+                    "episode_index": self._episode,
+                    "tick": tick["tick"],
+                }
             raise (
                 TimeoutError(error) if error.startswith("TimeoutError") else ConnectionError(error)
             )
@@ -334,6 +347,13 @@ class SidecarRobot:
         start = self._clock()
         sent = self.inner.send_action(action)
         self._pending.update(t_send_start=start, t_send_end=self._clock())
+        if (
+            self._timeout_feed_marks is not None
+            and "refill_requested" in self._timeout_feed_marks
+            and self._note_flags == ["HOLD_FRAME_STALE"]
+        ):
+            self._pending["rollout_read"] = self._timeout_feed_marks
+        self._timeout_feed_marks = None
         raw = self._note_raw if self._note_raw is not None else action
         self._flush(raw, sent, self._note_flags)
         return sent

@@ -22,7 +22,10 @@ the machine reached PARKED (torque off, Table 8c), the supervising human presses
 before the followers are disconnected; the prompt goes to the terminal (/dev/tty), not to the
 hidden slot log, and repeats until the monitoring contact reads open or the D-08 relay has
 dropped. A slot that ran without the Mach time-constraint policy exits 3 (Table 5). The dataset
-is never pushed (HF_HUB_OFFLINE=1, no push call).
+is never pushed (HF_HUB_OFFLINE=1, no push call). After shutdown, chunks_{k:06d}.jsonl beside
+the rollout sidecar records deliveries and per-tick proposal ancestry. The chunk_provenance
+reader checks every recorded raw proposal against that sidecar. If publishing the chunk
+archive fails after an otherwise successful shutdown, the driver exits 4.
 """
 
 from __future__ import annotations
@@ -81,7 +84,7 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
     from lerobot.utils.constants import ACTION, OBS_STR
     from lerobot.utils.feature_utils import build_dataset_frame
 
-    def run(stop) -> None:
+    def run(stop) -> str:
         pacer = Pacer(NS_PER_S // loop_hz)
         k, folder = robot.rollout_index, Path(args.session_dir) / "sidecar"
         with _park_on_exit(
@@ -93,13 +96,16 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
             notice=_operator_notice,
         ):
             for _ in range(round(args.episode_time_s * args.fps)):
-                if stop.is_set() or robot.state not in STREAMING:
-                    break
+                if stop.is_set():
+                    return "stop_requested"
+                if robot.state not in STREAMING:
+                    return "supervisor_stopped"
                 step = feed.step(robot)
                 frame = build_dataset_frame(dataset.features, step.observation, prefix=OBS_STR)
                 action = build_dataset_frame(dataset.features, robot.last_applied, prefix=ACTION)
                 dataset.add_frame({**frame, **action, "task": args.task})
                 pacer.wait()
+            return "duration_elapsed"
 
     return run
 
@@ -208,7 +214,9 @@ def main(argv=None) -> int:
         "robot_type": inner.name,
         "action_names": list(dataset.features["action"]["names"]),
     }
-    observation = payload = None
+    observation = payload = feed = None
+    archive_failed = False
+    slot_end = "interrupted"
     n, policy = block1.policy_feed.n_action_steps, None
     try:
         with robot.link.paused():  # loading the checkpoint is a deliberate wait (D-08)
@@ -255,7 +263,7 @@ def main(argv=None) -> int:
             observation = WorkerObservation(Path(args.armed_guards), armed_bytes)
             callback = observation.wrap(callback)
             clock_options["on_policy"] = observation.policy_result
-        _, granted = clocked(
+        slot_end, granted = clocked(
             callback,
             period_s=1.0 / loop_hz,
             computation_s=rt.computation_s,
@@ -270,6 +278,29 @@ def main(argv=None) -> int:
         try:
             _finish(robot, policy, dataset)
         finally:
+            if feed is not None:
+                # The control thread has joined. Preserve partial attempts after shutdown too.
+                index = robot.rollout_index
+                path = Path(args.session_dir) / "sidecar" / f"chunks_{index:06d}.jsonl"
+                try:
+                    feed.write_chunk_log(
+                        path,
+                        index,
+                        slot_end=slot_end or "unreported",
+                        planned_ticks=round(args.episode_time_s * args.fps),
+                    )
+                except (OSError, ValueError) as error:
+                    archive_failed = True
+                    print(
+                        json.dumps(
+                            {
+                                "event": "CHUNK_PROVENANCE_UNAVAILABLE",
+                                "episode_index": index,
+                                "error": type(error).__name__,
+                                "detail": str(error),
+                            }
+                        )
+                    )
             if observation is not None:
                 observation.persist()
             if payload is not None and info.get("runtime_features") is not None:
@@ -283,7 +314,7 @@ def main(argv=None) -> int:
                     )
                 except (OSError, ValueError) as error:
                     print(f"Runtime feature receipt unavailable: {error}")
-    return 0
+    return 4 if archive_failed else 0
 
 
 if __name__ == "__main__":

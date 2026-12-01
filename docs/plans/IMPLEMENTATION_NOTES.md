@@ -6042,3 +6042,43 @@ Four new tests failed before the exporter and local extract existed. All four pa
 ### Build the stepped local reader and verify its failure states
 
 Three build/static tests first failed without the inputs or page. Three browser tests initially failed across five local-file subcases. The initial phone layout placed criteria below the first screen, and the keyboard skip link switched Replay to Lab. The revised layout and skip target passed the phone and keyboard regressions. All three build/static tests passed. The three browser tests passed with cached Chromium and are optional in the locked CPU environment. The local reader separates the two cohorts, highlights clean utility and malformed abstention in one panel, verifies the embedded synthetic extract and plate bytes, removes its curves on a mismatch, and provides a static initial replay. At phone and desktop widths the scope, planned task criteria, measured coverage and three costs fit in the tested first viewports. The final staged diff check caught a trailing blank line in the script. It was removed before repeating staged verification. Reader comprehension and all physical outcomes await human observation.
+
+## December 1 · reviewed evidence and exhibit corrections
+
+The review's main queue-observability gap was confirmed against the actual feed and rollout
+writer. Codec attribution needed a correction: a uniform two-level brightness shift does not
+break the intensity-agnostic grammar. Nonuniform departures on glyph and background pixels
+introduce extra levels. The dated results notes distinguish these facts and the settled-frame
+scope. Independent recomputation of the lossless third-level paired cost gave 12.41 mm with
+whole-start interval 10.59–14.31 mm, 32 starts. Original study artifacts are unchanged.
+
+The exhibit now places simulation, learner and physical scope before the metrics, defines the
+card proxy and gate terms, displays both paired costs with uncertainty, distinguishes browser
+checks from export-time archive checks, labels the no-JavaScript cohort, and differentiates
+plot traces without color alone. The hallway script uses separate sessions and unaided prompts.
+Focused acceptance reruns passed 6 prototype tests and 4 review-script tests. The implementation
+also ran the design/export tests and browser checks in Chromium, Firefox and WebKit; the local
+browser receipts remain separate from human comprehension, which has not been observed.
+
+## December 1 · proposal custody through the production queue
+
+`PolicyFeed` retains each delivery, screening outcome, timing and queue revision, and each
+selected action's nested blend ancestry. The rollout worker publishes a separate chunk log
+only after control shutdown. Publication uses a fully written, synced temporary file and a
+no-clobber atomic link. Failure emits a structured event and changes an otherwise successful
+worker result to exit 4; prior failures and sibling receipt finalizers are preserved.
+
+The independent reader reconstructs exact raw proposals and validates outstanding-request
+origins, actual write fields, interruption status and planned-versus-observed tick coverage.
+A held proposal is distinct from the target re-sent to the follower. The existing camera
+TimeoutError convention retains an immediately durable read failure followed by a separate
+held write; optional rollout companion metadata now identifies both operations without changing
+motion behavior or historical recording journals. The full-size fake-device regression
+reconstructed a 0.2 proposal while observing the held 0.1 target across twelve coordinates.
+
+Red/green regressions cover altered chunk bytes and ancestry, unsolicited replies, incomplete
+coverage, atomic publication failures, shutdown receipts and the timeout companion. Focused
+checks passed 31 provenance tests, 6 timeout tests, 19 existing feed tests, 12 driver tests,
+13 slot-clock tests and 9 runtime-feature tests. The legacy sidecar, guard, journal and replay
+checks also passed. These scopes overlap with subsequent full-suite verification; they are not
+hardware samples or independent experimental trials.

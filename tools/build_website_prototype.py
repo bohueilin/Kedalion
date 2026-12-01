@@ -203,13 +203,20 @@ def plots(condition, tick):
             state = policies[key][tick]
             color = "#924611" if key == "raw" else "#285a78"
             path = " ".join([xy([0, 0])] + [xy(s["receiver"]) for s in policies[key][: tick + 1]])
-            x, y = xy(state["receiver"]).split(",")
+            x, y = map(float, xy(state["receiver"]).split(","))
             target_x, target_y = xy(state["donor"]).split(",")
+            dash = "" if key == "raw" else ' stroke-dasharray="10 4"'
+            marker = (
+                f'<circle cx="{x}" cy="{y}" r="5" fill="none" stroke="{color}" stroke-width="2"/>'
+                if key == "raw"
+                else f'<polygon points="{x},{y - 4:.2f} {x - 4:.2f},{y + 3:.2f} '
+                f'{x + 4:.2f},{y + 3:.2f}" fill="{color}"/>'
+            )
             drawing += (
-                f'<polyline fill="none" stroke="{color}" stroke-width="2.5" points="{path}"/>'
+                f'<polyline fill="none" stroke="{color}" stroke-width="2.5"{dash} points="{path}"/>'
                 f'<line x1="{x}" y1="{y}" x2="{target_x}" y2="{target_y}" '
                 f'stroke="{color}" stroke-width="1.8" stroke-dasharray="2 3"/>'
-                f'<circle cx="{x}" cy="{y}" r="4" fill="{color}"/>'
+                f"{marker}"
             )
         return (
             f'<div class="plot {extra}"><span class="plot-title">{title}</span>'
@@ -263,7 +270,6 @@ def generate(study, output):
         a = key == "A"
         name = "A · Lossless" if a else "B · AV1 codec"
         report = "card-abstention" if a else "codec-card"
-        raw_path = "card-abstention/confirmation" if a else "codec-card-study/confirmation-scores"
         rows = []
         for row in cohort["acceptance"]:
             p, g = row["presentation_wilson95"], row["any_start_wilson95"]
@@ -305,7 +311,6 @@ def generate(study, output):
                 cohort_name=name,
                 start=cohort["start"],
                 report=report,
-                raw_path=raw_path,
                 source_sha256=cohort["source_sha256"],
             )
         )

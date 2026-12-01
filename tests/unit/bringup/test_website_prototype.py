@@ -96,3 +96,70 @@ def test_build_rejects_edited_synthetic_extract(tmp_path):
     )
     assert result.returncode != 0 and "digest" in (result.stdout + result.stderr).lower()
     assert not target.exists()
+
+
+def test_lab_explains_simulation_and_gate_before_coverage_counts():
+    page = (SITE / "index.html").read_text()
+    lead = page.split('<section id="lab"', 1)[1].split('<article class="coverage-panel">', 1)[0]
+    parser = Structure()
+    parser.feed(lead)
+    words = " ".join(" ".join(parser.words).lower().split())
+    for term in (
+        "simulation",
+        "small frozen learner",
+        "not act",
+        "no robot has run",
+        "starting joints",
+        "requested movement",
+        "forwarded",
+        "held",
+        "zero",
+    ):
+        assert term in words
+
+
+def test_paired_effects_in_rendered_page_match_the_results_docs():
+    page = (SITE / "index.html").read_text()
+    panels = re.findall(r'<article class="coverage-panel">(.+?)</article>', page, re.S)
+    syntax = page.split('<aside class="syntax">')[1].split("</aside>")[0]
+    for name, mean, bounds, regions in [
+        ("codec-card", "13.62", "11.37–16.00", panels),
+        ("card-abstention", "12.41", "10.59–14.31", [syntax]),
+    ]:
+        report = (ROOT / f"docs/protocols/{name}-results.md").read_text()
+        assert len(regions) >= 1
+        for region in regions:
+            assert f"+{mean} mm" in region and bounds in region
+            assert "95%" in region and "32" in region
+        assert mean in report and bounds in report
+    assert all("lower is better" in region for region in panels)
+
+
+def test_every_exhibit_link_is_a_fragment_or_an_existing_allowlisted_checkout_file():
+    parser = Structure()
+    parser.feed((SITE / "index.html").read_text())
+    ids = {attrs["id"] for _, attrs in parser.tags if "id" in attrs}
+    allowed = {
+        "study.json",
+        "site.css",
+        "../figures/codec-card-example.json",
+        "../../../src/kedalion/sim/relative_motion.py",
+        "../../trust-boundary.md",
+        *{
+            f"../../protocols/{name}-{file}"
+            for name in ("codec-card", "card-abstention")
+            for file in ("study.json", "results.md")
+        },
+    }
+    for _, attrs in parser.tags:
+        if "href" not in attrs:
+            continue
+        target = attrs["href"]
+        if target.startswith("#"):
+            assert target[1:] in ids
+        else:
+            assert target in allowed, target
+            path = (SITE / target).resolve()
+            assert path.is_relative_to(ROOT) and path.is_file(), target
+    text = " ".join(parser.words).lower()
+    assert "local archive only" in text and "checked at export" in text

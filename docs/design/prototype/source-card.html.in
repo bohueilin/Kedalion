@@ -1,5 +1,5 @@
 <article><p class="eyebrow">Source card · Cohort {cohort_name}</p><h2>Start {start}</h2>
 <dl><dt>Comparison unit</dt><dd>32 original starts · 4 presentations per family per start. Replay displays one start.</dd>
-<dt>Verified source report · SHA-256</dt><dd><a href="../../../../../continuation-review/{raw_path}/report.json">Original report JSON in the local archive</a><br><code>{source_sha256}</code><br><a href="../../protocols/{report}-results.md">Portable protocol summary</a></dd>
-<dt>Open decision</dt><dd>The codec-tolerant candidate needs a separate preregistration. Owner step 1 remains open.</dd></dl>
+<dt>Source report · SHA-256</dt><dd>Local archive only · checked at export<br><code>{source_sha256}</code><br><a href="../../protocols/{report}-results.md">Portable protocol summary</a></dd>
+<dt>Open decision</dt><dd>A codec-tolerant rule would require a new experiment. Owner step 1 remains open.</dd></dl>
 <details><summary>Full provenance</summary><p>Frozen weights <code>e032406d677df8fe23e4f9aa58a69d725ac7d075addb095cf9a8c6ea2c46b4b7</code>. Direction −1, requested follow. Replay values were reconstructed from the digest-bound raw and guarded archives. The <a href="study.json">allowlisted extract</a> includes both trace-file digests for each family.</p><p><a href="../../protocols/{report}-study.json">Frozen protocol</a> · <a href="../../trust-boundary.md">Trust boundary</a></p></details></article>

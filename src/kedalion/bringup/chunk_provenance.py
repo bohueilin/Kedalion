@@ -1,0 +1,351 @@
+"""Slot-local policy deliveries and queue selections. No actuation or device dependencies.
+
+The chunk archive is written after shutdown. The reader replays queue replacement and overlap
+from deliveries, checks the recorded contributor list, then compares the proposal with the
+separate guard sidecar. Its digest detects byte changes; it does not establish authenticity.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt, TypeAdapter
+
+from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
+from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
+
+SlotEnd = Literal[
+    "duration_elapsed", "supervisor_stopped", "stop_requested", "interrupted", "unreported"
+]
+Nonfinite = Literal["NaN", "Infinity", "-Infinity"]
+Outcome = Literal["sent", "held", "park", "no_action", "no_write", "unobserved", "interrupted"]
+
+
+class _Closed:
+    __slots__ = ()
+    __pydantic_config__ = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+@dataclass(frozen=True, slots=True)
+class ActionSource(_Closed):
+    commit_seq: PositiveInt
+    source_tick: NonNegativeInt
+    horizon: NonNegativeInt
+
+
+@dataclass(slots=True)
+class CapturedDelivery(_Closed):
+    arrival_tick: NonNegativeInt
+    source_tick: NonNegativeInt
+    t_start_ns: NonNegativeInt
+    t_end_ns: NonNegativeInt
+    actions: list[dict[str, float | Nonfinite]]
+    disposition: Literal["committed", "expired", "empty", "refused", "interrupted"] = "interrupted"
+    refused: tuple[str, ...] = ()
+    commit_seq: PositiveInt | None = None
+
+
+@dataclass(slots=True)
+class TickSelection(_Closed):
+    tick: NonNegativeInt
+    sources: tuple[ActionSource, ...] = ()
+    issue_outcome: Outcome = "interrupted"
+
+
+class _Header(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    kind: Literal["header"]
+    schema_id: Literal["kedalion-chunk-provenance-v1"]
+    episode_index: NonNegativeInt
+    blend: tuple[float, float] | None
+    n_deliveries: NonNegativeInt
+    n_ticks: NonNegativeInt
+    planned_ticks: NonNegativeInt | None
+    slot_end: SlotEnd
+    body_sha256: str
+
+
+def issue_outcome(row: dict | None) -> Outcome:
+    """Classify the observed guard write; a discarded selection can still have a raw proposal."""
+    if not row or type(row.get("rollout_read", row).get("tick")) is not int:
+        return "unobserved"
+    flags = row.get("flags", [])
+    if row.get("t_send_end") is None:
+        return "no_write" if {"READ_FAIL", "HOLD_READ_FAIL"}.intersection(flags) else "unobserved"
+    if any(flag.startswith("HOLD") for flag in flags):
+        return "held"
+    if "PARK" in flags:
+        return "park"
+    if "NO_ACTION" in flags:
+        return "no_action"
+    return "sent"
+
+
+def _coordinate(value):
+    # Preserve the classification of nonfinite rejected coordinates in standards-compliant JSON.
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")
+    return value
+
+
+def write_chunk_log(
+    path: Path,
+    episode_index: int,
+    blend,
+    deliveries,
+    selections,
+    slot_end: SlotEnd,
+    planned_ticks: int | None,
+) -> None:
+    body = bytearray()
+    for delivery in deliveries:
+        row = asdict(delivery)
+        row["actions"] = [
+            {k: _coordinate(v) for k, v in action.items()} for action in delivery.actions
+        ]
+        body.extend(canonical_json_line({"kind": "delivery", **row}))
+    for selection in selections:
+        body.extend(canonical_json_line({"kind": "tick", **asdict(selection)}))
+    header = {
+        "kind": "header",
+        "schema_id": "kedalion-chunk-provenance-v1",
+        "episode_index": episode_index,
+        "blend": blend,
+        "n_deliveries": len(deliveries),
+        "n_ticks": len(selections),
+        "planned_ticks": planned_ticks,
+        "slot_end": slot_end,
+        "body_sha256": sha256_hex(body),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".chunks-", dir=path.parent) as stage:
+        staged = Path(stage) / "slot.jsonl"
+        with staged.open("xb") as stream:
+            stream.write(canonical_json_line(header))
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        path.hardlink_to(staged)  # expose complete bytes only; never replace earlier evidence
+
+
+def _read_rows(lines, kind, cls):
+    schema = TypeAdapter(cls)
+    names = {f.name for f in fields(cls)}
+    for line in lines:
+        row = strict_json_loads(line)
+        if not isinstance(row, dict) or row.pop("kind", None) != kind or row.keys() != names:
+            raise ValueError(f"malformed {kind} record")
+        yield schema.validate_json(canonical_json_line(row), strict=True)
+
+
+def _load(path):
+    lines = path.read_bytes().splitlines(keepends=True)
+    if not lines:
+        raise ValueError("missing chunk header")
+    strict_json_loads(lines[0])
+    header = _Header.model_validate_json(lines[0])
+    body = lines[1:]
+    if sha256_hex(b"".join(body)) != header.body_sha256:
+        raise ValueError("chunk archive digest mismatch")
+    if header.n_ticks == 0 or len(body) != header.n_ticks + header.n_deliveries:
+        raise ValueError("empty or incomplete slot coverage")
+    if header.slot_end != "unreported" and (
+        header.planned_ticks is None
+        or header.n_ticks > header.planned_ticks
+        or (header.slot_end == "duration_elapsed" and header.n_ticks != header.planned_ticks)
+    ):
+        raise ValueError("recorded ticks disagree with planned duration")
+    if header.blend is not None and (
+        min(header.blend) < 0 or not math.isclose(sum(header.blend), 1)
+    ):
+        raise ValueError("invalid blend weights")
+    deliveries = list(_read_rows(body[: header.n_deliveries], "delivery", CapturedDelivery))
+    selections = list(_read_rows(body[header.n_deliveries :], "tick", TickSelection))
+    return header, deliveries, selections
+
+
+def _check_delivery(d, next_commit, n_ticks):
+    if not (d.source_tick <= d.arrival_tick < n_ticks and d.t_start_ns <= d.t_end_ns):
+        raise ValueError("invalid delivery timing")
+    ahead = d.actions[d.arrival_tick - d.source_tick :]
+    if not d.actions:
+        expected = "empty"
+    elif not ahead:
+        expected = "expired"
+    elif d.refused:
+        expected = "refused"
+    else:
+        expected = "committed"
+    if d.disposition != expected or bool(d.refused) != (expected == "refused"):
+        raise ValueError("inconsistent screening disposition")
+    if d.commit_seq != (next_commit if expected == "committed" else None):
+        raise ValueError("invalid queue commit sequence")
+    if expected == "committed":
+        keys = set(ahead[0])
+        if not keys or any(
+            a.keys() != keys or any(not isinstance(v, float) for v in a.values()) for a in ahead
+        ):
+            raise ValueError("invalid committed coordinates")
+
+
+def _replay_tick(tick, commits, blend):
+    # From the latest commit, walk backwards only while its predecessor still covers this tick.
+    # A short replacement can cut off an older, longer chunk even after the short chunk expires.
+    newest_first = []
+    for d in reversed(commits):
+        h = tick - d.source_tick
+        if not 0 <= h < len(d.actions):
+            break
+        newest_first.append((ActionSource(d.commit_seq, d.source_tick, h), d.actions[h]))
+        if blend is None:
+            break
+    sources, raw = [], {}
+    for source, action in reversed(newest_first):
+        sources.append(source)
+        if raw and action.keys() != raw.keys():
+            raise ValueError("incompatible blend contributors")
+        raw = (
+            {k: blend[0] * raw[k] + blend[1] * v for k, v in action.items()}
+            if raw
+            else dict(action)
+        )
+    return tuple(sources), raw
+
+
+def _check_guard(row, selection, sources, arrived, raw):
+    tick = selection.tick
+    flags = row.get("flags")
+    if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
+        raise ValueError("missing guard flags")
+    outcome = issue_outcome(row)
+    if selection.issue_outcome != outcome or outcome in ("interrupted", "unobserved"):
+        raise ValueError(f"unverified guard outcome at tick {tick}")
+    start, end = row.get("t_send_start"), row.get("t_send_end")
+    if outcome == "no_write":
+        if (
+            row.get("a_clamped") != {}
+            or start is not None
+            or end is not None
+            or "t_send_start" not in row
+            or "t_send_end" not in row
+        ):
+            raise ValueError("suppressed tick records a write or omits its status")
+    elif type(start) is not int or type(end) is not int or not 0 <= start <= end:
+        raise ValueError("invalid guard write timestamps")
+    if outcome != "no_write":
+        applied = row.get("a_clamped")
+        if (
+            not isinstance(applied, dict)
+            or not applied
+            or (raw and applied.keys() != raw.keys())
+            or any(type(v) not in (int, float) for v in applied.values())
+        ):
+            raise ValueError("incomplete issued target")
+    if (outcome == "sent" and not sources) or (outcome == "no_action" and sources):
+        raise ValueError("guard write disagrees with queue selection")
+
+    # An observation failure can flush the sidecar before the feed has had a chance to mark it.
+    if flags == ["READ_FAIL"] and "chunk_arrived" not in row and "policy_chunk_seq" not in row:
+        return outcome
+    if row.get("chunk_arrived") is not arrived:
+        raise ValueError(f"delivery mark differs at tick {tick}")
+    seq = row.get("policy_chunk_seq")
+    if (
+        "policy_chunk_seq" not in row
+        or (seq is not None and type(seq) is not int)
+        or seq != (sources[-1].commit_seq if sources else None)
+    ):
+        raise ValueError(f"selected queue revision differs at tick {tick}")
+    return outcome
+
+
+def _sidecar_ticks(path):
+    rows = [strict_json_loads(line) for line in path.read_bytes().splitlines()]
+    if any(
+        not isinstance(r, dict) or FOLLOWUP in r or ("rollout_read" in r and "tick" in r)
+        for r in rows
+    ):
+        raise ValueError("malformed raw rollout row")
+    if all("tick" in r for r in rows):
+        return rows
+    if any("tick" not in r and not isinstance(r.get("rollout_read"), dict) for r in rows):
+        raise ValueError("incomplete coverage: unidentified sidecar write")
+    # Each timeout has two durable operations. The shared validator checks the failed read,
+    # an unchanged complete latched goal, the write contents/timing, and their explicit link.
+    observations = observation_rows(rows)
+    extra = 0
+    for ordinal, row in enumerate(observations):
+        if type(row.get("tick")) is not int or row["tick"] != ordinal + extra:
+            raise ValueError("unexpected raw writer tick after a timeout")
+        companion = row.pop(FOLLOWUP, None)
+        if companion is not None:
+            extra += 1
+            row.update(companion["rollout_read"])
+            for k in ("a_raw", "a_clamped", "t_send_start", "t_send_end", "flags"):
+                row[k] = companion[k]
+        row["tick"] = ordinal  # guard/feed count control periods, not physical JSONL lines
+    return observations
+
+
+def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, float]]:
+    """Verify coverage of recorded ticks. The header separately identifies how the slot ended."""
+    header, deliveries, selections = _load(path)
+    sidecar = _sidecar_ticks(sidecar_path)
+    if len(sidecar) != len(selections):
+        raise ValueError("incomplete sidecar tick coverage")
+    arrivals, next_commit = {}, 1
+    previous_tick = -1
+    for d in deliveries:
+        _check_delivery(d, next_commit, header.n_ticks)
+        if d.arrival_tick <= previous_tick:
+            raise ValueError("non-increasing delivery order")
+        previous_tick = d.arrival_tick
+        arrivals[d.arrival_tick] = d
+        next_commit += d.commit_seq is not None
+    commits, rebuilt = [], {}
+    in_flight = None
+    for tick, (selection, row) in enumerate(zip(selections, sidecar, strict=True)):
+        if (
+            selection.tick != tick
+            or not isinstance(row, dict)
+            or type(row.get("tick")) is not int
+            or row["tick"] != tick
+            or row.get("phase") != "rollout"
+            or type(row.get("episode_index")) is not int
+            or row["episode_index"] != header.episode_index
+        ):
+            raise ValueError("rollout identity or tick coverage mismatch")
+        arrived = arrivals.get(tick)
+        if arrived:
+            if in_flight != arrived.source_tick:
+                raise ValueError(f"delivery lacks its earlier in-flight request at tick {tick}")
+            in_flight = None
+            if arrived.commit_seq is not None:
+                commits.append(arrived)
+        requested = row.get("refill_requested")
+        premark_failure = row.get("flags") == ["READ_FAIL"] and "refill_requested" not in row
+        if not premark_failure and type(requested) is not bool:
+            raise ValueError(f"missing request evidence at tick {tick}")
+        if requested:
+            if in_flight is not None:
+                raise ValueError(f"second accepted request already in flight at tick {tick}")
+            in_flight = tick
+        sources, raw = _replay_tick(tick, commits, header.blend)
+        if selection.sources != sources:
+            raise ValueError(f"queue sources differ at tick {tick}")
+        if _check_guard(row, selection, sources, arrived is not None, raw) == "no_write":
+            raw = {}
+        observed = row.get("a_raw")
+        if (
+            not isinstance(observed, dict)
+            or any(type(v) not in (int, float) for v in observed.values())
+            or observed != raw
+        ):
+            raise ValueError(f"reconstructed a_raw differs at tick {tick}")
+        rebuilt[tick] = raw
+    return rebuilt

@@ -40,15 +40,16 @@
     return Array.from(new Uint8Array(result), b => b.toString(16).padStart(2, "0")).join("");
   }
 
-  async function verifyRaster(node, attribute) {
+  async function verifyRaster(node, attribute, name) {
     const uri = node.getAttribute(attribute);
     const prefix = "data:image/png;base64,";
-    if (!uri.startsWith(prefix)) throw new Error("Missing local image");
+    if (!uri.startsWith(prefix)) throw new Error(name + " is missing.");
     const bytes = Uint8Array.from(atob(uri.slice(prefix.length)), c => c.charCodeAt(0));
-    if (await digest(bytes) !== node.dataset.sha) throw new Error("Image digest mismatch");
+    if (await digest(bytes) !== node.dataset.sha) throw new Error(name + " digest mismatch.");
   }
 
-  function fail() {
+  function fail(reason) {
+    $("failure-reason").textContent = reason;
     doc.dataset.integrity = "failed";
     $("trace-failure").hidden = false;
     document.querySelectorAll("[data-curve]").forEach(node => node.remove());
@@ -141,10 +142,13 @@
       for (const key of keys) {
         const rows=condition.policies[key], last=project(rows[selected.tick].receiver);
         const color=key==="raw" ? "#924611" : "#285a78";
-        plot.append(poly(rows,"receiver",color));
+        plot.append(poly(rows,"receiver",color,key === "raw" ? "none" : "10 4"));
         plot.append(svg("line",{x1:last[0],y1:last[1],x2:target[0],y2:target[1],stroke:color,
           "stroke-width":1.8,"stroke-dasharray":"2 3"}));
-        plot.append(svg("circle",{cx:last[0],cy:last[1],r:4,fill:color}));
+        const [x,y] = last;
+        plot.append(key === "raw"
+          ? svg("circle",{cx:x,cy:y,r:5,fill:"none",stroke:color,"stroke-width":2})
+          : svg("polygon",{points:`${x},${y-4} ${x-4},${y+3} ${x+4},${y+3}`,fill:color}));
       }
       plot.append(svg("rect",{x:target[0]-2.5,y:target[1]-2.5,width:5,height:5,fill:"#46595f"}));
       box.append(label,plot); return box;
@@ -164,7 +168,8 @@
       for (const v of [raw.donor,raw.receiver,other.receiver,raw.gap,other.gap]) tr.append(element("td",vector(v.slice(0,2))));
       return tr;
     }));
-    $("cohort-badge").textContent=selected.cohort==="A" ? "Cohort A · Lossless · 32 starts" : "Cohort B · AV1 codec · 32 fresh starts";
+    const label = selected.cohort === "A" ? "Cohort A · Lossless" : "Cohort B · AV1 codec";
+    $("cohort-badge").textContent = label + " · Start " + study.cohorts[selected.cohort].start + " · 1 of 32 starts";
     $("spoken").textContent="";
     render();
   }
@@ -212,14 +217,15 @@
       const raw=dataNode.textContent;
       const plate=$("codec-plate");
       const [actual]=await Promise.all([
-        digest(encoder.encode(raw)),verifyRaster(plate.querySelector("source"),"srcset"),verifyRaster(plate.querySelector("img"),"src")
+        digest(encoder.encode(raw)),verifyRaster(plate.querySelector("source"),"srcset","Mobile figure"),
+        verifyRaster(plate.querySelector("img"),"src","Desktop figure")
       ]);
-      if (actual!==doc.dataset.studySha) throw new Error("Study digest mismatch");
+      if (actual!==doc.dataset.studySha) throw new Error("Study extract digest mismatch.");
       study=JSON.parse(raw);
       controls(); changeFamily();
       doc.dataset.integrity="verified";
-    } catch {
-      fail();
+    } catch (error) {
+      fail(error.message || "The local evidence could not be read.");
     }
   }
   start();

@@ -30,7 +30,7 @@ html[data-routing] section[data-view]:not(.active) { display: none; }
 @media (scripting: enabled) {
   html[data-integrity=pending] [data-curve] { visibility: hidden; }
 }
-html[data-integrity=failed] .interactive { display: none; }
+html[data-integrity=failed] .interactive, html:not([data-integrity=verified]) .live-only { display: none; }
 figure, h1, h2, h3 { margin: 0; }
 h1 { max-width: 20ch; font-size: clamp(2.6rem,6vw,5.4rem); line-height: 1.02; letter-spacing: -.065em; font-weight: 660; text-wrap: balance; }
 h2 { font-size: clamp(1.48rem,3vw,2.35rem); line-height: 1.12; letter-spacing: -.045em; text-wrap: balance; }
@@ -63,6 +63,7 @@ p { max-width: 81ch; margin: .65rem 0 1rem; }
 .coverage-panel p { max-width: 96ch; }
 .coverage-panel small,.costs span { font-size:.78rem; }
 .costs { grid-template-columns: repeat(3,1fr); border-block:1px solid #6e8988; padding-block:.75rem; }
+.coverage-panel .cost-label { font-size:.8rem; margin:0 0 .2rem; }
 .costs div { display:grid; }
 .costs b { font: 600 clamp(1.15rem,2.4vw,1.7rem)/1.3 var(--mono); }
 .coverage-panel .takeaway { margin: 1rem 0 .1rem; }
@@ -204,7 +205,7 @@ footer div { display:flex; flex-wrap:wrap; gap:1rem; } footer p { max-width:100c
 @media(max-width:639px) {
   #lab { padding-top:12px; }
   #lab .mast-inner { padding-top:.35rem; }
-  #lab .hero .eyebrow { margin-bottom:.15rem; }
+  #lab .hero .eyebrow { display:none; }
   #lab .hero .scope { margin-top:.2rem; }
   #lab .milestones small { white-space:nowrap; }
   .coverage-pair strong { line-height:1; }

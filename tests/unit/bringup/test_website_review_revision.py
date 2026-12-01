@@ -66,3 +66,14 @@ def test_hallway_session_has_prompts_and_observable_answers_for_both_readers():
         "not observed",
     ):
         assert term.casefold() in text.casefold()
+
+
+def test_hallway_scorecard_matches_separate_unprompted_sessions():
+    script = (DESIGN / "prototype-hallway-test.md").read_text()
+    prompts, scorecard = script.split("**Observation sheet**")
+    assert "separate sessions" in prompts and "What did you learn?" in prompts
+    assert "within the time limit" not in prompts
+    prompt_ids = re.findall(r"^\| ([NA]\d+) \|", prompts, re.M)
+    row_ids = re.findall(r"^\| ([NA]\d+) \|", scorecard, re.M)
+    assert len(prompt_ids) == len(set(prompt_ids)) >= 8
+    assert row_ids == prompt_ids
