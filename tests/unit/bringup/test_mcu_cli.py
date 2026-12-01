@@ -33,3 +33,38 @@ def test_the_bench_refuses_an_instrument_without_its_resolution(root, capsys):
         main([*argv, "--evidence-dir", str(root / "e"), "--run-id", "week0-hb-1"])
     assert stop.value.code == 2
     assert "--instrument scope needs --sample-ms" in capsys.readouterr().err
+
+
+def test_arm_command_refuses_an_unconfirmed_reply_with_existing_hold_timeout(monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+
+    from kedalion.bringup import hb_relay
+    from kedalion.hardware import mcu
+    from kedalion.safety.limiter import LimitsConfig
+
+    bound = LimitsConfig.from_yaml(REPO / "configs/safety/limits.yaml").hold.max_s
+    monkeypatch.setattr(hb_relay, "arm_refusals", lambda *a: [])
+    monkeypatch.setattr(mcu, "_port", lambda _: "fake")
+
+    class SilentSerial:
+        def __init__(self, port, timeout=None):
+            assert port == "fake" and timeout == bound
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def write(self, line):
+            assert line == b"ARM\n"
+
+        def readline(self):
+            return b""
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=SilentSerial))
+    assert main(["arm", "--supervising-human", "operator", "--root", str(REPO)]) == 1
+    output = capsys.readouterr().out
+    assert "unconfirmed" in output and "press the ARM button" not in output

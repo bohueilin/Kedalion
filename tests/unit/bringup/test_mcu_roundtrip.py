@@ -2,9 +2,11 @@
 
 import importlib.util
 import queue
+import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -147,10 +149,113 @@ def test_invalid_relay_report_revokes_cached_cut_without_fabricating_an_armed_st
         link.close()
 
 
-def test_corrupt_arm_reply_cannot_confirm_a_successful_arm():
+@pytest.mark.parametrize("only_reply", [b"R,ARMED,TYPO,ARM\n", b"R,ARMED,ARM,ARM", b""])
+def test_bad_or_missing_arm_reply_finishes_without_waiting_for_a_second_reply(only_reply):
+    class SingleReply:
+        timeout = 0.01
+
+        def write(self, data):
+            assert data == b"ARM\n"
+
+        def readline(self):
+            assert not hasattr(self, "answered"), "the firmware answers ARM only once"
+            self.answered = True
+            return only_reply
+
+    assert arm(SingleReply()) is None
+
+
+@pytest.mark.parametrize("final_read", [b"", ConnectionError("fake read failed")])
+def test_late_unsolicited_line_leaves_only_remaining_arm_timeout(monkeypatch, final_read):
+    from kedalion.hardware import mcu
+
+    class LateReply:
+        timeout = 10.0
+        now = 100.0
+
+        def write(self, data):
+            assert data == b"ARM\n"
+
+        def readline(self):
+            if self.now == 100.0:
+                self.now += 9.75
+                return b"M,1,EN,0\n"
+            assert self.timeout == 0.25
+            self.now += self.timeout
+            if isinstance(final_read, Exception):
+                raise final_read
+            return final_read
+
+    wire = LateReply()
+    monkeypatch.setattr(mcu, "time", SimpleNamespace(monotonic=lambda: wire.now))
+    if isinstance(final_read, Exception):
+        with pytest.raises(ConnectionError, match="fake read failed"):
+            arm(wire)
+    else:
+        assert arm(wire) is None
+    assert wire.now == 110.0 and wire.timeout == 10.0
+
+
+def test_arm_waits_for_tagged_reply_after_valid_unsolicited_relay_report():
+    class RefusedArm:
+        timeout = 1.0
+        lines = iter([b"R,ARMED,ARM\n", b"M,0,EN,0\n", b"R,LATCHED,CONTACT,ARM\n"])
+
+        def write(self, data):
+            assert data == b"ARM\n"
+
+        def readline(self):
+            return next(self.lines)
+
+    assert arm(RefusedArm()) == ("LATCHED", "CONTACT")
+
+
+@pytest.mark.parametrize(
+    ("events", "contact", "relay", "accepted"),
+    [
+        ([b"M,0,EN,0\n", b"R,LATCHED,CONTACT\n"], False, ("LATCHED", "CONTACT"), False),
+        ([b"M,0,EN,0\n"], False, ("ARMED", "ARM"), False),
+        ([b"M,?,EN,0\n"], None, ("ARMED", "ARM"), False),
+        ([b"R,LATCHED,TIMEOUT\n"], True, ("LATCHED", "TIMEOUT"), False),
+        ([b"R,RUNNING,HB\n"], True, ("RUNNING", "HB"), True),
+    ],
+)
+def test_heartbeat_checks_current_inputs_after_tagged_reply(
+    monkeypatch, events, contact, relay, accepted
+):
+    # Exercise the real MCU reader with a deterministic handoff to the startup caller.
+    # Serial discovery is stubbed, and the control heartbeat period cannot fire during the test.
+    ports = SimpleNamespace(comports=lambda: [])
+    monkeypatch.setitem(sys.modules, "serial.tools", SimpleNamespace(list_ports=ports))
+    source = REPO / "src/kedalion/lerobot_adapters/guarded_session.py"
+    spec = importlib.util.spec_from_file_location("guarded_session_heartbeat_test", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "load_port_identities", lambda *a, **kw: {})
+    monkeypatch.setattr(module, "bind_ports", lambda *a: {"estop_mcu": "fake"})
     wire = Wire(timeout_ms=10_000)
-    wire.lines.put(b"R,ARMED,TYPO,ARM\n")
     assert arm(wire) == ("ARMED", "ARM")
+
+    class InterleavedLink(McuLink):
+        def request(self, token, wait_s):
+            reply = super().request(token, wait_s)
+            assert reply == ("ARMED", "ARM")
+            for event in events:
+                wire.lines.put(event)
+            until(lambda: self.monitor_closed is contact and self.relay == relay)
+            return reply
+
+    link = InterleavedLink("fake", 60.0, stale_s=60.0, serial=wire)
+    monkeypatch.setattr(module, "McuLink", lambda *a, **kw: link)
+    try:
+        if accepted:
+            assert module.heartbeat(REPO) is link
+        else:
+            with pytest.raises(RuntimeError, match="e-stop MCU"):
+                module.heartbeat(REPO)
+            assert not wire.fw.relay_on()  # refusal sent HB,STOP
+    finally:
+        link.close()
 
 
 def test_reader_transport_loss_invalidates_last_known_contact_and_relay():

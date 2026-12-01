@@ -221,7 +221,7 @@ def heartbeat(root: Path) -> McuLink:
     """D-08 host heartbeat to the e-stop MCU: one HB per control period (Table 5 loop rate) while
     the loop feeds it; it stops once the loop has not fed it for the Table 8b HOLD bound.
 
-    Refuses unless the MCU answers `?` with its relay ARMED or RUNNING. A control process never
+    Requires an armed status reply and a current closed contact with an armed relay. The host never
     sends ARM: after an e-stop press, a timeout, a clean close (HB,STOP) or an MCU reset the
     operator runs `python -m kedalion.hardware.mcu arm`, then presses the ARM button."""
     ids = load_port_identities(root / "configs/robots/ports.yaml", section="monitor")
@@ -230,10 +230,10 @@ def heartbeat(root: Path) -> McuLink:
     hold_s = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").hold.max_s
     link = McuLink(port, 1.0 / loop_hz, stale_s=hold_s)
     reply = link.request("?", hold_s)  # answered in ms; the HOLD bound caps the wait
-    if reply is None or reply[0] not in ARMED_STATES:
+    if reply is None or reply[0] not in ARMED_STATES or not link.contact_closed_and_armed:
         link.close()
         raise RuntimeError(
-            f"e-stop MCU relay {reply}: run `python -m kedalion.hardware.mcu arm`, then press ARM"
+            f"e-stop MCU startup unconfirmed (status reply {reply}); check the contact and relay"
         )
     return link
 

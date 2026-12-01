@@ -6305,3 +6305,14 @@ member fencing. The reader checks a real ordered read/result for nonempty cleanu
 attempt outcomes and matching IC, checkpoint and human scope. Legacy and unresolved captures
 remain explicit. All 84 selected custody, lifecycle and timeout checks passed; genuine timeout
 companions count once, and valid RETURNED attempts without a launcher record remain supported.
+
+## December 1 · current MCU startup and bounded ARM exchange
+
+A tagged historical armed reply is no longer sufficient when a later cut or malformed report
+has already been received. Startup also reads one atomic current contact/relay snapshot and
+requires a closed contact and armed/running relay. A valid ARMED-to-RUNNING transition remains
+accepted. The operator ARM command sends once and reports an unconfirmed exchange for a bad,
+truncated or absent reply. It uses the existing HOLD bound as the serial deadline; each read
+uses only the remaining monotonic budget, and the caller's original timeout is restored even
+on exceptions. No new physical threshold or firmware change was introduced. The 66 selected
+MCU, CLI, board, firmware and release tests passed on fake serial transport.

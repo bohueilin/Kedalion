@@ -58,16 +58,32 @@ def _relay_report(fields: list[str]) -> tuple[str, str] | None:
     return report if report in RELAY_REPORTS else None
 
 
-def arm(serial) -> tuple[str, str]:
-    """Write `ARM`, return the reply's (state, reason). No `HB` and no `HB,STOP` follow, so an
-    armed relay stays closed with its timer idle until a control process starts the beat."""
+def arm(serial) -> tuple[str, str] | None:
+    """Write ARM once and return its validated reply, or None for an unconfirmed exchange.
+
+    The operator CLI configures a serial read timeout. No HB or HB,STOP follows ARM.
+    """
     serial.write(b"ARM\n")
-    while True:
-        fields = _fields(serial.readline())
-        if len(fields) == 4 and fields[0] == "R" and fields[3] == "ARM":
-            reply = _relay_report(fields)
-            if reply is not None:
-                return reply
+    original_timeout = serial.timeout
+    deadline = None if original_timeout is None else time.monotonic() + original_timeout
+    try:
+        while True:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                serial.timeout = remaining
+            line = serial.readline()
+            if not line.endswith(b"\n"):  # absent or truncated reply
+                return None
+            fields = _fields(line)
+            if fields[0] == "R":
+                reply = _relay_report(fields)
+                if reply is None or (len(fields) == 4 and fields[3] == "ARM"):
+                    return reply
+    finally:
+        if deadline is not None:
+            serial.timeout = original_timeout
 
 
 class _Signals(NamedTuple):
@@ -111,6 +127,16 @@ class McuLink:
     def armed(self) -> bool:
         relay = self.relay
         return relay is not None and relay[0] in ARMED_STATES
+
+    @property
+    def contact_closed_and_armed(self) -> bool:
+        """Current contact and relay from the same received signal snapshot."""
+        signals = self._signals
+        return (
+            signals.monitor_closed is True
+            and signals.relay is not None
+            and signals.relay[0] in ARMED_STATES
+        )
 
     def feed(self) -> None:
         """Loop progress: GuardedRobot calls it every tick."""
@@ -208,8 +234,15 @@ def arm_command(args: argparse.Namespace) -> int:
         return 2  # before pyserial is imported or any port is opened
     from serial import Serial
 
-    with Serial(_port(root)) as serial:
-        state, reason = arm(serial)
+    from kedalion.safety.limiter import LimitsConfig
+
+    hold_s = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").hold.max_s
+    with Serial(_port(root), timeout=hold_s) as serial:
+        reply = arm(serial)
+    if reply is None:
+        print("REFUSED MCU ARM reply unconfirmed")
+        return 1
+    state, reason = reply
     print(f"{state} {reason}")
     if state not in ARMED_STATES:
         print("not armed: release the mushroom (the monitoring contact reads open), arm again")
