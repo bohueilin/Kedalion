@@ -1258,3 +1258,21 @@ def test_portable_gate_handles_a_missing_ic_in_unsealed_schedule(root):
     path.write_bytes(canonical_json_bytes(slots))
     reseal(bundle)
     assert evaluate_post_session(bundle, THRESHOLDS).verdict == "INVALID_EVIDENCE"
+
+
+@pytest.mark.parametrize(
+    "flag,stopped", [("TORQUE_OFF_E_STOP_ACTIVE", True), ("TORQUE_OFF_PARKED", False)]
+)
+def test_terminal_estop_affects_stage_a_and_aa_grading_while_normal_parked_does_not(
+    root, flag, stopped
+):
+    blocks, ics = evaluated_blocks(
+        root, rollout=lambda session: fake_rollout(session, flags=[flag])
+    )
+    spec = load_spec(frozen_spec(root, ics))
+    stage = rollout_rows(blocks["evidence_dir"], blocks["grades_path"], spec)
+    aa = aa_rows(blocks["aa_evidence_dir"], blocks["aa_grades_path"])
+    # The graders recorded 27 and 31 successes; both production readers also enumerate stops.
+    assert sum(r["success"] for r in stage) == 27
+    assert all(r["fault_terminated"] is stopped for r in stage)
+    assert sum(r["success"] for r in aa) == (0 if stopped else 31)

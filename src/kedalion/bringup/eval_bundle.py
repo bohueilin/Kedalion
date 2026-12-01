@@ -3,7 +3,7 @@
 Per slot, `eval_cli run` writes rollouts/slot_<order>.json (rollout_record): order, bundle, IC,
 alias, the sealed checkpoint digest, session id, UTC start and end, the lerobot exit code, the
 slot's rollout sidecar (KedalionGuarded's sidecar/rollout_<k>.jsonl) with its SHA-256, the
-hottest follower Present_Temperature in it, its HOLD, PARK and READ_FAIL flags, and the rig
+hottest follower Present_Temperature in it, its HOLD, PARK, READ_FAIL and e-stop flags, and the rig
 calibration hash (the canonical digest of the committed calibration/manifest.json, which the
 per-session register read-back S7-01 ties to the servos, Table 8d guard 7). After grading,
 write_eval_bundle joins those records with grades.jsonl (one reconciled grade per slot: order,
@@ -12,9 +12,9 @@ eval_spec.json, rollouts.jsonl, aa_block.jsonl and a hash-chained steps.jsonl na
 input, sealed by G2's seal_bundle with G3's evaluate_post_session.
 
 Mapping (appendix Table 7d): success = the graded rubric outcome; hard_intervention = graded
-intervened; fault_terminated = graded fault, a non-zero lerobot exit code or any HOLD, PARK or
-READ_FAIL flag in the slot's sidecar (GuardedRobot's PARK ticks, SidecarRobot's failed reads);
-duration_s = the graded time to completion (the episode length when not completed), which must
+intervened. A graded fault, a nonzero exit code or a HOLD, PARK, READ_FAIL or
+TORQUE_OFF_E_STOP_ACTIVE flag in the rollout sidecar sets fault_terminated. The field
+duration_s records the graded time to completion (the episode length when not completed), which must
 agree with the grader's timed_out against the spec's timeout; seed = the launch plan's
 schedule_seed (a hardware rollout has no environment seed). A/A rows carry the counted success
 and map the two aliases, sorted, to AA_1 and AA_2 (Table 7b).
@@ -55,7 +55,7 @@ from kedalion.stats import percentile_nearest_rank
 
 ROLLOUTS = "rollouts"
 SEALED = "assignment.sealed.json"
-STOPS = frozenset({"PARK", "READ_FAIL"})  # GuardedRobot PARK ticks, SidecarRobot failed reads
+STOPS = frozenset({"PARK", "READ_FAIL", "TORQUE_OFF_E_STOP_ACTIVE"})
 GRADING_LAYOUT_VERSION = 1  # Run 8 N3: session.json grading_layout; absent before Run 8
 
 

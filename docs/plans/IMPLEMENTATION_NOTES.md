@@ -6152,3 +6152,13 @@ before creating output under current source; the reader replays camera liveness,
 logical reply timestamps, and alive/stalled/dead request eligibility. All 38 bench tests pass,
 and both preserved 175-case archives still verify with their original manifest digests.
 These corrections affect evidence checking, not the captured policy or command dynamics.
+
+## December 1 · terminal cut remains a fault in evaluation
+
+The new terminal no-write sidecar flag exposed an existing classification gap: a slot with
+`TORQUE_OFF_E_STOP_ACTIVE`, exit 0 and no human-marked fault could lose its cut in the launcher
+record and be counted as an ordinary outcome. A real guarded fake-device regression failed
+before adding that exact flag to the launcher's stop set. Normal `TORQUE_OFF_PARKED` remains
+ordinary. The change carries through the Stage A `fault_terminated` row and A/A outcome
+mapping; it does not change the separate grade-only summary command. All 75 focused evaluation
+bundle checks passed. No grading schema or physical rule changed.
