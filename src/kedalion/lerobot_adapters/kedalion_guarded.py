@@ -127,6 +127,7 @@ class KedalionGuarded(GuardedRobot):
         k = len(list((session / "sidecar").glob("rollout_*.jsonl"))) if session.is_dir() else 0
         sidecar.open_sidecar(session / "sidecar" / f"rollout_{k:06d}.jsonl", "rollout", k)
         self.config, self.rollout_index = config, k
+        self._connect_attempted = False
         self.link = heartbeat(root)  # pedal state and the D-08 heartbeat
         cage = build_cage_check(root) if config.mode == "AUTONOMOUS" else None
         live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
@@ -169,10 +170,16 @@ class KedalionGuarded(GuardedRobot):
             raise RuntimeError("HW_SESSION or armed guards invalid for this connection") from error
         return guards
 
+    @property
+    def connect_attempted(self) -> bool:
+        """The follower connect call began, including a partially connected dual-arm device."""
+        return self._connect_attempted
+
     def connect(self, calibrate: bool = False) -> None:
         root, human, session, session_id = self._preconditions
         require_energize(root, human, session_dir=session, session_id=session_id, tier="block1")
         self._armed_guards()  # authorization may have expired while the policy was loading
+        self._connect_attempted = True
         super().connect(calibrate=False)
         inner = self.inner.inner
         mode, k = self.config.mode, self.rollout_index

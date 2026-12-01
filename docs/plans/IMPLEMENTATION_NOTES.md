@@ -6198,3 +6198,10 @@ connection cannot authorize disconnect. The existing monitored open contact or e
 latched relay can confirm a cut. Missing terminal or monitor confirmation retains the control
 handles and reports failure; no cut is synthesized. Fifteen new lifecycle tests passed after
 12 initial failures; 12 driver, 13 slot-clock and 45 chunk tests also passed (85 selected).
+
+Independent lifecycle review reproduced a partial connection gap: the composite follower can
+report disconnected with no supervisor after one arm connects and a later arm/camera fails.
+A read-only connection-attempt marker now distinguishes this from a true pre-connect refusal.
+Unknown power after partial connection retains the original error and relay handle. Positive
+cut observation permits cleanup. The 19 lifecycle, 11 guarded-device and 12 driver tests passed;
+policy mismatch and authorization denial before connection still keep their original behavior.

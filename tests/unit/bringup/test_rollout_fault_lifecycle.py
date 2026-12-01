@@ -317,3 +317,112 @@ def test_refused_refill_exits_slot_parks_and_binds_launcher_evidence(
     assert eval_bundle._observed_sidecar(record, folder.parent) == sidepath.read_bytes()
     attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
     assert (attempt["status"], attempt["exit_code"]) == ("RETURNED", exit_code)
+
+
+@pytest.mark.parametrize(
+    "scenario", ["policy_refused", "energize_refused", "partial_unknown", "partial_cut"]
+)
+def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_normally(
+    driver, monkeypatch, tmp_path, fake_bimanual, scenario
+):
+    """Run the driver through actual composite connect, stopped at the second fake arm."""
+    module = sys.modules[driver.KedalionGuarded.__module__]
+    calls = []
+    relay = SimpleNamespace(
+        paused=nullcontext,
+        monitor_closed=False if scenario == "partial_cut" else None,
+        armed=False,
+        relay=None,
+        close=lambda: calls.append("relay.close"),
+    )
+    fake_bimanual.is_connected = False
+    fake_bimanual.left_arm.is_connected = False
+
+    def connect(calibrate):
+        fake_bimanual.left_arm.is_connected = True
+        calls.append("left.connect")
+        raise ConnectionError("right follower failed")
+
+    def energize(*args, **kwargs):
+        if scenario == "energize_refused":
+            raise RuntimeError("energize refused")
+
+    fake_bimanual.connect = connect
+    monkeypatch.setitem(
+        sys.modules,
+        "lerobot.robots",
+        SimpleNamespace(make_robot_from_config=lambda _: fake_bimanual),
+    )
+    monkeypatch.setitem(
+        sys.modules, "lerobot.utils.utils", SimpleNamespace(init_logging=lambda: None)
+    )
+    monkeypatch.setattr(module, "preflight", lambda *_: None)
+    monkeypatch.setattr(module.RigConfig, "from_yaml", lambda _: None)
+    monkeypatch.setattr(module, "bind_ports", lambda *_: {})
+    monkeypatch.setattr(module, "load_port_identities", lambda *_: {})
+    monkeypatch.setattr(module, "list_ports", SimpleNamespace(comports=lambda: []))
+    monkeypatch.setattr(module, "build_configs", lambda *_: (None,))
+    monkeypatch.setattr(module, "heartbeat", lambda _: relay)
+    monkeypatch.setattr(module, "build_cage_check", lambda _: None)
+    monkeypatch.setattr(module, "require_energize", energize)
+    monkeypatch.setattr(driver.KedalionGuarded, "_armed_guards", lambda _: {})
+    monkeypatch.setattr(driver, "load_recording_config", lambda _: None)
+    dataset = SimpleNamespace(
+        features={"action": {"names": []}},
+        has_pending_frames=lambda: False,
+        finalize=lambda: calls.append("finalize"),
+    )
+    monkeypatch.setattr(driver, "_dataset", lambda *_: dataset)
+    policy = SimpleNamespace(
+        wait_ready=lambda: {
+            "checkpoint_sha256": "other" if scenario == "policy_refused" else CKPT,
+            "n_action_steps": 25,
+        },
+        close=lambda: calls.append("policy.close"),
+    )
+    monkeypatch.setattr(driver, "PolicyLink", lambda *_: policy)
+    robots = []
+    real_device = driver.KedalionGuarded
+
+    def make_device(config):
+        robot = real_device(config)
+        robots.append(robot)
+        return robot
+
+    monkeypatch.setattr(driver, "KedalionGuarded", make_device)
+    argv = [
+        f"--root={REPO}",
+        f"--session-dir={tmp_path}",
+        "--session-id=fixture",
+        "--supervising-human=fixture",
+        "--armed-guards=unused",
+        "--policy-path=unused",
+        f"--checkpoint-sha256={CKPT}",
+        "--fps=30",
+        "--episode-time-s=1",
+        "--task=fixture",
+        "--repo-id=local/fixture",
+        "--dataset-root=unused",
+    ]
+    try:
+        if scenario == "policy_refused":
+            assert driver.main(argv) == 2
+        elif scenario == "energize_refused":
+            with pytest.raises(RuntimeError, match="energize refused"):
+                driver.main(argv)
+        else:
+            with pytest.raises(ConnectionError, match="right follower failed") as exc:
+                driver.main(argv)
+            assert fake_bimanual.left_arm.is_connected and not robots[0].is_connected
+            assert robots[0].state is None
+            if scenario == "partial_unknown":
+                assert calls == ["left.connect", "policy.close"]
+                assert "shutdown unconfirmed" in " ".join(exc.value.__notes__)
+            else:
+                assert calls == ["left.connect", "policy.close", "finalize", "relay.close"]
+        if scenario in {"policy_refused", "energize_refused"}:
+            assert calls == ["policy.close", "finalize", "relay.close"]
+        assert robots[0].connect_attempted is scenario.startswith("partial_")
+    finally:
+        for robot in robots:
+            robot.inner.close_sidecar()

@@ -112,7 +112,7 @@ def _slot(robot: Any, feed: PolicyFeed, dataset: Any, args: argparse.Namespace, 
 
 def _confirm_shutdown(robot: Any) -> None:
     """Return after release completed or an independent monitor reported a power cut."""
-    if robot.state is None and not robot.is_connected:  # pre-connect refusal
+    if robot.state is None and not robot.is_connected and not robot.connect_attempted:
         return
     if robot.state in TORQUE_OFF and robot.torque_released:
         return
