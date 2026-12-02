@@ -141,3 +141,53 @@ def test_refuses_unexplained_anonymous_writes(tmp_path, residual_draft, bad):
     )
     with pytest.raises(ValueError):
         archive.load()
+
+
+@pytest.mark.parametrize("case", ["covered", "after_log", "wrong_state"])
+def test_terminal_after_read_requires_transition_coverage_through_failure(
+    tmp_path, residual_draft, case
+):
+    archive = Fixture(tmp_path, residual_draft, "AUTONOMOUS_SUPERVISED")
+    folder = archive.directory / "s-held"
+    sidecar = folder / "sidecar/rollout_000000.jsonl"
+    log = folder / "transitions/rollout_000000.jsonl"
+    end = json.loads(log.read_bytes().splitlines()[-1])["t_mono_ns"]
+    rows = [json.loads(line) for line in sidecar.read_bytes().splitlines()]
+    retry = {"left": 0, "right": 0}
+    rows[-1].update(
+        flags=["READ_FAIL"],
+        q_follower=None,
+        a_raw={},
+        a_clamped={},
+        t_send_start=None,
+        t_send_end=None,
+        read_retry_count=retry,
+        read_error="ConnectionError: fixture read",
+    )
+    state = "PARKED" if case == "wrong_state" else "E_STOP_ACTIVE"
+    rows.append(
+        dict(
+            kind="terminal_after_read",
+            rollout_read={"phase": "rollout", "episode_index": 0, "tick": 2},
+            selected_proposal={},
+            release_error="ConnectionError: fixture readback",
+            flags=[f"TORQUE_OFF_{state}", "TORQUE_RELEASE_UNCONFIRMED"],
+            t_terminal_ns=end + 1 if case == "after_log" else end - 1,
+            t_send_start=None,
+            t_send_end=None,
+            a_raw={},
+            a_clamped={},
+            clamped=[],
+            read_retry_count=retry,
+            release_retry_count=retry,
+        )
+    )
+    sidecar.write_bytes(b"".join(canonical_json_line(row) for row in rows))
+    archive.index["sessions"]["s-held"]["episodes"][0]["sidecar_sha256"] = sha256_hex(
+        sidecar.read_bytes()
+    )
+    if case == "covered":
+        assert archive.load().sessions[-1].episodes[0].rows[-1]["replay_state"] == "E_STOP_ACTIVE"
+    else:
+        with pytest.raises(ValueError, match="transition"):
+            archive.load()

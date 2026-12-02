@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from kedalion.bringup.grade_seal import utc_instant
 from kedalion.evidence.canonical import sha256_hex, strict_json_loads
-from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
+from kedalion.evidence.hold_resend import FOLLOWUP, TERMINAL, observation_rows
 from kedalion.experiments.spec import Sha256
 from kedalion.safety.translog import verify_transition_bytes
 from kedalion.sim.model import MOTORS
@@ -272,7 +272,11 @@ def _episode(
             b = row.get("t_bus_read_end")
         if type(a) is not int or type(b) is not int or a < 0 or b < a:
             raise ValueError("sidecar interval cannot be bound to a transition log")
-        intervals.append((a, row[FOLLOWUP]["t_send_end"] if FOLLOWUP in row else b))
+        if FOLLOWUP in row:
+            b = row[FOLLOWUP]["t_send_end"]
+        elif TERMINAL in row:
+            b = row[TERMINAL]["t_terminal_ns"]
+        intervals.append((a, b))
     last = -1
     for bounds in ep.free_space_ticks:
         if len(bounds) != 2 or not (last < bounds[0] <= bounds[1]) or not set(bounds) <= observed:
@@ -302,6 +306,10 @@ def _episode(
             send = bisect_right(log.changes, row[FOLLOWUP]["t_send_start"])
             if send != b or not send or log.states[send - 1] != "HOLD":
                 raise ValueError("anonymous timeout resend falls outside the recorded HOLD state")
+        if TERMINAL in row and (
+            not b or f"TORQUE_OFF_{log.states[b - 1]}" not in row[TERMINAL]["flags"]
+        ):
+            raise ValueError("terminal release state differs from its transition journal")
         if prior is not None and a != prior:
             row["replay_restart"] = True
         prior = b
