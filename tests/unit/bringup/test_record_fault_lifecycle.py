@@ -339,3 +339,49 @@ def test_pinned_image_writer_decorator_cannot_stop_before_the_guard_unwinds(
     with pytest.raises(RuntimeError, match="fixture camera read failed"):
         driver._aligned_record_loop(native_loop, link=None, guarded=None, **args)
     assert calls == []
+
+
+def test_shadow_setup_failure_closes_child_without_follower_connect(driver, cli, monkeypatch):
+    calls = []
+
+    def fail_processors():
+        raise ValueError("processor refused")
+
+    def close():
+        calls.append("policy.close")
+        raise RuntimeError("worker cleanup failed")
+
+    monkeypatch.setattr(
+        driver,
+        "_policy_predictor",
+        lambda *_: (None, SimpleNamespace(info={"checkpoint_sha256": "c" * 64}, close=close)),
+    )
+    monkeypatch.setattr(
+        sys.modules["lerobot.processor"], "make_default_processors", fail_processors
+    )
+    with pytest.raises(ValueError, match="processor refused") as exc:
+        cli.run(mode="shadow")
+    assert calls == ["policy.close"]
+    assert "worker cleanup failed" in str(exc.value.__notes__)
+    driver.GuardedRobot(None).connect.assert_not_called()
+
+
+def test_partial_leader_connect_closes_open_arm_and_unstarted_dataset(driver, cli, monkeypatch):
+    calls = []
+
+    def fail():
+        raise OSError("right leader failed")
+
+    teleop = SimpleNamespace(
+        connect=fail,
+        is_connected=False,
+        left_arm=SimpleNamespace(is_connected=True, disconnect=lambda: calls.append("left.close")),
+        right_arm=SimpleNamespace(is_connected=False),
+    )
+    monkeypatch.setattr(
+        sys.modules["lerobot.teleoperators"], "make_teleoperator_from_config", lambda *_: teleop
+    )
+    with pytest.raises(OSError, match="right leader failed"):
+        cli.run()
+    assert calls == ["left.close"] and cli.created[0].finalized
+    driver.GuardedRobot(None).connect.assert_not_called()

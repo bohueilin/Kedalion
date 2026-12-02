@@ -341,3 +341,31 @@ def test_redirected_worker_receipt_stays_unavailable_for_launcher(
     assert record["runtime_feature_receipt"] == {"error": "UNREADABLE"}
     with pytest.raises(ValueError):
         analyse(tmp_path, record, sidecar=side)
+
+
+def test_shadow_initialization_closes_child_on_ready_failure(monkeypatch, driver):
+    observed(monkeypatch)
+    monkeypatch.setitem(
+        sys.modules,
+        "lerobot.datasets",
+        SimpleNamespace(
+            LeRobotDatasetMetadata=lambda *_a, **_kw: SimpleNamespace(
+                features=features(), robot_type="fixture"
+            )
+        ),
+    )
+    calls = []
+
+    def wait_ready():
+        raise RuntimeError("child exited before ready")
+
+    def close():
+        calls.append("close")
+        raise OSError("pipe close failed")
+
+    monkeypatch.setattr(
+        driver, "PolicyLink", lambda *_: SimpleNamespace(wait_ready=wait_ready, close=close)
+    )
+    with pytest.raises(RuntimeError, match="child exited before ready") as exc:
+        driver._policy_predictor("local", "training", "fixture", "task")
+    assert calls == ["close"] and "pipe close failed" in str(exc.value.__notes__)

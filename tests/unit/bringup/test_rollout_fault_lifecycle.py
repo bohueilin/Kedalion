@@ -333,7 +333,17 @@ def test_refused_refill_exits_slot_parks_and_binds_launcher_evidence(
 
 
 @pytest.mark.parametrize(
-    "scenario", ["policy_refused", "energize_refused", "partial_unknown", "partial_cut"]
+    "scenario",
+    [
+        "cage_error",
+        "heartbeat_error",
+        "dataset_error",
+        "features_error",
+        "policy_refused",
+        "energize_refused",
+        "partial_unknown",
+        "partial_cut",
+    ],
 )
 def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_normally(
     driver, monkeypatch, tmp_path, fake_bimanual, scenario
@@ -385,17 +395,40 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
     monkeypatch.setattr(module, "load_port_identities", lambda *_: {})
     monkeypatch.setattr(module, "list_ports", SimpleNamespace(comports=lambda: []))
     monkeypatch.setattr(module, "build_configs", lambda *_: (None,))
-    monkeypatch.setattr(module, "heartbeat", lambda _: relay)
-    monkeypatch.setattr(module, "build_cage_check", lambda _: None)
+
+    def fail(label):
+        raise RuntimeError(label)
+
+    def heartbeat(_):
+        calls.append("heartbeat")
+        if scenario == "heartbeat_error":
+            fail("heartbeat_error")
+        return relay
+
+    sides = []
+    make_side = module.SidecarRobot
+
+    def sidecar(*args):
+        side = make_side(*args)
+        sides.append(side)
+        return side
+
+    monkeypatch.setattr(module, "SidecarRobot", sidecar)
+    monkeypatch.setattr(module, "heartbeat", heartbeat)
+    monkeypatch.setattr(
+        module, "build_cage_check", lambda _: fail(scenario) if scenario == "cage_error" else None
+    )
     monkeypatch.setattr(module, "require_energize", energize)
     monkeypatch.setattr(driver.KedalionGuarded, "_armed_guards", lambda _: {})
     monkeypatch.setattr(driver, "load_recording_config", lambda _: None)
     dataset = SimpleNamespace(
-        features={"action": {"names": []}},
+        features={} if scenario == "features_error" else {"action": {"names": []}},
         has_pending_frames=lambda: False,
         finalize=lambda: calls.append("finalize"),
     )
-    monkeypatch.setattr(driver, "_dataset", lambda *_: dataset)
+    monkeypatch.setattr(
+        driver, "_dataset", lambda *_: fail(scenario) if scenario == "dataset_error" else dataset
+    )
     policy = SimpleNamespace(
         wait_ready=lambda: {
             "checkpoint_sha256": "other" if scenario == "policy_refused" else CKPT,
@@ -428,6 +461,21 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
         "--dataset-root=unused",
     ]
     try:
+        if scenario in {"cage_error", "heartbeat_error", "dataset_error", "features_error"}:
+            with pytest.raises(KeyError if scenario == "features_error" else RuntimeError):
+                driver.main(argv)
+            assert not fake_bimanual.left_arm.is_connected
+            assert sides[0]._file is None
+            assert (
+                calls
+                == {
+                    "cage_error": [],
+                    "heartbeat_error": ["heartbeat"],
+                    "dataset_error": ["heartbeat", "relay.close"],
+                    "features_error": ["heartbeat", "finalize", "relay.close"],
+                }[scenario]
+            )
+            return
         if scenario == "policy_refused":
             assert driver.main(argv) == 2
         elif scenario == "energize_refused":
@@ -439,10 +487,11 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
             assert fake_bimanual.left_arm.is_connected and not robots[0].is_connected
             assert robots[0].state is None
             if scenario == "partial_unknown":
-                assert calls == ["left.connect", "policy.close"]
+                assert calls == ["heartbeat", "left.connect", "policy.close"]
                 assert "shutdown unconfirmed" in " ".join(exc.value.__notes__)
             else:
                 assert calls == [
+                    "heartbeat",
                     "left.connect",
                     "policy.close",
                     "finalize",
@@ -453,7 +502,7 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
                 assert robots[0].inner._file is None
 
         if scenario in {"policy_refused", "energize_refused"}:
-            assert calls == ["policy.close", "finalize", "relay.close"]
+            assert calls == ["heartbeat", "policy.close", "finalize", "relay.close"]
         assert robots[0].connect_attempted is scenario.startswith("partial_")
     finally:
         for robot in robots:

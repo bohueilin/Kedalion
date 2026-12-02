@@ -156,12 +156,13 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
                 confirm_shutdown(robot, robot.link, _cut_prompt)
             confirmed = True
         if confirmed:
-            with attempt(), robot.link.paused():
-                with attempt():
-                    if dataset.has_pending_frames():
-                        dataset.save_episode()
-                with attempt():
-                    dataset.finalize()
+            if dataset is not None:
+                with attempt(), robot.link.paused():
+                    with attempt():
+                        if dataset.has_pending_frames():
+                            dataset.save_episode()
+                    with attempt():
+                        dataset.finalize()
             with attempt():
                 if robot.is_connected:
                     robot.disconnect()  # closes the MCU link
@@ -220,15 +221,7 @@ def main(argv=None) -> int:
         armed_guards=args.armed_guards,
         checkpoint_sha256=args.checkpoint_sha256,
     )
-    robot = KedalionGuarded(config)  # preflight, ports, sidecar, heartbeat; no torque yet
-    inner = robot.inner.inner
-    dataset = _dataset(args, inner, load_recording_config(root / "configs/data/recording.yaml"))
-    kwargs = {
-        "policy_path": args.policy_path,
-        "task": args.task,
-        "robot_type": inner.name,
-        "action_names": list(dataset.features["action"]["names"]),
-    }
+    dataset = None
     observation = payload = feed = None
     try:
         custody_armed = Path(args.armed_guards).read_bytes()
@@ -239,7 +232,16 @@ def main(argv=None) -> int:
     slot_error = None
     slot_end = "interrupted"
     n, policy = block1.policy_feed.n_action_steps, None
+    robot = KedalionGuarded(config)  # preflight, ports, sidecar, heartbeat; no torque yet
     try:
+        inner = robot.inner.inner
+        dataset = _dataset(args, inner, load_recording_config(root / "configs/data/recording.yaml"))
+        kwargs = {
+            "policy_path": args.policy_path,
+            "task": args.task,
+            "robot_type": inner.name,
+            "action_names": list(dataset.features["action"]["names"]),
+        }
         with robot.link.paused():  # loading the checkpoint is a deliberate wait (D-08)
             policy = PolicyLink(ACT, kwargs)
             info = policy.wait_ready()

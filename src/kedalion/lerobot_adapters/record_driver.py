@@ -255,10 +255,14 @@ def _policy_predictor(policy_path: str, train_repo_id: str, train_root: str, tas
         "action_names": list(meta.features["action"]["names"]),
         "whole_chunk": True,  # Table 8c: divergence up to h = 30 ticks needs the whole chunk_size
     }
-    link = PolicyLink("kedalion.lerobot_adapters.act_policy:act_chunks", kwargs)
-    link.wait_ready()
-
     payload = feature_payload(meta.features)
+    link = PolicyLink("kedalion.lerobot_adapters.act_policy:act_chunks", kwargs)
+    try:
+        link.wait_ready()
+    except BaseException as error:
+        with cleanup_steps(error) as attempt, attempt():
+            link.close()
+        raise
 
     def predict(obs: dict) -> list[dict[str, float]]:
         return link.call(payload(obs)) or []
@@ -367,11 +371,21 @@ def main(argv=None) -> int:
     )
     tap = policy = None
     authorization = shadow_execution = None
-    if args.mode == "shadow":  # the policy process loads its checkpoint before connect
-        predict, policy = _policy_predictor(
-            args.policy_path, args.train_repo_id, args.train_root, args.task
-        )
-        try:
+    qa_snapshot = _gate1(root)
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    ledger = session / "gate1_ledger.jsonl"
+    cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
+    dataset_calibration = _present(calibration_snapshot(cal_root, rig))  # this session's epoch
+    listener = link = supervisor = video = primary_error = None
+    dataset = None
+    loop_robot = robot
+    leader_connect_attempted = follower_connect_attempted = False
+    held_attempt = None
+    try:
+        if args.mode == "shadow":  # the policy process loads its checkpoint before connect
+            predict, policy = _policy_predictor(
+                args.policy_path, args.train_repo_id, args.train_root, args.task
+            )
             if args.hw_session is None:
                 raise ValueError("SHADOW requires --hw-session for hardware provenance")
             authorization = json.loads(args.hw_session.read_bytes())
@@ -381,47 +395,37 @@ def main(argv=None) -> int:
                 policy.info["checkpoint_sha256"],
                 task=args.task,
             )
-        except (OSError, ValueError):
-            policy.close()
-            raise
-        tap = ShadowTap(robot, predict)
-    loop_robot = tap or robot
-    t_proc, r_proc, o_proc = make_default_processors()
-    dataset = None
-    if args.mode == "record":
-        features = combine_feature_dicts(
-            aggregate_pipeline_dataset_features(
-                pipeline=t_proc,
-                initial_features=create_initial_features(action=inner.action_features),
+            tap = ShadowTap(robot, predict)
+        loop_robot = tap or robot
+        t_proc, r_proc, o_proc = make_default_processors()
+        if args.mode == "record":
+            features = combine_feature_dicts(
+                aggregate_pipeline_dataset_features(
+                    pipeline=t_proc,
+                    initial_features=create_initial_features(action=inner.action_features),
+                    use_videos=True,
+                ),
+                aggregate_pipeline_dataset_features(
+                    pipeline=o_proc,
+                    initial_features=create_initial_features(
+                        observation=inner.observation_features
+                    ),
+                    use_videos=True,
+                ),
+            )
+            dataset = LeRobotDataset.create(
+                args.repo_id,
+                recording.fps,
+                root=args.dataset_root,
+                robot_type=inner.name,
+                features=features,
                 use_videos=True,
-            ),
-            aggregate_pipeline_dataset_features(
-                pipeline=o_proc,
-                initial_features=create_initial_features(observation=inner.observation_features),
-                use_videos=True,
-            ),
-        )
-        dataset = LeRobotDataset.create(
-            args.repo_id,
-            recording.fps,
-            root=args.dataset_root,
-            robot_type=inner.name,
-            features=features,
-            use_videos=True,
-            image_writer_threads=4 * len(inner.cameras),  # lerobot default 4 threads per camera
-            rgb_encoder=RGBEncoderConfig(**recording.rgb_encoder.model_dump()),
-            streaming_encoding=recording.streaming_encoding,
-        )
-    qa_snapshot = _gate1(root)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    ledger = session / "gate1_ledger.jsonl"
-    cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
-    dataset_calibration = _present(calibration_snapshot(cal_root, rig))  # this session's epoch
-    listener = link = supervisor = video = primary_error = None
-    follower_connect_attempted = False
-    held_attempt = None
-    try:
+                image_writer_threads=4 * len(inner.cameras),  # lerobot default 4 threads per camera
+                rgb_encoder=RGBEncoderConfig(**recording.rgb_encoder.model_dump()),
+                streaming_encoding=recording.streaming_encoding,
+            )
         link = heartbeat(root)  # D-08: the MCU timeout starts at the first HB, before energizing
+        leader_connect_attempted = True
         teleop.connect()
         follower_connect_attempted = True
         loop_robot.connect(calibrate=False)
@@ -619,7 +623,7 @@ def main(argv=None) -> int:
                     elif dataset is not None:
                         dataset.finalize()  # startup failure before opening the video context
                 with attempt():
-                    if loop_robot.is_connected:
+                    if follower_connect_attempted and loop_robot.is_connected:
                         try:
                             loop_robot.disconnect()
                         except ConnectionError as error:  # followers may no longer answer
@@ -628,8 +632,15 @@ def main(argv=None) -> int:
                     elif follower_connect_attempted:
                         close_partial_followers(inner)
             with attempt():
-                if teleop.is_connected:
-                    teleop.disconnect()
+                if leader_connect_attempted:
+                    if teleop.is_connected:
+                        teleop.disconnect()
+                    elif not follower_connect_attempted:
+                        # BiSOLeader.connect can raise with just one leader port open.
+                        for arm in (teleop.left_arm, teleop.right_arm):
+                            with attempt():
+                                if arm.is_connected:
+                                    arm.disconnect()
             with attempt():
                 if link is not None and confirmed:
                     link.close()

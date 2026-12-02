@@ -49,6 +49,7 @@ from kedalion.lerobot_adapters.feetech_bus import (
     LeRobotMotorBus,
     apply_serial_timeout,
 )
+from kedalion.lerobot_adapters.session_end import cleanup_steps
 from kedalion.lerobot_adapters.sidecar_robot import arm_buses
 from kedalion.safety.clamp_monitor import ClampMonitor
 from kedalion.safety.limiter import LimitsConfig
@@ -229,12 +230,17 @@ def heartbeat(root: Path) -> McuLink:
     loop_hz = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml").loop_hz
     hold_s = LimitsConfig.from_yaml(root / "configs/safety/limits.yaml").hold.max_s
     link = McuLink(port, 1.0 / loop_hz, stale_s=hold_s)
-    reply = link.request("?", hold_s)  # answered in ms; the HOLD bound caps the wait
-    if reply is None or reply[0] not in ARMED_STATES or not link.contact_closed_and_armed:
-        link.close()
-        raise RuntimeError(
-            f"e-stop MCU startup unconfirmed (status reply {reply}); check the contact and relay"
-        )
+    try:
+        reply = link.request("?", hold_s)  # answered in ms; the HOLD bound caps the wait
+        if reply is None or reply[0] not in ARMED_STATES or not link.contact_closed_and_armed:
+            raise RuntimeError(
+                f"e-stop MCU startup unconfirmed (status reply {reply}); "
+                "check the contact and relay"
+            )
+    except BaseException as error:
+        with cleanup_steps(error) as attempt, attempt():
+            link.close()
+        raise
     return link
 
 

@@ -312,3 +312,57 @@ def test_blocking_serial_eof_revokes_previous_cut_but_timed_empty_read_is_idle()
         until(lambda: link.monitor_closed is None and link.relay is None, wait_s=0.5)
     finally:
         link.close()
+
+
+@pytest.mark.parametrize("stop_failure", [False, True])
+def test_heartbeat_setup_write_failure_releases_owned_serial_and_joins_workers(
+    monkeypatch, stop_failure
+):
+    class BrokenWire:
+        def __init__(self):
+            self.wake = threading.Event()
+            self.closed = False
+            self.writes = []
+
+        def readline(self):
+            assert self.wake.wait(5)
+            return b""
+
+        def write(self, data):
+            self.writes.append(data)
+            if data == b"?\n" or stop_failure:
+                raise OSError(f"write failed: {data!r}")
+
+        def cancel_read(self):
+            self.wake.set()
+
+        def close(self):
+            self.closed = True
+
+    wire = BrokenWire()
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=lambda _: wire))
+    monkeypatch.setitem(
+        sys.modules,
+        "serial.tools",
+        SimpleNamespace(list_ports=SimpleNamespace(comports=lambda: [])),
+    )
+    spec = importlib.util.spec_from_file_location(
+        "failed_startup", REPO / "src/kedalion/lerobot_adapters/guarded_session.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "load_port_identities", lambda *a, **kw: {})
+    monkeypatch.setattr(module, "bind_ports", lambda *a: {"estop_mcu": "fake"})
+    link = McuLink("fixture", 60.0, stale_s=60.0)
+    monkeypatch.setattr(module, "McuLink", lambda *a, **kw: link)
+    try:
+        with pytest.raises(OSError, match=r"write failed: b'\?") as exc:
+            module.heartbeat(REPO)
+        assert wire.closed and wire.writes == [b"?\n", b"HB,STOP\n"]
+        assert not link._reader.is_alive() and not link._beater.is_alive()
+        if stop_failure:
+            assert "HB,STOP" in str(exc.value.__notes__)
+        link.close()  # repeat cleanup after an exception
+        assert len(wire.writes) == 2
+    finally:
+        wire.wake.set()

@@ -94,11 +94,8 @@ class _Signals(NamedTuple):
 
 class McuLink:
     def __init__(self, port: str, period_s: float, stale_s: float, serial=None) -> None:
-        if serial is None:
-            from serial import Serial
-
-            serial = Serial(port)  # 9600 baud default; a native-USB CDC board ignores it
-        self._serial, self._lock = serial, threading.Lock()
+        self._owns_serial = serial is None
+        self._lock = threading.Lock()
         self._stop, self._closed, self._answered = (threading.Event() for _ in range(3))
         self._fed_ns, self._paused = time.monotonic_ns(), False
         self._stale_ns = round(stale_s * NS_PER_S)
@@ -107,9 +104,22 @@ class McuLink:
         self._signals = _Signals()
         self.relay_log: list[tuple[int, str, str]] = []  # (perf_counter_ns, state, reason)
         self.last_beat_ns: int | None = None  # perf_counter_ns just before the last HB write
-        threading.Thread(target=self._read, daemon=True).start()
+        self._reader = threading.Thread(target=self._read, daemon=True)
         self._beater = threading.Thread(target=self._beat, args=(period_s,), daemon=True)
-        self._beater.start()
+        if serial is None:
+            from serial import Serial
+
+            serial = Serial(port)  # 9600 baud default; a native-USB CDC board ignores it
+        self._serial = serial
+        try:
+            self._reader.start()
+            self._beater.start()
+        except BaseException as error:
+            try:
+                self.close()
+            except BaseException as cleanup:
+                error.add_note(f"MCU startup cleanup failed: {cleanup!r}")
+            raise
 
     @property
     def monitor_closed(self) -> bool | None:
@@ -164,7 +174,9 @@ class McuLink:
             self._serial.write(line)
 
     def _read(self) -> None:
-        while True:  # blocking reads; the daemon thread ends with the process
+        while True:
+            if self._owns_serial and self._closed.is_set():
+                return
             try:
                 line = self._serial.readline()
             except OSError:
@@ -204,12 +216,30 @@ class McuLink:
                 self.last_beat_ns = time.perf_counter_ns()
                 self._send(HEARTBEAT)
 
-    def close(self) -> None:
-        """A clean exit opens the D-08 relay (`HB,STOP`); SIGKILL never gets here."""
+    def stop_heartbeat(self) -> None:
+        """Stop HB and issue HB,STOP once; the commissioning capture can still read the reply."""
+        if self._stop.is_set():
+            return
         self._stop.set()
-        self._beater.join()  # no HB may follow the HB,STOP line
+        if self._beater.ident is not None:
+            self._beater.join()  # no HB may follow the HB,STOP line
         self._send(HEARTBEAT_STOP)
-        self._closed.set()  # the reader still takes the reply, then ends on an empty read
+
+    def close(self) -> None:
+        """Stop the beat and release the owned serial port even on write failure."""
+        if self._closed.is_set():
+            return
+        try:
+            self.stop_heartbeat()
+        finally:
+            self._closed.set()
+            if self._owns_serial:
+                try:
+                    if self._reader.is_alive():
+                        self._serial.cancel_read()
+                        self._reader.join()
+                finally:
+                    self._serial.close()
 
 
 def _port(root: Path) -> str:
@@ -305,8 +335,11 @@ def bench(args: argparse.Namespace) -> int:
         seen["monitor_closed_after_closing"] = link.monitor_closed
         seen["rearm"] = ask("ARM")
         wait_for("RUNNING", "HB")
-    link.close()
-    seen["stop"] = wait_for("LATCHED", "STOP")
+    try:
+        link.stop_heartbeat()
+        seen["stop"] = wait_for("LATCHED", "STOP")
+    finally:
+        link.close()
     measured = float(input(f"{label}: ms from the last HB pin edge to the relay drive edge: "))
     failed = relay_checks(
         seen,

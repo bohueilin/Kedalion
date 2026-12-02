@@ -47,7 +47,11 @@ from kedalion.lerobot_adapters.guarded_session import (
     start_supervisor,
 )
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
-from kedalion.lerobot_adapters.session_end import close_partial_followers, shutdown_confirmed
+from kedalion.lerobot_adapters.session_end import (
+    cleanup_steps,
+    close_partial_followers,
+    shutdown_confirmed,
+)
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.machine import GuardFailed
@@ -126,10 +130,8 @@ class KedalionGuarded(GuardedRobot):
         )
         session = Path(config.session_dir)
         k = len(list((session / "sidecar").glob("rollout_*.jsonl"))) if session.is_dir() else 0
-        sidecar.open_sidecar(session / "sidecar" / f"rollout_{k:06d}.jsonl", "rollout", k)
         self.config, self.rollout_index = config, k
         self._connect_attempted = False
-        self.link = heartbeat(root)  # pedal state and the D-08 heartbeat
         cage = build_cage_check(root) if config.mode == "AUTONOMOUS" else None
         live = LivenessConfig.from_yaml(root / "configs/safety/liveness.yaml")
         super().__init__(
@@ -142,6 +144,14 @@ class KedalionGuarded(GuardedRobot):
             enable_input=lambda: self.link.pedal_held,
             slot_ns=NS_PER_S // live.loop_hz,
         )
+
+        sidecar.open_sidecar(session / "sidecar" / f"rollout_{k:06d}.jsonl", "rollout", k)
+        try:
+            self.link = heartbeat(root)  # pedal state and the D-08 heartbeat
+        except BaseException as error:
+            with cleanup_steps(error) as attempt, attempt():
+                sidecar.close_sidecar()
+            raise
 
     def _armed_guards(self) -> dict[str, bool]:
         """Recheck launcher guards and current HW_SESSION scope before connecting and arming."""
