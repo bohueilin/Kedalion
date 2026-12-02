@@ -6371,3 +6371,12 @@ episodes had 120 Parquet rows and 120 AV1 frames per camera. A second test of th
 stock teleoperation loop produced 140 and 138 frames in two five-second write conditions.
 The corresponding discard controls produced 142 and 141. The current project state records
 the distinction between iteration work, absolute lag, writer completion and deferred encoding.
+
+The final startup change acquires the dataset before starting its native writer pool.
+An installed-library regression interrupted the second worker immediately before and
+after native thread start. The dataset finalized and the workers terminated in both
+cases. A third native test wrote and decoded the source PNG, saved the episode and
+joined all twelve workers. The initial capture remained intact and both experiments
+were repeated on `1f28f78`. The stock writer episodes each collected 139 of 150 nominal
+frames. All 80 ACT chunks returned by their budget in the repeated CPU/MPS experiment.
+See the current state and native timing protocol for per-condition results.

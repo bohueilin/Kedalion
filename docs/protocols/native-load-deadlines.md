@@ -76,3 +76,14 @@ environment for the offline reader.
 python -m kedalion.lerobot_adapters.native_load_deadlines --reference "$REFERENCE_RUN_04" --out "$CAPTURE"
 python -m kedalion.lerobot_adapters.native_load_deadlines --verify --out "$CAPTURE"
 ```
+
+## Repeat after the writer startup correction
+
+The repeat used source `1f28f78` and the same workload and cell order. With recording
+enabled, CPU request-to-receipt p95 was 108.23 and 109.46 ms in the two cells. MPS
+p95 was 72.79 and 75.07 ms. All 80 requests returned within 416.67 ms. Across 960
+iterations the caller missed zero absolute deadlines. All 1,440 PNG writes returned by the scheduled frame deadline, with a maximum of 25.05 ms.
+All four recorded episodes held 120 rows and 120 decoded frames per camera.
+Child launch through ready ranged from 2.13 to 2.43 s. Saving and encoding took
+3.62–3.79 s per nominal four-second episode. The two captures ran sequentially on
+one host. Their differences do not isolate the effect of the startup correction.

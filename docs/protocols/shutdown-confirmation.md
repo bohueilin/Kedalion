@@ -39,7 +39,9 @@ motor write and close live cameras and the sidecar before closing the relay.
 Before a follower connect attempt, a failed cage or dataset setup unwinds resources already
 acquired. A returned dataset can be finalized, a started policy child is closed, and the MCU
 link releases its owned serial port. A partial leader connection closes the open leader arm.
-The original setup exception retains any later cleanup errors as notes.
+The native dataset is acquired before starting its image workers. If starting a later worker
+fails, the already-started workers exit and the dataset finalizes. The original setup
+exception retains any later cleanup errors as notes.
 
 Recording and SHADOW defer the native video context's finalization until after confirmation.
 The context receives the original exception type, object and traceback. Independent policy,
