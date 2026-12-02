@@ -36,6 +36,11 @@ requires shutdown confirmation. A refusal before any follower connection remains
 case. After a confirmed cut, partial connections close their live bus ports without another
 motor write and close live cameras and the sidecar before closing the relay.
 
+Before a follower connect attempt, a failed cage or dataset setup unwinds resources already
+acquired. A returned dataset can be finalized, a started policy child is closed, and the MCU
+link releases its owned serial port. A partial leader connection closes the open leader arm.
+The original setup exception retains any later cleanup errors as notes.
+
 Recording and SHADOW defer the native video context's finalization until after confirmation.
 The context receives the original exception type, object and traceback. Independent policy,
 leader and listener cleanup continues after errors; later failures attach to the first error.
@@ -49,7 +54,9 @@ the guard attempts to retain the selected proposal, terminal state and
 `TORQUE_RELEASE_UNCONFIRMED`, with empty raw/applied write fields and no send timestamp. If the
 terminal writer also fails, its exception is attached to the release error; no persisted row
 is claimed. The feed keeps interrupted status and its captured source ancestry. The strict
-full-slot reader rejects claims of complete coverage for that interruption. When a rollout observation has already flushed READ_FAIL, the sidecar appends a
+full-slot reader rejects claims of complete coverage for that interruption.
+
+When a rollout observation has already flushed READ_FAIL, the sidecar appends a
 `terminal_after_read` line. Its parent phase, episode and writer tick identify the observation.
 The line records the selected proposal, any feed marks, the terminal state, the release
 exception and the monotonic time at which the failure was recorded. The launcher counts both

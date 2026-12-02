@@ -6347,3 +6347,27 @@ exceptions while constructing a pre-connect cage/dataset can also leave pre-conn
 without explicit closure. Neither case is represented as a completed physical session. Native
 wall-clock load, physical stop behavior, online fresh-stamped freeze detection and owner
 storage/restore evidence remain separate work.
+
+## December 1 · pre-connect ownership, terminal evidence and native deadlines
+
+Rollout and recording now unwind acquired resources on failures before follower connection,
+including a returned dataset, policy worker, sidecar, MCU and a partial leader connection.
+The owned MCU port bounds writes, attempts STOP and releases its blocked reader. A separate
+STOP operation lets the commissioning program observe its tagged acknowledgement before close.
+The original failure retains later cleanup diagnostics. Entry point regressions exercise these
+paths with fake devices. A pseudoterminal check also exercised the installed serial library.
+
+A failed rollout read remains durable when terminal release also raises. A companion record
+identifies its parent, carries the release failure, selection and terminal state, and records
+the absence of a goal write. The launcher counts one control period. A transition-bound study
+checks the terminal state and time through the end of the callback. The strict chunk reader
+rejects a claim of completed coverage for the interrupted slot.
+
+The [wall-clock timing protocol](../protocols/native-load-deadlines.md) preceded collection.
+Eight cells exercised fresh CPU and MPS children with generated full-resolution input, and
+four used native recording. All 80 requests returned by the chunk budget. Across the eight
+cells there were zero missed absolute caller deadlines in 960 ticks. Each of the four recorded
+episodes had 120 Parquet rows and 120 AV1 frames per camera. A second test of the installed
+stock teleoperation loop produced 140 and 138 frames in two five-second write conditions.
+The corresponding discard controls produced 142 and 141. The current project state records
+the distinction between iteration work, absolute lag, writer completion and deferred encoding.

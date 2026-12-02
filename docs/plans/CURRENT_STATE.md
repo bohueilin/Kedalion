@@ -30,11 +30,28 @@ transition bytes into portable evaluation bundles. It replays commands without t
 session directory and explicitly labels legacy, missing, preexisting and interrupted evidence.
 It changes no grading or launch authority. [Portable execution custody](../protocols/slot-execution-custody.md)
 
-The next software measurement is native turnaround under a frozen workload on a quiet host,
-separating process startup, warm inference and actual deadline misses. A future online content
-rule needs a named failure model and static-scene controls. Codec-tolerant card work is deferred.
-The card/AV1 studies below remain frozen proxy evidence; they do not establish portafilter
-handling or native ACT quality. Owner Step 1 remains open.
+## December 1 · native timing and startup cleanup
+
+On an M4 Pro, a spawned, untrained ACT fixture received three generated 640 × 480 images.
+All 80 requested chunks returned within the 416.67 ms budget. With recording enabled, the
+two CPU runs had p95 request-to-receipt times of 104.73 and 103.53 ms. The MPS runs recorded
+71.60 and 70.68 ms. The absolute scheduler met all 960 caller deadlines, and all 1,440 PNG
+writes returned by their frame deadlines. Saving four-second episodes took 6.67–6.82 s after
+capture. These are short software workload measurements. [Measurement protocol](../protocols/native-load-deadlines.md)
+
+A separate stock LeRobot teleoperation loop recorded 140 and 138 frames across two five-second
+episodes (150 nominal slots each). All submitted frames decoded from each camera. The capture
+body stayed within one period on all 278 iterations, while 259 submissions missed their original
+absolute deadline. The discard controls also accumulated lag. Compare pacing strategies on
+identical frames and duration before changing the recorder. Camera and serial acquisition,
+physical shutdown, task performance and general deadline reliability require further evidence.
+
+Startup exceptions now unwind acquired resources before follower connect. A failed read followed
+by a failed torque-release callback retains the terminal error alongside the original read row.
+Replay checks the transition journal through the terminal event. [Shutdown protocol](../protocols/shutdown-confirmation.md)
+
+Owner Step 1 remains open. A future online content rule needs a named failure model and
+static-scene controls. The card/AV1 studies below remain frozen proxy evidence.
 
 ## Decision facing the next reviewer
 
