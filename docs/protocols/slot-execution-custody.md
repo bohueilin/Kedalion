@@ -47,7 +47,26 @@ with status 1 for a missing declared member, a digest or identity mismatch, malf
 records or unreplayable matched streams. The exporter retains the observed bytes of interrupted
 attempts even when a durable observation has no completed policy selection. A null
 `reconstructed_ticks` means a bound pair was unavailable. A numeric value counts reconstructed
-recorded ticks.
+recorded ticks. A flushed failed read followed by a failed release can yield an
+`interrupted` chunk replay. Its count covers only the strictly reconstructed prefix. The
+report separately identifies the interrupted tick, selected terminal state, callback error,
+and absence of a goal write on that tick. The reader compares the selected proposal, queue
+revision and delivery evidence with the retained archive. It checks the recorded request against
+the outstanding request history. A final request without a later response has no independent
+confirmation in a v1 chunk archive. A bound transition chain
+must cover the terminal timestamp in the reported state. Workers with custody capture a
+post-shutdown sidecar-clock horizon immediately before matching the stored chain against the
+executing state machine. The launcher and portable verifier use that same receipt-bound horizon,
+so a final e-stop transition can precede its release callback. Older receipts without the
+horizon establish coverage only through their last transition record. Without a chain the report
+labels the source `no_transition_source`. The strict chunk reader still refuses that interruption.
+
+After a persisted failed read, a fresh release callback that returns can produce a companion
+with `release_confirmed: true` and a null error. This records the callback result. A release
+exception records `release_confirmed: false`. Older error companions omit the boolean.
+The portable `failed_read_release` summary reports these callback counts even without chunks.
+A lone failed read leaves the release disposition unobserved. A missing callback, an earlier
+release, or an unavailable companion cannot establish a fresh confirmation.
 
 Python callers can use `verify_execution_bundle(bundle: Path)`,
 `export_attempt(evidence: Path, slot: int, sessions: Path, out: Path)` and

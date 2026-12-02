@@ -71,6 +71,8 @@ def _artifact(path, role, side, chunk_sha, supervisor):
         return None
     elif role == "transitions" and not getattr(getattr(supervisor, "machine", None), "records", ()):
         return None
+    # Capture on the sidecar clock after shutdown, before checking the full machine journal.
+    horizon = side.capture_time_ns() if role == "transitions" else None
     with path.open("rb") as source:
         sidecar = role in ("rollout", "park", "shutdown")
         if sidecar and not side.closed_sidecar_matches(path, os.fstat(source.fileno())):
@@ -81,6 +83,7 @@ def _artifact(path, role, side, chunk_sha, supervisor):
     digest = sha256_hex(data)
     if role == "chunks" and digest != chunk_sha:
         raise ValueError("published chunk bytes changed")
+    observed = {"status": "observed", "bytes": len(data), "sha256": digest}
     if role == "transitions":
         records = supervisor.machine.records
         lines = data.splitlines()
@@ -90,7 +93,9 @@ def _artifact(path, role, side, chunk_sha, supervisor):
             or strict_json_loads(lines[-1])["current_hash"] != records[-1].current_hash
         ):
             raise ValueError("transition log differs from the executing state machine")
-    return {"status": "observed", "bytes": len(data), "sha256": digest}
+        if type(horizon) is int and horizon >= records[-1].t_mono_ns:
+            observed["observed_through_ns"] = horizon
+    return observed
 
 
 def _publish(path, data):
@@ -177,6 +182,13 @@ def _validated_receipt(raw, armed_bytes, token, session, slot):
             or (status == "preexisting") != (role in token["preexisting"])
         ):
             raise ValueError("execution artifact role differs from the reservation")
+        if "observed_through_ns" in item and (
+            role != "transitions"
+            or status != "observed"
+            or type(item["observed_through_ns"]) is not int
+            or item["observed_through_ns"] < 0
+        ):
+            raise ValueError("invalid transition observation horizon")
         if status == "observed":
             if (
                 type(item.get("bytes")) is not int
@@ -198,3 +210,14 @@ def receipt_pin(attempt_path, token, session, slot):
         return sha256_hex(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def read_transition_capture(attempt_path, slot, receipt_sha256):
+    """Recover the transition role from the same receipt the launcher pinned after return."""
+    if receipt_sha256 is None:
+        return None
+    raw = _fenced(attempt_path.parent, f"slot_{slot:03d}.execution.json").read_bytes()
+    if sha256_hex(raw) != receipt_sha256:
+        raise ValueError("execution receipt changed after the launcher pinned it")
+    item = strict_json_loads(raw)["artifacts"]["transitions"]
+    return item if "observed_through_ns" in item else None

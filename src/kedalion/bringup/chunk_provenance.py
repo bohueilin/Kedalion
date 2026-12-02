@@ -220,6 +220,8 @@ def _check_delivery_clock(delivery, rows):
     # Older v1 captures lack the receipt stamp. A following observation can conservatively
     # bound their no-write period when no send-start was recorded.
     upper = row.get("t_send_start")
+    if TERMINAL in row:
+        upper = row[TERMINAL]["t_terminal_ns"]
     if upper is None and arrival + 1 < len(rows):
         upper = rows[arrival + 1].get("t_bus_read_start")
     receipt = delivery.t_taken_ns
@@ -341,7 +343,7 @@ def _check_guard(row, selection, sources, arrived, raw, previous):
     return outcome
 
 
-def _sidecar_ticks(data):
+def _sidecar_ticks(data, *, report_interruption=False):
     rows = [strict_json_loads(line) for line in data.splitlines()]
     if any(
         not isinstance(r, dict)
@@ -363,6 +365,12 @@ def _sidecar_ticks(data):
         if type(row.get("tick")) is not int or row["tick"] != ordinal + extra:
             raise ValueError("unexpected raw writer tick after a timeout")
         if TERMINAL in row:
+            extra += 1
+        if (
+            TERMINAL in row
+            and not row[TERMINAL].get("release_confirmed")
+            and not report_interruption
+        ):
             raise ValueError("incomplete coverage: interrupted terminal release after failed read")
         companion = row.pop(FOLLOWUP, None)
         if companion is not None:
@@ -381,10 +389,19 @@ def verify_chunk_log(path: Path, sidecar_path: Path) -> dict[int, dict[str, floa
 
 def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, dict[str, float]]:
     """Replay the exact bytes admitted by a portable archive or source reader."""
+    return _verify(chunk_bytes, sidecar_bytes, report_interruption=False)[0]
+
+
+def report_chunk_replay(chunk_bytes, sidecar_bytes):
+    """Return strictly reconstructed ticks and a separate report-only terminal disposition."""
+    return _verify(chunk_bytes, sidecar_bytes, report_interruption=True)
+
+
+def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
     header, deliveries, selections = _load(chunk_bytes)
     if header.sidecar_sha256 is not None and sha256_hex(sidecar_bytes) != header.sidecar_sha256:
         raise ValueError("rollout sidecar digest differs from the chunk archive")
-    sidecar = _sidecar_ticks(sidecar_bytes)
+    sidecar = _sidecar_ticks(sidecar_bytes, report_interruption=report_interruption)
     if len(sidecar) != len(selections):
         raise ValueError("incomplete sidecar tick coverage")
     arrivals, next_commit = {}, 1
@@ -397,6 +414,7 @@ def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, di
         arrivals[d.arrival_tick] = d
         next_commit += d.commit_seq is not None
     commits, rebuilt = [], {}
+    disposition = {"status": header.slot_end}
     in_flight = None
     previous_target = None
     for tick, (selection, row) in enumerate(zip(selections, sidecar, strict=True)):
@@ -418,6 +436,20 @@ def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, di
             in_flight = None
             if arrived.commit_seq is not None:
                 commits.append(arrived)
+        terminal = row.get(TERMINAL)
+        if terminal is not None:
+            if not terminal.get("release_confirmed") and (
+                tick != header.n_ticks - 1
+                or header.slot_end != "interrupted"
+                or selection.issue_outcome != "interrupted"
+                or header.sidecar_sha256 is None
+            ):
+                raise ValueError("interrupted terminal evidence conflicts with archive outcome")
+            ref = terminal["rollout_read"]
+            if "refill_requested" not in ref:
+                # The strict companion schema admits either an identity or all four feed marks.
+                raise ValueError("terminal selection lacks feed marks")
+            row = row | {"refill_requested": ref["refill_requested"]}
         requested = row.get("refill_requested")
         premark_failure = row.get("flags") == ["READ_FAIL"] and "refill_requested" not in row
         if not premark_failure and type(requested) is not bool:
@@ -429,6 +461,31 @@ def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, di
         sources, raw = _replay_tick(tick, commits, header.blend)
         if selection.sources != sources:
             raise ValueError(f"queue sources differ at tick {tick}")
+        if terminal is not None:
+            if (
+                terminal["selected_proposal"] != raw
+                or ref["chunk_arrived"] is not (arrived is not None)
+                or ref["policy_chunk_seq"] != (sources[-1].commit_seq if sources else None)
+            ):
+                raise ValueError("terminal proposal or feed marks disagree with replay")
+            if terminal.get("release_confirmed"):
+                if selection.issue_outcome != "no_write":
+                    raise ValueError("confirmed release disagrees with selection outcome")
+                rebuilt[tick] = {}
+                continue
+            state = next(
+                f.removeprefix("TORQUE_OFF_")
+                for f in terminal["flags"]
+                if f.startswith("TORQUE_OFF_")
+            )
+            disposition.update(
+                interrupted_tick=tick,
+                terminal_state=state,
+                release_error=terminal["release_error"],
+                release_confirmed=False,
+                goal_written=False,
+            )
+            continue
         if (
             _check_guard(row, selection, sources, arrived is not None, raw, previous_target)
             == "no_write"
@@ -444,4 +501,4 @@ def verify_chunk_bytes(chunk_bytes: bytes, sidecar_bytes: bytes) -> dict[int, di
         ):
             raise ValueError(f"reconstructed a_raw differs at tick {tick}")
         rebuilt[tick] = raw
-    return rebuilt
+    return rebuilt, disposition

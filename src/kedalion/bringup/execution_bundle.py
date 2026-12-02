@@ -9,7 +9,8 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from kedalion.bringup.chunk_provenance import verify_chunk_bytes
+from kedalion.bringup import rollout_journal
+from kedalion.bringup.chunk_provenance import report_chunk_replay
 from kedalion.bringup.slot_custody import _check_token, _fenced, _validated_receipt
 from kedalion.evidence.bundle import verify_bundle
 from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
@@ -265,6 +266,7 @@ def _replay(folder, receipt, launcher):
         raw = _fenced(folder, relative).read_bytes()
         _check_role(raw, item)
         if role == "transitions":
+            source[role] = raw
             if not raw or verify_transition_bytes(raw):
                 raise ValueError("execution transition chain is invalid")
         elif role in ("park", "shutdown"):
@@ -278,9 +280,22 @@ def _replay(folder, receipt, launcher):
                 or launcher.get(f"{key}_sha256") != item["sha256"]
             ):
                 raise ValueError("launcher and retained artifact disagree")
-    count = None
+    evidence = {"chunk_replay": None, "reconstructed_ticks": None}
     if "rollout" in source:
         _phase(source["rollout"], "rollout", episode)
+        raw_rows = [strict_json_loads(line) for line in source["rollout"].splitlines()]
+        horizon = roles["transitions"].get("observed_through_ns")
+        if launcher and launcher.get("transitions_observed_through_ns") != horizon:
+            raise ValueError("launcher and worker transition observation horizons disagree")
+        normalized, journal = rollout_journal.normalize(
+            raw_rows,
+            source.get("transitions"),
+            expected_episode=episode,
+            observed_through_ns=horizon,
+        )
+        release = rollout_journal.failed_read_release(normalized, journal)
+        if release is not None:
+            evidence["failed_read_release"] = release
     if "chunks" in source:
         rows = source["chunks"].splitlines()
         head = strict_json_loads(rows[0]) if rows else {}
@@ -289,8 +304,11 @@ def _replay(folder, receipt, launcher):
         if "rollout" in source:
             if head.get("sidecar_sha256") != roles["rollout"]["sha256"]:
                 raise ValueError("chunk header omits the matched rollout digest")
-            count = len(verify_chunk_bytes(source["chunks"], source["rollout"]))
-    return expected, cleanup, count
+            ticks, replay = report_chunk_replay(source["chunks"], source["rollout"])
+            evidence.update(chunk_replay=replay, reconstructed_ticks=len(ticks))
+            if "interrupted_tick" in replay:
+                replay["state_evidence"] = normalized[-1][rollout_journal.STATE_EVIDENCE]
+    return expected, cleanup, evidence
 
 
 def _verify_group(folder, pin, scheduled=None, input_pins=None):
@@ -322,11 +340,12 @@ def _verify_group(folder, pin, scheduled=None, input_pins=None):
     if bool(pinned) != ("receipt.json" in metadata):
         raise ValueError("reserved attempt and portable worker receipt disagree")
     expected = {"index.json", *metadata}
-    cleanup, count, artifacts = {}, None, {}
+    cleanup, artifacts = {}, {}
+    evidence = {"chunk_replay": None, "reconstructed_ticks": None}
     custody = "receipt_unavailable" if "execution_custody" in attempt else "legacy"
     if pinned:
         receipt = _receipt(metadata["receipt.json"], metadata, slot, attempt, session, pinned)
-        attachment, cleanup, count = _replay(folder, receipt, launcher)
+        attachment, cleanup, evidence = _replay(folder, receipt, launcher)
         artifacts = {role: item["status"] for role, item in receipt["artifacts"].items()}
         expected.update(attachment)
         custody = "bound"
@@ -340,7 +359,7 @@ def _verify_group(folder, pin, scheduled=None, input_pins=None):
         "episode_index": attempt.get("execution_custody", {}).get("episode_index"),
         "artifacts": artifacts,
         "cleanup": cleanup,
-        "reconstructed_ticks": count,
+        **evidence,
     }
 
 

@@ -168,16 +168,22 @@ def _sidecar_ticks(data: bytes) -> list[dict[str, Any]]:
     return [json.loads(line) for line in data.decode("utf-8").splitlines()]
 
 
-def _journal_observations(raw, transitions, sidecar_name):
+def _journal_observations(raw, transitions, sidecar_name, observed_through_ns=None):
     match = re.fullmatch(r"rollout_([0-9]+)\.jsonl", sidecar_name or "")
     expected_episode = int(match[1]) if match else None
-    rows, journal = rollout_journal.normalize(raw, transitions, expected_episode=expected_episode)
+    rows, journal = rollout_journal.normalize(
+        raw, transitions, expected_episode=expected_episode, observed_through_ns=observed_through_ns
+    )
     if journal and (match is None or sidecar_name != f"rollout_{expected_episode:06d}.jsonl"):
         raise ValueError("sparse journal needs its rollout sidecar identity")
     observations = timing_observations(rows)
     if journal:
         for row, obs in zip(rows, observations, strict=True):
-            for marker in (rollout_journal.MARK, rollout_journal.TERMINAL_MARK):
+            for marker in (
+                rollout_journal.MARK,
+                rollout_journal.TERMINAL_MARK,
+                rollout_journal.STATE_EVIDENCE,
+            ):
                 if marker in row:
                     obs[marker] = row[marker]
     return observations, journal
@@ -209,6 +215,20 @@ def timing_failures(
         if source == rollout_journal.SOURCE:
             journal = rollout_journal.journal_counts(observations)
             transition_digest = record.get("transitions_sha256")
+            horizon = record.get("transitions_observed_through_ns")
+            if horizon is not None and (
+                type(horizon) is not int or horizon < 0 or transition_digest is None
+            ):
+                return ["invalid worker transition observation horizon"]
+            expected_state_source = (
+                "verified" if transition_digest is not None else "no_transition_source"
+            )
+            for obs in observations:
+                if rollout_journal.STATE_EVIDENCE in obs and (
+                    rollout_journal.TERMINAL_MARK not in obs
+                    or obs[rollout_journal.STATE_EVIDENCE] != expected_state_source
+                ):
+                    return ["terminal state evidence conflicts with transition source"]
             if journal["unverified"].get("no_transition_source"):
                 if transition_digest is not None:
                     return ["unverified resend conflicts with bound transitions"]
@@ -248,8 +268,16 @@ def timing_failures(
                     return ["transition bytes differ from the recorded transition SHA-256"]
                 try:
                     observed, _ = _journal_observations(
-                        raw, transitions_bytes, record.get("sidecar")
+                        raw,
+                        transitions_bytes,
+                        record.get("sidecar"),
+                        record.get("transitions_observed_through_ns"),
                     )
+                    # Earlier normalized records predate explicit terminal state coverage.
+                    # The source check above still applies when original bytes are supplied.
+                    if not any(rollout_journal.STATE_EVIDENCE in obs for obs in observations):
+                        for obs in observed:
+                            obs.pop(rollout_journal.STATE_EVIDENCE, None)
                 except (ValueError, TypeError, KeyError) as e:
                     return [f"invalid sparse timing source: {e}"]
             else:
@@ -291,6 +319,8 @@ def rollout_record(
     started_at_utc: str,
     exit_code: int,
     sidecar: Path,
+    *,
+    transition_capture=None,
 ) -> dict[str, Any]:
     """The launcher's record of one slot, written after the rollout driver returns."""
     temps: list[float] = []
@@ -315,7 +345,16 @@ def rollout_record(
     cfg = EpisodeQAConfig.from_yaml(Path(root) / "configs/gates/episode_qa.yaml")
     transitions = Path(sidecar).parent.parent / "transitions" / Path(sidecar).name
     edge_bytes = transitions.read_bytes() if transitions.is_file() else None
-    observations, journal = _journal_observations(ticks, edge_bytes, Path(sidecar).name)
+    horizon = None
+    if transition_capture is not None:
+        if (
+            edge_bytes is None
+            or transition_capture["sha256"] != sha256_hex(edge_bytes)
+            or transition_capture["path"] != f"transitions/{transitions.name}"
+        ):
+            raise ValueError("worker transition capture differs from the launcher journal")
+        horizon = transition_capture["observed_through_ns"]
+    observations, journal = _journal_observations(ticks, edge_bytes, Path(sidecar).name, horizon)
     timing = rollout_timing(observations) if present else None
     if journal:
         timing["rollout_journal"] = journal
@@ -330,6 +369,7 @@ def rollout_record(
         "clamp_rate": rate,
         "clamped": rate > cfg.clamp_rate_max if rate is not None else None,
         "soft_clamp_warnings": warnings,
+        **({"transitions_observed_through_ns": horizon} if horizon is not None else {}),
         "transitions": transitions.name if edge_bytes is not None else None,
         "transitions_sha256": sha256_hex(edge_bytes) if edge_bytes is not None else None,
         "order": slot["order"],
@@ -559,6 +599,10 @@ def _timing_provenance(record: Mapping[str, Any]) -> dict[str, Any]:
         result = {key: record[key] for key in ("timing_source", "timing_observations")}
         if record["timing_source"] == rollout_journal.SOURCE:
             result["transitions_sha256"] = record["transitions_sha256"]
+            if "transitions_observed_through_ns" in record:
+                result["transitions_observed_through_ns"] = record[
+                    "transitions_observed_through_ns"
+                ]
         return result
     source = "LEGACY_CACHED" if record.get("timing") is not None else None
     return {"timing_source": source, "timing_observations": None}

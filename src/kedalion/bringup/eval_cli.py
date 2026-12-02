@@ -246,7 +246,7 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     if weights != assigned["sha256"]:
         print("NOT ARMED the sealed checkpoint's model.safetensors differs from its sealed digest")
         return 2
-    from kedalion.bringup.slot_custody import reserve
+    from kedalion.bringup.slot_custody import read_transition_capture, reserve
 
     session = Path(args.session_dir)
     sidecar = next_rollout_sidecar(session)
@@ -302,10 +302,18 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         _resolve_attempt(attempt, status="INTERRUPTED", error=type(error).__name__)
         raise
     _resolve_attempt(attempt, status="RETURNED", exit_code=code)
-    record = rollout_record(root, slot, assigned["sha256"], args.session_id, started, code, sidecar)
-    record["execution_receipt_sha256"] = json.loads(attempt.read_bytes())[
-        "execution_receipt_sha256"
-    ]
+    receipt_pin = json.loads(attempt.read_bytes())["execution_receipt_sha256"]
+    record = rollout_record(
+        root,
+        slot,
+        assigned["sha256"],
+        args.session_id,
+        started,
+        code,
+        sidecar,
+        transition_capture=read_transition_capture(attempt, slot["order"], receipt_pin),
+    )
+    record["execution_receipt_sha256"] = receipt_pin
     packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
     if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
         raise ValueError("captured provenance differs from the launch authorization/session")

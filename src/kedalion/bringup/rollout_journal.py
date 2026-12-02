@@ -10,20 +10,22 @@ from kedalion.safety.translog import verify_transition_bytes
 SOURCE = "OBSERVED_HOLD_JOURNAL_V1"
 MARK = "hold_resend"
 TERMINAL_MARK = "terminal_after_read"
+STATE_EVIDENCE = "terminal_state_evidence"
 STATUSES = {"verified", "no_transition_source", "outside_transition_coverage", "no_previous_goal"}
 
 
 def journal_counts(rows):
     statuses = [row[MARK] for row in rows if MARK in row]
     terminals = [row[TERMINAL_MARK] for row in rows if TERMINAL_MARK in row]
+    failures = [i for i, row in enumerate(rows) if row.get(TERMINAL_MARK) is True]
     if (
         (
             terminals
             and (
                 len(terminals) != 1
-                or terminals[0] is not True
-                or TERMINAL_MARK not in rows[-1]
-                or MARK in rows[-1]
+                or any(s is not True and s != "release_confirmed" for s in terminals)
+                or (failures and failures != [len(rows) - 1])
+                or any(MARK in row and TERMINAL_MARK in row for row in rows)
             )
         )
         or (not statuses and not terminals)
@@ -32,15 +34,47 @@ def journal_counts(rows):
         raise ValueError("invalid retained rollout journal status")
     return {
         "raw_lines": len(rows) + len(statuses) + len(terminals),
-        **({"terminal_release_failures": len(terminals)} if terminals else {}),
+        **({"terminal_release_failures": len(failures)} if failures else {}),
+        **(
+            {"terminal_release_confirmations": terminals.count("release_confirmed")}
+            if "release_confirmed" in terminals
+            else {}
+        ),
         "keyed_observations": len(rows),
         "verified_hold_resends": statuses.count("verified"),
         "unverified": dict(Counter(s for s in statuses if s != "verified")),
     }
 
 
-def _states(data):
+def failed_read_release(rows, journal):
+    """Summarize callback evidence independently of the policy archive."""
+    counts = journal or {}
+    confirmed = counts.get("terminal_release_confirmations", 0)
+    failed = counts.get("terminal_release_failures", 0)
+    final = rows[-1] if rows else {}
+    if "READ_FAIL" not in (final.get("flags") or []):
+        if not (confirmed or failed):
+            return None
+        outcome = "not_a_failed_read"
+    elif TERMINAL_MARK in final:
+        outcome = (
+            "release_confirmed" if final[TERMINAL_MARK] == "release_confirmed" else "release_failed"
+        )
+    elif MARK in final:
+        outcome = "hold_resend"
+    else:
+        outcome = "unobserved"
+    return {
+        "confirmed_callbacks": confirmed,
+        "failed_callbacks": failed,
+        "final_read_outcome": outcome,
+    }
+
+
+def _states(data, observed_through_ns):
     if data is None:
+        if observed_through_ns is not None:
+            raise ValueError("worker observation horizon lacks a transition source")
         return None
     if verify_transition_bytes(data):
         raise ValueError("invalid transition chain for HOLD resend")
@@ -58,12 +92,30 @@ def _states(data):
             states.append(e["to"])
     if rows and rows[0]["from"] != "IDLE":
         raise ValueError("HOLD resend needs the original connection transition chain")
-    return times, states, last
+    if observed_through_ns is not None and (
+        type(observed_through_ns) is not int or observed_through_ns < last or not rows
+    ):
+        raise ValueError("invalid worker transition observation horizon")
+    return times, states, last, observed_through_ns
 
 
-def normalize(rows, transitions, *, expected_episode=None):
+def terminal_state_evidence(terminal, connection):
+    if connection is None:
+        return "no_transition_source"
+    times, states, last, horizon = connection
+    stamp = terminal["t_terminal_ns"]
+    position = bisect_right(times, stamp)
+    if not position or stamp > (last if horizon is None else horizon):
+        raise ValueError("terminal release outside transition coverage")
+    if f"TORQUE_OFF_{states[position - 1]}" not in terminal["flags"]:
+        raise ValueError("terminal release state differs from its transition journal")
+    return "verified"
+
+
+def normalize(rows, transitions, *, expected_episode=None, observed_through_ns=None):
     if any(
         MARK in row
+        or STATE_EVIDENCE in row
         or TERMINAL_MARK in row
         or TERMINAL in row
         or (row.get("kind") == "terminal_after_read" and "tick" in row)
@@ -82,7 +134,7 @@ def normalize(rows, transitions, *, expected_episode=None):
         # The slot-level reports retain their own strict phase/ordinal checks for such inputs.
         return rows, None
     observations = observation_rows([dict(row) for row in rows], allow_unknown_prior=True)
-    connection = _states(transitions)
+    connection = _states(transitions, observed_through_ns)
     previous_goal = None
     extra = 0
     for ordinal, row in enumerate(observations):
@@ -105,7 +157,9 @@ def normalize(rows, transitions, *, expected_episode=None):
         )
         terminal = row.pop(TERMINAL, None)
         if terminal is not None:
-            row[TERMINAL_MARK] = True
+            extra += 1
+            row[TERMINAL_MARK] = "release_confirmed" if terminal.get("release_confirmed") else True
+            row[STATE_EVIDENCE] = terminal_state_evidence(terminal, connection)
             row["flags"] = [*row["flags"], *terminal["flags"]]
             continue
         companion = row.pop(FOLLOWUP, None)
@@ -118,7 +172,7 @@ def normalize(rows, transitions, *, expected_episode=None):
         if connection is None:
             status = "no_transition_source"
         else:
-            times, states, last = connection
+            times, states, last, _ = connection
             a, b = bisect_right(times, start), bisect_right(times, end)
             if not a or end > last:
                 status = "outside_transition_coverage"

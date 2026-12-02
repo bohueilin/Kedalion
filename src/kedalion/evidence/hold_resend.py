@@ -51,12 +51,13 @@ class _Resend(BaseModel):
 
 
 class _TerminalAfterRead(BaseModel):
-    """A release callback failed after the observation had already been persisted."""
+    """A release callback returned or raised after the failed read had been persisted."""
 
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
     kind: Literal["terminal_after_read"]
     rollout_read: _RolloutRead | _ReadIdentity
-    release_error: str = Field(min_length=1)
+    release_error: str | None = Field(min_length=1)
+    release_confirmed: bool = False  # legacy companions always recorded a callback failure
     selected_proposal: dict[str, float]
     flags: list[str]
     t_terminal_ns: int = Field(ge=0)
@@ -96,7 +97,7 @@ def _attach_terminal(previous, row, last_goal):
         <= previous["t_bus_read_end"]
         <= terminal.t_terminal_ns
     ):
-        raise ValueError("terminal failure differs from its preceding failed observation")
+        raise ValueError("terminal disposition differs from its preceding failed observation")
     decorations = {"TEMP_WARN", "TEMP_NO_NEW_EPISODE", "PINCH_RELEASE", "TRACKING_ERROR"}
     expected_flags = off | decorations | {"TORQUE_RELEASE_UNCONFIRMED"}
     if (
@@ -106,7 +107,8 @@ def _attach_terminal(previous, row, last_goal):
         or terminal.flags != sorted(set(terminal.flags))
         or not set(terminal.flags) <= expected_flags
         or len(set(terminal.flags) & off) != 1
-        or "TORQUE_RELEASE_UNCONFIRMED" not in terminal.flags
+        or ("TORQUE_RELEASE_UNCONFIRMED" in terminal.flags) == terminal.release_confirmed
+        or (terminal.release_error is None) != terminal.release_confirmed
         or terminal.read_retry_count != previous.get("read_retry_count")
         or not all(type(v) is int and v >= 0 for v in previous["read_retry_count"].values())
         or terminal.read_retry_count.keys() != terminal.release_retry_count.keys()
@@ -114,7 +116,7 @@ def _attach_terminal(previous, row, last_goal):
         or not terminal.selected_proposal.keys() <= JOINTS
         or (isinstance(ref, _RolloutRead) and ref.refill_requested and not ref.refill_attempted)
     ):
-        raise ValueError("invalid terminal release failure disposition")
+        raise ValueError("invalid terminal release disposition")
     if isinstance(ref, _RolloutRead) and (
         (ref.policy_chunk_seq is None) != (not terminal.selected_proposal)
         or (
@@ -186,13 +188,26 @@ def observation_rows(rows, *, allow_unknown_prior=False):
     """
     observations = []
     last_goal = None
+    release_confirmed = False
     for row in rows:
         if observations and TERMINAL in observations[-1]:
-            raise ValueError("additional rows after an interrupted terminal release")
+            terminal = observations[-1][TERMINAL]
+            if not terminal.get("release_confirmed"):
+                raise ValueError("additional rows after an interrupted terminal release")
+            if (
+                type(row.get("tick")) is not int
+                or row["tick"] != observations[-1]["tick"] + 2
+                or type(row.get("t_bus_read_start")) is not int
+                or row["t_bus_read_start"] < terminal["t_terminal_ns"]
+            ):
+                raise ValueError("next observation overlaps the confirmed release")
         if FOLLOWUP in row or TERMINAL in row:
             raise ValueError("raw sidecar contains a reserved replay field")
         if row.get("kind") == "terminal_after_read":
+            if release_confirmed:
+                raise ValueError("another callback disposition follows a confirmed release")
             _attach_terminal(observations[-1] if observations else {}, row, last_goal)
+            release_confirmed = row.get("release_confirmed", False)
             continue
         if "tick" in row:
             if observations and FOLLOWUP in observations[-1]:

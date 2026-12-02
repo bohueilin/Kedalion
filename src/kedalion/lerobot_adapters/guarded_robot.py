@@ -361,10 +361,12 @@ class GuardedRobot:
                 self.hold_reason = self._supervisor.reactions[-1]["reason"].split(":")[0]
         if state is not None and state in TORQUE_OFF:
             release_error = None
+            released_now = False
             try:
                 if not self._released and self._release is not None:
                     self._release(state)
                     self._released = True
+                    released_now = True
             except BaseException as error:
                 release_error = error
                 flags.append("TORQUE_RELEASE_UNCONFIRMED")
@@ -374,6 +376,8 @@ class GuardedRobot:
                     if hasattr(self.inner, "finish_without_action"):
                         try:
                             fields = {"selected_proposal": dict(proposed or {})}
+                            if released_now or release_error is not None:
+                                fields["release_confirmed"] = released_now
                             if release_error is not None:
                                 fields["release_error"] = (
                                     f"{type(release_error).__name__}: {release_error}"

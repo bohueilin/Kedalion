@@ -244,8 +244,8 @@ class SidecarRobot:
         """Keep a suppressed tick's evidence without calling the robot's send_action."""
         flags = list(flags)
         marks = self._failed_read_marks
-        if not self._pending and marks is not None and "TORQUE_RELEASE_UNCONFIRMED" in flags:
-            # The observation line was already flushed. Record the later failure in order,
+        if not self._pending and marks is not None and "release_confirmed" in marks:
+            # The observation line was already flushed. Record the callback outcome in order,
             # using its own timestamp and the writer identity of the failed observation.
             self._failed_read_marks = None
             read_retries = self.last_tick["read_retry_count"]
@@ -255,7 +255,8 @@ class SidecarRobot:
                 },
                 "kind": "terminal_after_read",
                 "t_terminal_ns": self._clock(),
-                "release_error": marks.pop("release_error"),
+                "release_error": marks.pop("release_error", None),
+                "release_confirmed": marks.pop("release_confirmed"),
                 "selected_proposal": marks.pop("selected_proposal"),
                 "rollout_read": marks,
             }
@@ -396,7 +397,7 @@ class SidecarRobot:
             self._flush({}, {}, ["READ_FAIL"])
             if self._phase == "rollout":
                 # The read is already durable. A subsequent timeout resend or terminal
-                # release failure identifies it without rewriting the original line.
+                # release outcome identifies it without rewriting the original line.
                 self._failed_read_marks = {
                     "phase": self._phase,
                     "episode_index": self._episode,
