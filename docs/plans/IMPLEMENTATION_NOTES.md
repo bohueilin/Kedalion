@@ -6380,3 +6380,27 @@ joined all twelve workers. The initial capture remained intact and both experime
 were repeated on `1f28f78`. The stock writer episodes each collected 139 of 150 nominal
 frames. All 80 ACT chunks returned by their budget in the repeated CPU/MPS experiment.
 See the current state and native timing protocol for per-condition results.
+
+## December 1 · reviewer follow-up on replay, shutdown and pacing
+
+The portable reader distinguishes a verified prefix and a terminal interruption from a
+complete slot. The failed-read companion joins the queue proposal and observed no-write
+disposition. A newly retained worker horizon binds the later callback to its transition
+chain. The launcher admits transition data using the receipt status and digest. It
+excludes preexisting and unavailable sources, and rejects contradictions in observed bytes. Historical receipts with a matching state and short coverage retain
+their replayed prefix and an explicit coverage limitation. A newly observed successful
+callback can record a confirmation; absence of the companion leaves the result unobserved.
+
+The controller attempts to close rollout evidence on unconfirmed exit.
+Worker joins and readiness have finite waiting bounds. Heartbeat STOP is withheld if the
+heartbeat worker has not stopped. Bounded software waits and a retained shutdown outcome
+support diagnosis; physical response and driver latency require independent observations.
+Native regressions cover failure before and after image-worker start at four positions plus
+a complete software recording and subprocess exit.
+
+The recorder timing protocol was committed and pinned before capture. The test runs the
+installed stock loop with matched input and changes the pacing anchor in test processes.
+The primary grid episodes met 7,200 of 7,200 start and submission opportunities and returned
+10,800 of 10,800 PNG writes by their deadlines. All eight stock cases are retained, with
+only two meeting the baseline drift criterion. The fixed-grid result is a basis for a
+repeat under the original drift condition. See the pacing protocol and current state.

@@ -2,6 +2,24 @@
 
 Kedalion asks whether a policy trained from demonstrations can hand over and dock a lightweight object on a particular supervised bench, and whether a second analyst can reconstruct the conclusion. It uses two SO-ARM101 leader–follower pairs, ACT action chunks, a Mac mini M4 Pro and LeRobot 0.6.1. An operator collects demonstrations, reviewers admit episodes, a frozen rule selects the checkpoint, and the planned blinded grading procedure scores recorded slots against the preregistered rubric. The first comparison is a same-checkpoint A/A pilot followed by Stage A. [Design §§3.5–3.10](2026-11-03-manipulation-lab-design.md)
 
+## December 1 · paired recorder pacing and interrupted replay
+
+In the 30-second paired comparison, the fixed-grid arm started all 900 observations in each
+of eight primary episodes. It submitted all 7,200 on time, and all 10,800 PNG writes in its
+four writer episodes finished by their frame deadlines. Its per-episode p99 start intervals
+were 33.42–38.47 ms. Stock collected 822–899 per episode. Two of eight stock episodes met
+the preregistered lag rule, short of the six required to qualify a recorder change. A matched
+repeat in host conditions that reproduce the earlier drift remains the decision point.
+[Paired timing protocol](../protocols/recorder-pacing-comparison.md)
+
+The portable reader now reconstructs the verified prefix of a rollout interrupted by a
+failed read and release. It reports the terminal tick and observed write disposition
+separately. The receipt binds the checked transition bytes to the executing supervisor
+and bounds their observation time. Legacy evidence without a covering time retains the
+prefix and labels the state coverage insufficient. Policy and MCU worker joins have finite deadlines. Rollout attempts to close the evidence
+file even when shutdown remains unconfirmed.
+[Execution custody](../protocols/slot-execution-custody.md) · [Shutdown](../protocols/shutdown-confirmation.md)
+
 ## December 1 · production queue and fault evidence
 
 The next build direction is now the production control path. A retained 175-case matrix

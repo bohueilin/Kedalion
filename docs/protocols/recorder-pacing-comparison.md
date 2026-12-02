@@ -68,3 +68,24 @@ Report violations individually even if nearest-rank summaries look acceptable.
 These measurements concern a single host and generated observations. Real camera and serial
 acquisition, intended checkpoints, thermal conditions and longer sessions require separate
 evidence.
+
+## Observed decision
+
+The measurement used clean source `eac7a93` on the M4 Pro with LeRobot 0.6.1.
+All eight primary grid episodes reached 900/900 starts and submitted all 7,200 frames
+within their absolute periods. The four grid writer episodes returned all 10,800 PNG
+writes within their frame deadlines and each decoded 900 frames from every camera.
+Per-episode grid p99 start intervals were 33.42–38.47 ms. The eight stock episodes
+started between 822 and 899 frames each. Two met the baseline lag rule, below the six
+required. The registered decision is inconclusive for changing the recorder.
+
+All four grid stress cases skipped one slot at the first stall and two at the second.
+Each started 897/900 and met the recovery checks. The diagnostic wider-margin grid
+cases each started 900/900. One reached 16.24 ms maximum start lateness, and pacing
+consumed a larger share of one core in each paired discard case. The evidence supports
+testing the default-margin grid during another high-overshoot session. It also supports
+reporting maximum start lateness even when observed frame counts are complete.
+
+One writer pair overlapped a short offline unit test. Both episodes remain in the
+results. The entire measured series is retained locally with the frozen protocol,
+per-process output, host-clock traces, input digests and decoded media readback.
