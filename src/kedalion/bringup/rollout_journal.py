@@ -105,10 +105,12 @@ def terminal_state_evidence(terminal, connection):
     times, states, last, horizon = connection
     stamp = terminal["t_terminal_ns"]
     position = bisect_right(times, stamp)
-    if not position or stamp > (last if horizon is None else horizon):
+    if not position or (horizon is not None and stamp > horizon):
         raise ValueError("terminal release outside transition coverage")
     if f"TORQUE_OFF_{states[position - 1]}" not in terminal["flags"]:
         raise ValueError("terminal release state differs from its transition journal")
+    if horizon is None and stamp > last:
+        return "insufficient_transition_coverage"
     return "verified"
 
 

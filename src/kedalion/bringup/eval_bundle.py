@@ -220,13 +220,15 @@ def timing_failures(
                 type(horizon) is not int or horizon < 0 or transition_digest is None
             ):
                 return ["invalid worker transition observation horizon"]
-            expected_state_source = (
-                "verified" if transition_digest is not None else "no_transition_source"
-            )
+            allowed_state_sources = {"no_transition_source"}
+            if transition_digest is not None:
+                allowed_state_sources = {"verified"}
+                if horizon is None:
+                    allowed_state_sources.add("insufficient_transition_coverage")
             for obs in observations:
                 if rollout_journal.STATE_EVIDENCE in obs and (
                     rollout_journal.TERMINAL_MARK not in obs
-                    or obs[rollout_journal.STATE_EVIDENCE] != expected_state_source
+                    or obs[rollout_journal.STATE_EVIDENCE] not in allowed_state_sources
                 ):
                     return ["terminal state evidence conflicts with transition source"]
             if journal["unverified"].get("no_transition_source"):
@@ -344,16 +346,17 @@ def rollout_record(
     rate = clamped_ticks / streaming if streaming else None
     cfg = EpisodeQAConfig.from_yaml(Path(root) / "configs/gates/episode_qa.yaml")
     transitions = Path(sidecar).parent.parent / "transitions" / Path(sidecar).name
-    edge_bytes = transitions.read_bytes() if transitions.is_file() else None
+    admitted = transition_capture is None or transition_capture["status"] == "observed"
+    edge_bytes = transitions.read_bytes() if admitted and transitions.is_file() else None
     horizon = None
-    if transition_capture is not None:
+    if admitted and transition_capture is not None:
         if (
             edge_bytes is None
             or transition_capture["sha256"] != sha256_hex(edge_bytes)
             or transition_capture["path"] != f"transitions/{transitions.name}"
         ):
             raise ValueError("worker transition capture differs from the launcher journal")
-        horizon = transition_capture["observed_through_ns"]
+        horizon = transition_capture.get("observed_through_ns")
     observations, journal = _journal_observations(ticks, edge_bytes, Path(sidecar).name, horizon)
     timing = rollout_timing(observations) if present else None
     if journal:

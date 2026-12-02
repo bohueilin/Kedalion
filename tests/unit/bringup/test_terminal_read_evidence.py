@@ -136,6 +136,53 @@ def test_returned_launcher_uses_worker_horizon_for_last_estop(compound_slot, tmp
     assert timing_failures(record, path.read_bytes(), edge_bytes) == []
     record.pop("transitions_observed_through_ns")
     assert timing_failures(record, path.read_bytes(), edge_bytes)
+    # Historical launchers had no worker horizon or state-coverage label.
+    record["timing_observations"][-1].pop("terminal_state_evidence")
+    assert timing_failures(record, path.read_bytes(), edge_bytes) == []
+
+
+@pytest.mark.parametrize("role", ["preexisting", "unavailable", "observed", "wrong_digest"])
+def test_launcher_uses_receipt_admission_before_reading_transition_path(
+    compound_slot, tmp_path, role
+):
+    from kedalion.bringup.slot_custody import read_transition_capture
+
+    path, _, _, _, _ = compound_slot
+    transitions = tmp_path / "transitions" / path.name
+    transitions.parent.mkdir()
+    edge_bytes = (tmp_path / "transitions.jsonl").read_bytes()
+    transitions.write_bytes(
+        edge_bytes if role in ("observed", "wrong_digest") else b"unadmitted bytes"
+    )
+    status = "observed" if role == "wrong_digest" else role
+    item = {"path": f"transitions/{path.name}", "status": status}
+    if status == "observed":
+        item.update(
+            bytes=len(edge_bytes), sha256=sha256_hex(edge_bytes) if role == "observed" else "0" * 64
+        )
+    receipt = canonical_json_line({"artifacts": {"transitions": item}})
+    (tmp_path / "slot_001.execution.json").write_bytes(receipt)
+    capture = read_transition_capture(tmp_path / "slot_001.attempt.json", 1, sha256_hex(receipt))
+    assert capture == item
+    (tmp_path / "calibration").mkdir()
+    (tmp_path / "calibration/manifest.json").write_text("{}")
+    shutil.copytree(REPO / "configs/gates", tmp_path / "configs/gates")
+    slot = {"order": 1, "bundle": "A", "ic_id": "test", "alias": "test"}
+    if role == "wrong_digest":
+        with pytest.raises(ValueError, match="worker transition capture"):
+            rollout_record(
+                tmp_path, slot, "0" * 64, "session", "", 4, path, transition_capture=capture
+            )
+        return
+    record = rollout_record(
+        tmp_path, slot, "0" * 64, "session", "", 4, path, transition_capture=capture
+    )
+    source = edge_bytes if role == "observed" else None
+    assert record["transitions_sha256"] == (sha256_hex(source) if source else None)
+    assert record["timing_observations"][-1]["terminal_state_evidence"] == (
+        "insufficient_transition_coverage" if source else "no_transition_source"
+    )
+    assert timing_failures(record, path.read_bytes(), source) == []
 
 
 def test_reader_rejects_false_terminal_companions(compound_slot):
@@ -232,6 +279,7 @@ def test_held_selection_and_failed_companion_write(
         "prefix",
         "completion",
         "covered",
+        "legacy_coverage",
         "wrong_state",
         "late",
         "truncated",
@@ -264,7 +312,7 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
     elif change == "prefix":
         rows[1]["a_raw"] = {}
     transitions = None
-    if change in ("covered", "wrong_state", "late", "truncated"):
+    if change in ("covered", "legacy_coverage", "wrong_state", "late", "truncated"):
         log = paths["transitions"]
         log.parent.mkdir(exist_ok=True)
         transitions = (tmp_path / "transitions.jsonl").read_bytes()
@@ -279,19 +327,21 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
         log.write_bytes(transitions)
         receipt_file = evidence / "logs/slot_007.execution.json"
         receipt = json.loads(receipt_file.read_bytes())
+        if change == "legacy_coverage":
+            capture.pop("observed_through_ns")
         receipt["artifacts"]["transitions"].update(capture)
         receipt_file.write_bytes(canonical_json_line(receipt))
         rebind(evidence, "transitions", transitions)
         from kedalion.bringup.eval_bundle import _journal_observations
 
-        if change == "covered":
+        if change in ("covered", "legacy_coverage"):
             _journal_observations(
-                rows, transitions, "rollout_000002.jsonl", capture["observed_through_ns"]
+                rows, transitions, "rollout_000002.jsonl", capture.get("observed_through_ns")
             )
         else:
             with pytest.raises(ValueError, match="transition"):
                 _journal_observations(
-                    rows, transitions, "rollout_000002.jsonl", capture["observed_through_ns"]
+                    rows, transitions, "rollout_000002.jsonl", capture.get("observed_through_ns")
                 )
     raw = b"".join(map(canonical_json_line, rows))
     paths["rollout"].write_bytes(raw)
@@ -310,12 +360,16 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
         launcher_row.update(
             transitions=paths["transitions"].name,
             transitions_sha256=sha256_hex(transitions),
-            transitions_observed_through_ns=capture["observed_through_ns"],
+            **(
+                {"transitions_observed_through_ns": capture["observed_through_ns"]}
+                if "observed_through_ns" in capture
+                else {}
+            ),
         )
     launcher.write_bytes(canonical_json_line(launcher_row))
     dest = tmp_path / "portable"
     pin = eb.export_attempt(evidence, 7, session_dir.parent, dest)
-    if change not in ("honest", "covered"):
+    if change not in ("honest", "covered", "legacy_coverage"):
         with pytest.raises(ValueError):
             eb.verify_attempt(dest, pin)
         return
@@ -330,7 +384,10 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
         "status": "interrupted",
         "interrupted_tick": 2,
         "terminal_state": "E_STOP_ACTIVE",
-        "state_evidence": "verified" if change == "covered" else "no_transition_source",
+        "state_evidence": {
+            "covered": "verified",
+            "legacy_coverage": "insufficient_transition_coverage",
+        }.get(change, "no_transition_source"),
         "release_error": terminal["release_error"],
         "release_confirmed": False,
         "goal_written": False,

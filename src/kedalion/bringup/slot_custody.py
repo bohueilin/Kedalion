@@ -219,5 +219,4 @@ def read_transition_capture(attempt_path, slot, receipt_sha256):
     raw = _fenced(attempt_path.parent, f"slot_{slot:03d}.execution.json").read_bytes()
     if sha256_hex(raw) != receipt_sha256:
         raise ValueError("execution receipt changed after the launcher pinned it")
-    item = strict_json_loads(raw)["artifacts"]["transitions"]
-    return item if "observed_through_ns" in item else None
+    return strict_json_loads(raw)["artifacts"]["transitions"]

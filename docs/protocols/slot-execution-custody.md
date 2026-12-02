@@ -53,13 +53,17 @@ report separately identifies the interrupted tick, selected terminal state, call
 and absence of a goal write on that tick. The reader compares the selected proposal, queue
 revision and delivery evidence with the retained archive. It checks the recorded request against
 the outstanding request history. A final request without a later response has no independent
-confirmation in a v1 chunk archive. A bound transition chain
-must cover the terminal timestamp in the reported state. Workers with custody capture a
+confirmation in a v1 chunk archive. Verifying the terminal state requires a bound transition
+chain covering the terminal timestamp. Workers with custody capture a
 post-shutdown sidecar-clock horizon immediately before matching the stored chain against the
 executing state machine. The launcher and portable verifier use that same receipt-bound horizon,
-so a final e-stop transition can precede its release callback. Older receipts without the
-horizon establish coverage only through their last transition record. Without a chain the report
-labels the source `no_transition_source`. The strict chunk reader still refuses that interruption.
+so a final e-stop transition can precede its release callback. With an older observed receipt,
+the launcher still requires the transition file to match the receipt digest. A matching callback
+state after the final transition, without a worker horizon, yields
+`insufficient_transition_coverage`. The reconstructed prefix remains available. A receipt
+marking transitions preexisting or unavailable excludes that file even when it exists at the
+expected path. Without a chain the report labels the source `no_transition_source`. The strict
+chunk reader still refuses that interruption.
 
 After a persisted failed read, a fresh release callback that returns can produce a companion
 with `release_confirmed: true` and a null error. This records the callback result. A release
