@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt, TypeAda
 
 from kedalion.bringup.supervision import TORQUE_OFF
 from kedalion.evidence.canonical import canonical_json_line, sha256_hex, strict_json_loads
-from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
+from kedalion.evidence.hold_resend import FOLLOWUP, TERMINAL, observation_rows
 
 SlotEnd = Literal[
     "duration_elapsed", "supervisor_stopped", "stop_requested", "interrupted", "unreported"
@@ -344,7 +344,10 @@ def _check_guard(row, selection, sources, arrived, raw, previous):
 def _sidecar_ticks(data):
     rows = [strict_json_loads(line) for line in data.splitlines()]
     if any(
-        not isinstance(r, dict) or FOLLOWUP in r or ("rollout_read" in r and "tick" in r)
+        not isinstance(r, dict)
+        or FOLLOWUP in r
+        or TERMINAL in r
+        or (("rollout_read" in r or r.get("kind") == "terminal_after_read") and "tick" in r)
         for r in rows
     ):
         raise ValueError("malformed raw rollout row")
@@ -359,6 +362,8 @@ def _sidecar_ticks(data):
     for ordinal, row in enumerate(observations):
         if type(row.get("tick")) is not int or row["tick"] != ordinal + extra:
             raise ValueError("unexpected raw writer tick after a timeout")
+        if TERMINAL in row:
+            raise ValueError("incomplete coverage: interrupted terminal release after failed read")
         companion = row.pop(FOLLOWUP, None)
         if companion is not None:
             extra += 1

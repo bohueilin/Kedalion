@@ -110,7 +110,7 @@ class SidecarRobot:
         self._pending: dict[str, Any] = {}
         self._note_raw: dict[str, float] | None = None
         self._note_flags: list[str] = []
-        self._timeout_feed_marks: dict[str, Any] | None = None
+        self._failed_read_marks: dict[str, Any] | None = None
         self._cam_last: dict[str, int | None] = {}
         self._cam_seq: dict[str, int] = {}
         self._hash_runs: dict[str, tuple[str | None, int]] = {}
@@ -186,7 +186,7 @@ class SidecarRobot:
         self._hash_runs.clear()
 
     def close_sidecar(self) -> None:
-        self._timeout_feed_marks = None
+        self._failed_read_marks = None
         if self._file is not None:
             file = self._file
             self._file = None
@@ -232,8 +232,8 @@ class SidecarRobot:
         """Add fields to the current tick before it is written (F-05: refill_requested)."""
         if self._pending:
             self._pending.update(fields)
-        elif self._timeout_feed_marks is not None:
-            self._timeout_feed_marks.update(fields)
+        elif self._failed_read_marks is not None:
+            self._failed_read_marks.update(fields)
 
     @property
     def pending_tick(self) -> dict[str, Any] | None:
@@ -242,8 +242,26 @@ class SidecarRobot:
 
     def finish_without_action(self, flags: Iterable[str]) -> None:
         """Keep a suppressed tick's evidence without calling the robot's send_action."""
-        if self._pending:
-            self._flush({}, {}, list(flags))
+        flags = list(flags)
+        marks = self._failed_read_marks
+        if not self._pending and marks is not None and "TORQUE_RELEASE_UNCONFIRMED" in flags:
+            # The observation line was already flushed. Record the later failure in order,
+            # using its own timestamp and the writer identity of the failed observation.
+            self._failed_read_marks = None
+            read_retries = self.last_tick["read_retry_count"]
+            self._pending = {
+                "release_retry_count": {
+                    arm: count - read_retries[arm] for arm, count in self._tick_retries.items()
+                },
+                "kind": "terminal_after_read",
+                "t_terminal_ns": self._clock(),
+                "release_error": marks.pop("release_error"),
+                "selected_proposal": marks.pop("selected_proposal"),
+                "rollout_read": marks,
+            }
+            self._flush({}, {}, flags, read_retries=read_retries)
+        elif self._pending:
+            self._flush({}, {}, flags)
 
     # -- control surface -------------------------------------------------------
     @contextmanager
@@ -326,7 +344,7 @@ class SidecarRobot:
         return reading
 
     def get_observation(self) -> dict[str, Any]:
-        self._timeout_feed_marks = None
+        self._failed_read_marks = None
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
         self._tick_packet_errors = {}
         start = self._clock()
@@ -376,10 +394,10 @@ class SidecarRobot:
         self._pending = tick
         if obs is None:
             self._flush({}, {}, ["READ_FAIL"])
-            if self._phase == "rollout" and error.startswith("TimeoutError:"):
-                # The read is already durable. A subsequent feed selection and actual HOLD
-                # write can now identify this operation without reopening its record.
-                self._timeout_feed_marks = {
+            if self._phase == "rollout":
+                # The read is already durable. A subsequent timeout resend or terminal
+                # release failure identifies it without rewriting the original line.
+                self._failed_read_marks = {
                     "phase": self._phase,
                     "episode_index": self._episode,
                     "tick": tick["tick"],
@@ -394,17 +412,17 @@ class SidecarRobot:
         sent = self.inner.send_action(action)
         self._pending.update(t_send_start=start, t_send_end=self._clock())
         if (
-            self._timeout_feed_marks is not None
-            and "refill_requested" in self._timeout_feed_marks
+            self._failed_read_marks is not None
+            and "refill_requested" in self._failed_read_marks
             and self._note_flags == ["HOLD_FRAME_STALE"]
         ):
-            self._pending["rollout_read"] = self._timeout_feed_marks
-        self._timeout_feed_marks = None
+            self._pending["rollout_read"] = self._failed_read_marks
+        self._failed_read_marks = None
         raw = self._note_raw if self._note_raw is not None else action
         self._flush(raw, sent, self._note_flags)
         return sent
 
-    def _flush(self, raw: dict, sent: dict, flags: list[str]) -> None:
+    def _flush(self, raw: dict, sent: dict, flags: list[str], *, read_retries=None) -> None:
         raw_f = {k: float(v) for k, v in raw.items()}
         sent_f = {k: float(v) for k, v in sent.items()}
         tick = {
@@ -415,7 +433,7 @@ class SidecarRobot:
             "a_clamped": sent_f,
             "clamped": sorted(k for k in sent_f if k in raw_f and sent_f[k] != raw_f[k]),
             "flags": sorted(flags),
-            "read_retry_count": dict(self._tick_retries),
+            "read_retry_count": dict(self._tick_retries if read_retries is None else read_retries),
         }
         if self._file is not None:
             self._file.write(canonical_json_bytes(tick) + b"\n")

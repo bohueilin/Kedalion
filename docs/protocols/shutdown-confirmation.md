@@ -49,10 +49,11 @@ the guard attempts to retain the selected proposal, terminal state and
 `TORQUE_RELEASE_UNCONFIRMED`, with empty raw/applied write fields and no send timestamp. If the
 terminal writer also fails, its exception is attached to the release error; no persisted row
 is claimed. The feed keeps interrupted status and its captured source ancestry. The strict
-full-slot reader rejects claims of complete coverage for that interruption. If an earlier
-read failure already flushed the pending row, that durable row remains READ_FAIL; the later
-terminal cause may be available only in the transition journal and interrupted selection.
-A separate terminal companion for that compound failure is not yet implemented.
+full-slot reader rejects claims of complete coverage for that interruption. When a rollout observation has already flushed READ_FAIL, the sidecar appends a
+`terminal_after_read` line. Its parent phase, episode and writer tick identify the observation.
+The line records the selected proposal, any feed marks, the terminal state, the release
+exception and the monotonic time at which the failure was recorded. The launcher counts both
+lines as one control period. The slot retains its interrupted outcome.
 
 The launcher carries an observed terminal e-stop into Stage A fault_terminated and A/A
 outcomes, while normal PARKED is not classified as an e-stop. The separately documented

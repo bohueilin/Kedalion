@@ -1,4 +1,4 @@
-"""Exact source schema and operation ordering for a timeout followed by a sparse HOLD write."""
+"""Bind sparse HOLD resends and terminal release failures to their original failed reads."""
 
 import math
 from typing import Literal
@@ -9,6 +9,7 @@ from kedalion.evidence.sidecar_bus import MOTOR_NAMES
 
 JOINTS = {f"{arm}_{name}.pos" for arm in ("left", "right") for name in MOTOR_NAMES}
 FOLLOWUP = "replay_followup_hold_write"
+TERMINAL = "replay_terminal_after_read"
 
 
 def _goals(value):
@@ -19,13 +20,16 @@ def _goals(value):
     )
 
 
-class _RolloutRead(BaseModel):
-    """Feed marks observed after the rollout's timeout was written to disk."""
-
+class _ReadIdentity(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     phase: Literal["rollout"]
     episode_index: int = Field(ge=0)
     tick: int = Field(ge=0)
+
+
+class _RolloutRead(_ReadIdentity):
+    """Feed marks observed after the failed read was written to disk."""
+
     refill_attempted: bool
     refill_requested: bool
     chunk_arrived: bool
@@ -44,6 +48,83 @@ class _Resend(BaseModel):
     t_send_end: int = Field(ge=0)
     read_retry_count: dict[str, int]
     rollout_read: _RolloutRead | None = None
+
+
+class _TerminalAfterRead(BaseModel):
+    """A release callback failed after the observation had already been persisted."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+    kind: Literal["terminal_after_read"]
+    rollout_read: _RolloutRead | _ReadIdentity
+    release_error: str = Field(min_length=1)
+    selected_proposal: dict[str, float]
+    flags: list[str]
+    t_terminal_ns: int = Field(ge=0)
+    t_send_start: None
+    t_send_end: None
+    a_raw: dict
+    a_clamped: dict
+    clamped: list
+    read_retry_count: dict[str, int]
+    release_retry_count: dict[str, int]
+
+
+def _attach_terminal(previous, row, last_goal):
+    terminal = _TerminalAfterRead.model_validate(row)
+    ref = terminal.rollout_read
+    off = {"TORQUE_OFF_IDLE", "TORQUE_OFF_PARKED", "TORQUE_OFF_E_STOP_ACTIVE"}
+    if (
+        FOLLOWUP in previous
+        or type(previous.get("tick")) is not int
+        or previous["tick"] != ref.tick
+        or previous.get("phase") != ref.phase
+        or type(previous.get("episode_index")) is not int
+        or previous["episode_index"] != ref.episode_index
+        or previous.get("flags") != ["READ_FAIL"]
+        or not isinstance(previous.get("read_error"), str)
+        or not previous["read_error"]
+        or previous.get("a_clamped") != {}
+        or previous.get("a_raw") != {}
+        or any(
+            key not in previous or previous[key] is not None
+            for key in ("q_follower", "t_send_end", "t_send_start")
+        )
+        or type(previous.get("t_bus_read_start")) is not int
+        or type(previous.get("t_bus_read_end")) is not int
+        or not 0
+        <= previous["t_bus_read_start"]
+        <= previous["t_bus_read_end"]
+        <= terminal.t_terminal_ns
+    ):
+        raise ValueError("terminal failure differs from its preceding failed observation")
+    decorations = {"TEMP_WARN", "TEMP_NO_NEW_EPISODE", "PINCH_RELEASE", "TRACKING_ERROR"}
+    expected_flags = off | decorations | {"TORQUE_RELEASE_UNCONFIRMED"}
+    if (
+        terminal.a_raw
+        or terminal.a_clamped
+        or terminal.clamped
+        or terminal.flags != sorted(set(terminal.flags))
+        or not set(terminal.flags) <= expected_flags
+        or len(set(terminal.flags) & off) != 1
+        or "TORQUE_RELEASE_UNCONFIRMED" not in terminal.flags
+        or terminal.read_retry_count != previous.get("read_retry_count")
+        or not all(type(v) is int and v >= 0 for v in previous["read_retry_count"].values())
+        or terminal.read_retry_count.keys() != terminal.release_retry_count.keys()
+        or any(v < 0 for v in terminal.release_retry_count.values())
+        or not terminal.selected_proposal.keys() <= JOINTS
+        or (isinstance(ref, _RolloutRead) and ref.refill_requested and not ref.refill_attempted)
+    ):
+        raise ValueError("invalid terminal release failure disposition")
+    if isinstance(ref, _RolloutRead) and (
+        (ref.policy_chunk_seq is None) != (not terminal.selected_proposal)
+        or (
+            terminal.selected_proposal
+            and last_goal
+            and terminal.selected_proposal.keys() != last_goal.keys()
+        )
+    ):
+        raise ValueError("terminal proposal shape differs from the selected queue or prior target")
+    previous[TERMINAL] = row
 
 
 def _attach_timeout_resend(previous, row, last_goal, *, allow_unknown_prior=False):
@@ -95,19 +176,24 @@ def _attach_timeout_resend(previous, row, last_goal, *, allow_unknown_prior=Fals
 
 
 def observation_rows(rows, *, allow_unknown_prior=False):
-    """Attach the single supported action-only record to its preceding durable failed read.
+    """Attach a timeout resend or a terminal release failure to its durable failed read.
 
     SidecarRobot flushes a failed read immediately. GuardedRobot can then return its
     previous observation and resend its last goal. The separate action line advances
     the writer's tick counter again. A rollout feed can identify its parent read and
     queue selection in rollout_read. Earlier sources have only the operation ordering,
-    prior goal and timestamps. The raw bytes remain bound to the study manifest.
+    prior goal and timestamps. A terminal failure must be the last operation in the file.
     """
     observations = []
     last_goal = None
     for row in rows:
-        if FOLLOWUP in row:
+        if observations and TERMINAL in observations[-1]:
+            raise ValueError("additional rows after an interrupted terminal release")
+        if FOLLOWUP in row or TERMINAL in row:
             raise ValueError("raw sidecar contains a reserved replay field")
+        if row.get("kind") == "terminal_after_read":
+            _attach_terminal(observations[-1] if observations else {}, row, last_goal)
+            continue
         if "tick" in row:
             if observations and FOLLOWUP in observations[-1]:
                 before = observations[-1]

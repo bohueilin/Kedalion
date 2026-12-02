@@ -1,23 +1,38 @@
-"""Distinguish keyed observations from timeout HOLD writes in rollout analysis views."""
+"""Count each control period once across failed reads and their later dispositions."""
 
 from bisect import bisect_right
 from collections import Counter
 
 from kedalion.evidence.canonical import strict_json_loads
-from kedalion.evidence.hold_resend import FOLLOWUP, observation_rows
+from kedalion.evidence.hold_resend import FOLLOWUP, TERMINAL, observation_rows
 from kedalion.safety.translog import verify_transition_bytes
 
 SOURCE = "OBSERVED_HOLD_JOURNAL_V1"
 MARK = "hold_resend"
+TERMINAL_MARK = "terminal_after_read"
 STATUSES = {"verified", "no_transition_source", "outside_transition_coverage", "no_previous_goal"}
 
 
 def journal_counts(rows):
     statuses = [row[MARK] for row in rows if MARK in row]
-    if not statuses or any(s not in STATUSES for s in statuses):
-        raise ValueError("invalid retained HOLD resend status")
+    terminals = [row[TERMINAL_MARK] for row in rows if TERMINAL_MARK in row]
+    if (
+        (
+            terminals
+            and (
+                len(terminals) != 1
+                or terminals[0] is not True
+                or TERMINAL_MARK not in rows[-1]
+                or MARK in rows[-1]
+            )
+        )
+        or (not statuses and not terminals)
+        or any(s not in STATUSES for s in statuses)
+    ):
+        raise ValueError("invalid retained rollout journal status")
     return {
-        "raw_lines": len(rows) + len(statuses),
+        "raw_lines": len(rows) + len(statuses) + len(terminals),
+        **({"terminal_release_failures": len(terminals)} if terminals else {}),
         "keyed_observations": len(rows),
         "verified_hold_resends": statuses.count("verified"),
         "unverified": dict(Counter(s for s in statuses if s != "verified")),
@@ -47,7 +62,13 @@ def _states(data):
 
 
 def normalize(rows, transitions, *, expected_episode=None):
-    if any(MARK in row for row in rows):
+    if any(
+        MARK in row
+        or TERMINAL_MARK in row
+        or TERMINAL in row
+        or (row.get("kind") == "terminal_after_read" and "tick" in row)
+        for row in rows
+    ):
         raise ValueError("reserved HOLD resend marker in raw sidecar")
     if not any("tick" not in r for r in rows):
         return rows, None
@@ -82,6 +103,11 @@ def normalize(rows, transitions, *, expected_episode=None):
         row["tick"] = (
             ordinal  # reporting ordinal; the source retains writer tick IDs including sparse lines
         )
+        terminal = row.pop(TERMINAL, None)
+        if terminal is not None:
+            row[TERMINAL_MARK] = True
+            row["flags"] = [*row["flags"], *terminal["flags"]]
+            continue
         companion = row.pop(FOLLOWUP, None)
         if companion is None:
             if row.get("t_send_end") is not None:

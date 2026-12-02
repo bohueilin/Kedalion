@@ -373,7 +373,12 @@ class GuardedRobot:
                 try:
                     if hasattr(self.inner, "finish_without_action"):
                         try:
-                            self.mark(selected_proposal=dict(proposed or {}))
+                            fields = {"selected_proposal": dict(proposed or {})}
+                            if release_error is not None:
+                                fields["release_error"] = (
+                                    f"{type(release_error).__name__}: {release_error}"
+                                )
+                            self.mark(**fields)
                         finally:
                             self.inner.finish_without_action([*flags, f"TORQUE_OFF_{state}"])
                 except BaseException as error:

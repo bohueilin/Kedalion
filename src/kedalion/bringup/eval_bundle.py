@@ -177,8 +177,9 @@ def _journal_observations(raw, transitions, sidecar_name):
     observations = timing_observations(rows)
     if journal:
         for row, obs in zip(rows, observations, strict=True):
-            if rollout_journal.MARK in row:
-                obs[rollout_journal.MARK] = row[rollout_journal.MARK]
+            for marker in (rollout_journal.MARK, rollout_journal.TERMINAL_MARK):
+                if marker in row:
+                    obs[marker] = row[marker]
     return observations, journal
 
 
@@ -211,8 +212,13 @@ def timing_failures(
             if journal["unverified"].get("no_transition_source"):
                 if transition_digest is not None:
                     return ["unverified resend conflicts with bound transitions"]
-            elif not isinstance(transition_digest, str) or not re.fullmatch(
-                r"[0-9a-f]{64}", transition_digest
+            elif (
+                journal["verified_hold_resends"]
+                or journal["unverified"]
+                or transition_digest is not None
+            ) and (
+                not isinstance(transition_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", transition_digest)
             ):
                 return ["normalized timing lacks a valid transition source digest"]
             derived["rollout_journal"] = journal
