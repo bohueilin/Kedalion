@@ -29,6 +29,8 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from kedalion.cleanup import cleanup_steps
+
 HEARTBEAT = b"HB\n"
 HEARTBEAT_STOP = b"HB,STOP\n"
 ARMED_STATES = ("ARMED", "RUNNING")  # relay closed (hardware/mcu/hbrelay.py)
@@ -94,6 +96,7 @@ class _Signals(NamedTuple):
 
 class McuLink:
     def __init__(self, port: str, period_s: float, stale_s: float, serial=None) -> None:
+        self._beat_error: OSError | None = None
         self._owns_serial = serial is None
         self._lock = threading.Lock()
         self._stop, self._closed, self._answered = (threading.Event() for _ in range(3))
@@ -109,7 +112,8 @@ class McuLink:
         if serial is None:
             from serial import Serial
 
-            serial = Serial(port)  # 9600 baud default; a native-USB CDC board ignores it
+            # A stalled write must release the heartbeat thread and the final STOP write.
+            serial = Serial(port, write_timeout=stale_s)
         self._serial = serial
         try:
             self._reader.start()
@@ -214,7 +218,11 @@ class McuLink:
             stale = time.monotonic_ns() - self._fed_ns > self._stale_ns
             if self._paused or not stale:  # D-08: a loop that stopped feeding stops the beat
                 self.last_beat_ns = time.perf_counter_ns()
-                self._send(HEARTBEAT)
+                try:
+                    self._send(HEARTBEAT)
+                except OSError as error:
+                    self._beat_error = error
+                    return
 
     def stop_heartbeat(self) -> None:
         """Stop HB and issue HB,STOP once; the commissioning capture can still read the reply."""
@@ -223,22 +231,27 @@ class McuLink:
         self._stop.set()
         if self._beater.ident is not None:
             self._beater.join()  # no HB may follow the HB,STOP line
-        self._send(HEARTBEAT_STOP)
+        with cleanup_steps() as attempt:
+            with attempt():
+                if self._beat_error is not None:
+                    raise self._beat_error
+            with attempt():
+                self._send(HEARTBEAT_STOP)
 
     def close(self) -> None:
         """Stop the beat and release the owned serial port even on write failure."""
         if self._closed.is_set():
             return
-        try:
-            self.stop_heartbeat()
-        finally:
+        with cleanup_steps() as attempt:
+            with attempt():
+                self.stop_heartbeat()
             self._closed.set()
             if self._owns_serial:
-                try:
+                with attempt():
                     if self._reader.is_alive():
                         self._serial.cancel_read()
                         self._reader.join()
-                finally:
+                with attempt():
                     self._serial.close()
 
 

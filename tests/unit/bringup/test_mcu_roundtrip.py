@@ -340,7 +340,9 @@ def test_heartbeat_setup_write_failure_releases_owned_serial_and_joins_workers(
             self.closed = True
 
     wire = BrokenWire()
-    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=lambda _: wire))
+    monkeypatch.setitem(
+        sys.modules, "serial", SimpleNamespace(Serial=lambda _, *, write_timeout: wire)
+    )
     monkeypatch.setitem(
         sys.modules,
         "serial.tools",
@@ -366,3 +368,43 @@ def test_heartbeat_setup_write_failure_releases_owned_serial_and_joins_workers(
         assert len(wire.writes) == 2
     finally:
         wire.wake.set()
+
+
+def test_blocked_heartbeat_and_stop_use_finite_owned_write_timeout(monkeypatch):
+    class JammedPort:
+        def __init__(self, port, *, write_timeout=None):
+            self.write_timeout = write_timeout
+            self.blocked = threading.Event()
+            self.cancelled = threading.Event()
+            self.closed = False
+            self.writes = []
+
+        def write(self, data):
+            self.writes.append(data)
+            self.blocked.set()
+            # Model pySerial's finite write timeout. The fallback keeps the red test bounded.
+            assert self.write_timeout == 0.05, "unbounded serial write"
+            threading.Event().wait(self.write_timeout)
+            raise TimeoutError(f"write timeout {data!r}")
+
+        def readline(self):
+            assert self.cancelled.wait(2)
+            return b""
+
+        def cancel_read(self):
+            self.cancelled.set()
+
+        def close(self):
+            self.closed = True
+            raise OSError("secondary close failure")
+
+    monkeypatch.setitem(sys.modules, "serial", SimpleNamespace(Serial=JammedPort))
+    link = McuLink("fixture", period_s=0.001, stale_s=0.05)
+    wire = link._serial
+    assert wire.blocked.wait(2)
+    with pytest.raises(TimeoutError, match=r"write timeout b'HB\\n'") as exc:
+        link.close()
+    assert wire.writes == [b"HB\n", b"HB,STOP\n"] and wire.closed
+    assert "HB,STOP" in str(exc.value.__notes__)
+    assert "secondary close failure" in str(exc.value.__notes__)
+    assert not link._reader.is_alive() and not link._beater.is_alive()

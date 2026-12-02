@@ -6,6 +6,7 @@ from pathlib import Path
 
 from kedalion.bringup.rt_clock import NS_PER_S, Pacer
 from kedalion.bringup.supervision import TORQUE_OFF, Level
+from kedalion.cleanup import cleanup_steps
 from kedalion.safety.states import State
 
 
@@ -60,29 +61,6 @@ def _park_on_exit(robot, sidecar, supervisor, path: Path, period_s: float, *, no
                     sidecar.close_sidecar()
                 except Exception as error:  # noqa: BLE001 (cleanup must reach the e-stop fallback)
                     print(f"shutdown log close failed: {type(error).__name__}: {error}")
-
-
-@contextmanager
-def cleanup_steps(primary=None):
-    """Attempt independent cleanup and retain the first error with all subsequent diagnostics."""
-    errors = []
-
-    @contextmanager
-    def attempt():
-        try:
-            yield
-        except BaseException as error:
-            errors.append(error)
-
-    yield attempt
-    if errors:
-        first = primary if primary is not None else errors.pop(0)
-        for error in errors:
-            first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
-            for note in getattr(error, "__notes__", ()):
-                first.add_note(note)
-        if primary is None:
-            raise first
 
 
 def shutdown_confirmed(robot, link):
