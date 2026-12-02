@@ -2,6 +2,9 @@
 
 from contextlib import contextmanager
 
+# Host scheduling allowance after signaling a worker, separate from any I/O timeout.
+WORKER_JOIN_GRACE_S = 2.0
+
 
 @contextmanager
 def cleanup_steps(primary=None):

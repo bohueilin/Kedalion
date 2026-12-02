@@ -29,7 +29,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from kedalion.cleanup import cleanup_steps
+from kedalion.cleanup import WORKER_JOIN_GRACE_S, cleanup_steps
 
 HEARTBEAT = b"HB\n"
 HEARTBEAT_STOP = b"HB,STOP\n"
@@ -230,7 +230,9 @@ class McuLink:
             return
         self._stop.set()
         if self._beater.ident is not None:
-            self._beater.join()  # no HB may follow the HB,STOP line
+            self._beater.join(self._stale_ns / NS_PER_S + WORKER_JOIN_GRACE_S)
+            if self._beater.is_alive():  # no HB may follow the HB,STOP line
+                raise TimeoutError("MCU heartbeat still running; HB,STOP withheld")
         with cleanup_steps() as attempt:
             with attempt():
                 if self._beat_error is not None:
@@ -251,7 +253,7 @@ class McuLink:
                     if self._reader.is_alive():
                         with attempt():
                             self._serial.cancel_read()
-                        self._reader.join(self._stale_ns / NS_PER_S)
+                        self._reader.join(self._stale_ns / NS_PER_S + WORKER_JOIN_GRACE_S)
                         if self._reader.is_alive():
                             raise TimeoutError("MCU reader still running after cancel_read")
                 with attempt():

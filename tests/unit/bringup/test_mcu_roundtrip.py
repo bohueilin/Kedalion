@@ -422,5 +422,24 @@ def test_stalled_reader_join_reports_timeout_and_still_closes_serial():
     link._reader.is_alive.return_value = True
     with pytest.raises(TimeoutError, match="MCU reader"):
         link.close()
-    link._reader.join.assert_called_once_with(0.05)
+    link._reader.join.assert_called_once_with(2.05)
     link._serial.close.assert_called_once()
+
+
+def test_stalled_heartbeat_skips_stop_and_releases_owned_port():
+    from unittest.mock import Mock
+
+    link = McuLink.__new__(McuLink)
+    link._stop, link._closed = threading.Event(), threading.Event()
+    link._owns_serial, link._beat_error = True, None
+    link._stale_ns = 50_000_000
+    link._serial, link._reader, link._beater, link._send = Mock(), Mock(), Mock(), Mock()
+    link._reader.is_alive.return_value = False
+    link._beater.is_alive.return_value = True
+    link._serial.close.side_effect = OSError("port release failed")
+    with pytest.raises(TimeoutError, match="heartbeat") as exc:
+        link.close()
+    link._beater.join.assert_called_once_with(2.05)
+    link._send.assert_not_called()
+    link._serial.close.assert_called_once()
+    assert "port release failed" in str(exc.value.__notes__)

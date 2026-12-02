@@ -107,3 +107,15 @@ def test_close_releases_both_pipes_when_kill_and_first_close_fail():
     link._requests.close.assert_called_once()
     link._replies.close.assert_called_once()
     assert "request close failed" in str(exc.value.__notes__)
+
+
+def test_policy_ignoring_kill_times_out_and_closes_owned_pipes():
+    link = PolicyLink.__new__(PolicyLink)
+    link._process, link._requests, link._replies = Mock(), Mock(), Mock()
+    link._process.is_alive.return_value = True
+    with pytest.raises(TimeoutError, match="policy process"):
+        link.close()
+    link._process.kill.assert_called_once()
+    link._process.join.assert_called_once_with(2.0)
+    link._requests.close.assert_called_once()
+    link._replies.close.assert_called_once()

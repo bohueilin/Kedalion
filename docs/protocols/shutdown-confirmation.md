@@ -57,6 +57,13 @@ pass, including before/after interruption at worker indices 0, 1, 5 and 11, norm
 readback, and subprocess exit after unconfirmed partial connection. The locked core run
 can skip these dependency-specific cases.
 
+After SIGKILL, the policy link allows two seconds for the host to reap its child. On timeout
+it reports the unresolved child and still closes both pipes during link cleanup. MCU thread
+joins allow the configured stale/write budget plus the same two-second scheduling allowance.
+If the heartbeat thread still owns a possible write, close reports the timeout, withholds
+HB,STOP and attempts release of its owned serial port. These limits bound individual joins.
+Cut confirmation continues to use the monitoring contact, relay and torque-release evidence.
+
 Recording and SHADOW defer the native video context's finalization until after confirmation.
 The context receives the original exception type, object and traceback. Independent policy,
 leader and listener cleanup continues after errors; later failures attach to the first error.

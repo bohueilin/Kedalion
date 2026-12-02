@@ -29,7 +29,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kedalion.cleanup import cleanup_steps
+from kedalion.cleanup import WORKER_JOIN_GRACE_S, cleanup_steps
 
 
 @dataclass(frozen=True)
@@ -195,7 +195,9 @@ class PolicyLink:
     def kill(self) -> None:
         """SIGKILL the child (appendix Table 8e row 7: kill -9 the policy process mid-chunk)."""
         self._process.kill()
-        self._process.join()
+        self._process.join(WORKER_JOIN_GRACE_S)
+        if self._process.is_alive():
+            raise TimeoutError("policy process still alive after SIGKILL")
 
     def close(self) -> None:
         with cleanup_steps() as attempt:
