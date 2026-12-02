@@ -1,6 +1,12 @@
 """Native thread-pool startup and recording, with no camera or robot."""
 
+import subprocess
+import sys
 import threading
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -28,9 +34,12 @@ def make_dataset(folder):
     )
 
 
-@pytest.mark.parametrize("interrupted_after_start", [False, True])
+@pytest.mark.parametrize("failure_index", [0, 1, 5, 11])
+@pytest.mark.parametrize(
+    "interrupted_after_start", [False, True], ids=["before-start", "after-start"]
+)
 def test_partial_native_thread_start_finalizes_dataset_and_stops_all_workers(
-    monkeypatch, tmp_path, interrupted_after_start
+    monkeypatch, tmp_path, interrupted_after_start, failure_index
 ):
     writer_module = pytest.importorskip("lerobot.datasets.image_writer")
     from lerobot.datasets import LeRobotDataset
@@ -41,11 +50,11 @@ def test_partial_native_thread_start_finalizes_dataset_and_stops_all_workers(
 
     def start(thread):
         if thread._target is writer_module.worker_thread_loop:
-            if len(started) == 1:
+            if len(started) == failure_index:
                 if interrupted_after_start:
                     original_start(thread)
                     started.append(thread)
-                raise RuntimeError("second image worker start failed")
+                raise RuntimeError("image worker start failed")
             started.append(thread)
         return original_start(thread)
 
@@ -55,9 +64,11 @@ def test_partial_native_thread_start_finalizes_dataset_and_stops_all_workers(
 
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(LeRobotDataset, "finalize", finalize)
-    with pytest.raises(RuntimeError, match="second image worker start failed"):
+    with pytest.raises(RuntimeError, match="image worker start failed") as exc:
         make_dataset(tmp_path / "capture")
-    assert len(started) == 1 + int(interrupted_after_start)
+    assert "fresh dataset root" in str(exc.value.__notes__)
+    assert (tmp_path / "capture").is_dir()
+    assert len(started) == failure_index + int(interrupted_after_start)
     for worker in started:
         worker.join(2)
         assert not worker.is_alive()
@@ -92,3 +103,83 @@ def test_native_recording_pool_saves_pixels_and_episode_then_releases_threads(tm
         dataset.finalize()
     assert dataset.num_episodes == 1 and dataset.writer.image_writer is None
     assert all(not worker.is_alive() for worker in writer.threads)
+
+
+def test_unconfirmed_driver_exits_with_native_writer_pool(tmp_path):
+    pytest.importorskip("lerobot.datasets.image_writer")
+    result = subprocess.run(
+        [sys.executable, __file__, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[3],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ConnectionError: fixture partial connect" in result.stderr
+    assert "shutdown unconfirmed" in result.stderr
+    assert "sidecar closed" in result.stdout
+    assert "12 live workers" in result.stdout
+
+
+def run_partial_connect(folder):
+    from kedalion.lerobot_adapters import rollout_driver as driver
+
+    dataset = make_dataset(folder / "capture")
+
+    def connect():
+        workers = dataset.writer.image_writer.threads
+        print(f"{sum(worker.is_alive() for worker in workers)} live workers")
+        raise ConnectionError("fixture partial connect")
+
+    robot = SimpleNamespace(
+        connect=connect,
+        is_connected=False,
+        connect_attempted=True,
+        state=None,
+        check_estop=lambda: None,
+        inner=SimpleNamespace(
+            inner=SimpleNamespace(name="fixture"), close_sidecar=lambda: print("sidecar closed")
+        ),
+        link=SimpleNamespace(paused=nullcontext, armed=False, monitor_closed=None, relay=None),
+    )
+    policy = SimpleNamespace(
+        wait_ready=lambda: {"checkpoint_sha256": "fixture", "n_action_steps": 25},
+        close=lambda: None,
+    )
+    with (
+        patch.object(driver, "KedalionGuarded", return_value=robot),
+        patch.object(driver, "PolicyLink", return_value=policy),
+        patch.object(driver, "load_recording_config", return_value=None),
+        patch.object(driver, "_dataset", return_value=dataset),
+    ):
+        driver.main(
+            [
+                "--session-dir",
+                str(folder),
+                "--session-id",
+                "fixture",
+                "--supervising-human",
+                "fixture",
+                "--armed-guards",
+                str(folder / "absent"),
+                "--policy-path",
+                "fixture",
+                "--checkpoint-sha256",
+                "fixture",
+                "--fps",
+                "30",
+                "--episode-time-s",
+                "1",
+                "--task",
+                "fixture",
+                "--repo-id",
+                "local/fixture",
+                "--dataset-root",
+                str(folder / "capture"),
+            ]
+        )
+
+
+if __name__ == "__main__":
+    run_partial_connect(Path(sys.argv[1]))

@@ -408,3 +408,19 @@ def test_blocked_heartbeat_and_stop_use_finite_owned_write_timeout(monkeypatch):
     assert "HB,STOP" in str(exc.value.__notes__)
     assert "secondary close failure" in str(exc.value.__notes__)
     assert not link._reader.is_alive() and not link._beater.is_alive()
+
+
+def test_stalled_reader_join_reports_timeout_and_still_closes_serial():
+    from unittest.mock import Mock
+
+    link = McuLink.__new__(McuLink)
+    link._closed = threading.Event()
+    link._owns_serial = True
+    link._stale_ns = 50_000_000
+    link.stop_heartbeat = Mock()
+    link._serial, link._reader = Mock(), Mock()
+    link._reader.is_alive.return_value = True
+    with pytest.raises(TimeoutError, match="MCU reader"):
+        link.close()
+    link._reader.join.assert_called_once_with(0.05)
+    link._serial.close.assert_called_once()

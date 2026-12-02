@@ -155,7 +155,10 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
             if robot.state is not None or robot.is_connected or robot.connect_attempted:
                 confirm_shutdown(robot, robot.link, _cut_prompt)
             confirmed = True
-        if confirmed:
+        if not confirmed:
+            with attempt():
+                robot.inner.close_sidecar()
+        else:
             if dataset is not None:
                 with attempt(), robot.link.paused():
                     with attempt():

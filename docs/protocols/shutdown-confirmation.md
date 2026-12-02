@@ -36,12 +36,26 @@ requires shutdown confirmation. A refusal before any follower connection remains
 case. After a confirmed cut, partial connections close their live bus ports without another
 motor write and close live cameras and the sidecar before closing the relay.
 
+On an unconfirmed exit, the drivers close the evidence sidecar and propagate the session
+error. They leave the dataset and its image workers, follower ports and MCU link to process
+exit. They do not send HB,STOP on this path. Once the process exits, host heartbeat writes
+cease. The watchdog's physical response still requires independent commissioning evidence.
+An operator awaiting cut confirmation can remain at the prompt until a cut is observed.
+
 Before a follower connect attempt, a failed cage or dataset setup unwinds resources already
 acquired. A returned dataset can be finalized, a started policy child is closed, and the MCU
 link releases its owned serial port. A partial leader connection closes the open leader arm.
 The native dataset is acquired before starting its image workers. If starting a later worker
 fails, the already-started workers exit and the dataset finalizes. The original setup
-exception retains any later cleanup errors as notes.
+exception retains any later cleanup errors as notes. Retry with a fresh dataset root. The
+partial dataset remains available for inspection.
+
+For a release touching these drivers or the pinned dataset library, run
+`python -m pytest -vv tests/unit/bringup/test_recording_dataset.py` in the installed LeRobot
+environment. Retain the commit, library version, test IDs and result. Require every case to
+pass, including before/after interruption at worker indices 0, 1, 5 and 11, normal image
+readback, and subprocess exit after unconfirmed partial connection. The locked core run
+can skip these dependency-specific cases.
 
 Recording and SHADOW defer the native video context's finalization until after confirmation.
 The context receives the original exception type, object and traceback. Independent policy,

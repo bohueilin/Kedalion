@@ -29,6 +29,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from kedalion.cleanup import cleanup_steps
+
 
 @dataclass(frozen=True)
 class Delivery:
@@ -120,8 +122,8 @@ class PolicyLink:
     def in_flight(self) -> bool:
         return self._in_flight is not None
 
-    def wait_ready(self, timeout_s: float | None = None) -> dict[str, Any]:
-        """Block until the child reports ready (loading a checkpoint takes seconds)."""
+    def wait_ready(self, timeout_s: float = 120.0) -> dict[str, Any]:
+        """Wait for checkpoint loading, using the native-load harness startup budget by default."""
         if not self._replies.poll(timeout_s):
             raise TimeoutError("the policy process did not report ready")
         try:
@@ -196,6 +198,10 @@ class PolicyLink:
         self._process.join()
 
     def close(self) -> None:
-        self.kill()  # the child holds no port and no state worth a clean exit
-        self._requests.close()
-        self._replies.close()
+        with cleanup_steps() as attempt:
+            with attempt():
+                self.kill()  # the child holds no port and no state worth a clean exit
+            with attempt():
+                self._requests.close()
+            with attempt():
+                self._replies.close()

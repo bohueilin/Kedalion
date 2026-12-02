@@ -1,5 +1,6 @@
 import sys
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -85,3 +86,24 @@ def test_a_probe_chunk_replaces_the_policy_output_for_one_request():
         assert link.request(5, {}) and wait_for(link).actions == [TARGET] * 2  # back to the policy
     finally:
         link.close()
+
+
+def test_ready_wait_defaults_to_native_checkpoint_loading_budget():
+    link = PolicyLink.__new__(PolicyLink)
+    link._replies = Mock()
+    link._replies.poll.return_value = False
+    with pytest.raises(TimeoutError, match="did not report ready"):
+        link.wait_ready()
+    link._replies.poll.assert_called_once_with(120.0)
+
+
+def test_close_releases_both_pipes_when_kill_and_first_close_fail():
+    link = PolicyLink.__new__(PolicyLink)
+    link.kill = Mock(side_effect=OSError("kill failed"))
+    link._requests, link._replies = Mock(), Mock()
+    link._requests.close.side_effect = OSError("request close failed")
+    with pytest.raises(OSError, match="kill failed") as exc:
+        link.close()
+    link._requests.close.assert_called_once()
+    link._replies.close.assert_called_once()
+    assert "request close failed" in str(exc.value.__notes__)

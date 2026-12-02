@@ -487,6 +487,7 @@ def test_partial_follower_connect_needs_cut_while_preconnect_refusals_close_norm
             assert fake_bimanual.left_arm.is_connected and not robots[0].is_connected
             assert robots[0].state is None
             if scenario == "partial_unknown":
+                assert robots[0].inner._file is None
                 assert calls == ["heartbeat", "left.connect", "policy.close"]
                 assert "shutdown unconfirmed" in " ".join(exc.value.__notes__)
             else:

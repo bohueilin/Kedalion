@@ -35,6 +35,7 @@ def create_recording_dataset(repo_id, fps, *, image_writer_threads, **settings):
         if image_writer_threads:
             dataset.writer.image_writer = _start_image_writer(image_writer_threads)
     except BaseException as error:
+        error.add_note("Partial dataset retained. Retry with a fresh dataset root.")
         with cleanup_steps(error) as attempt, attempt():
             dataset.finalize()
         raise

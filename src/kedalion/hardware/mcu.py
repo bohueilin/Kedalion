@@ -249,8 +249,11 @@ class McuLink:
             if self._owns_serial:
                 with attempt():
                     if self._reader.is_alive():
-                        self._serial.cancel_read()
-                        self._reader.join()
+                        with attempt():
+                            self._serial.cancel_read()
+                        self._reader.join(self._stale_ns / NS_PER_S)
+                        if self._reader.is_alive():
+                            raise TimeoutError("MCU reader still running after cancel_read")
                 with attempt():
                     self._serial.close()
 

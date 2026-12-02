@@ -15,12 +15,21 @@ def cleanup_steps(primary=None):
         except BaseException as error:
             errors.append(error)
 
-    yield attempt
-    if errors:
+    try:
+        yield attempt
+    except BaseException as body_error:
+        if primary is not None:
+            errors.append(body_error)
+        first = body_error if primary is None else primary
+        propagate = True
+    else:
+        if not errors:
+            return
         first = primary if primary is not None else errors.pop(0)
-        for error in errors:
-            first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
-            for note in getattr(error, "__notes__", ()):
-                first.add_note(note)
-        if primary is None:
-            raise first
+        propagate = primary is None
+    for error in errors:
+        first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
+        for note in getattr(error, "__notes__", ()):
+            first.add_note(note)
+    if propagate:
+        raise first
