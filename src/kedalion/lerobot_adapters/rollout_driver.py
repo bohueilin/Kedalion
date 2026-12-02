@@ -43,6 +43,7 @@ from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
 from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
 from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
+from kedalion.lerobot_adapters.recording_dataset import create_recording_dataset
 from kedalion.lerobot_adapters.session_end import (
     _park_on_exit,
     cleanup_steps,
@@ -56,12 +57,11 @@ ACT = "kedalion.lerobot_adapters.act_policy:act_chunks"
 def _dataset(args: argparse.Namespace, inner: Any, recording: Any):
     """The slot's rollout dataset, features as lerobot's record() builds them."""
     from lerobot.configs.video import RGBEncoderConfig
-    from lerobot.datasets import LeRobotDataset
 
     from kedalion.lerobot_adapters.policy_payload import dataset_features
 
     features = dataset_features(inner)
-    return LeRobotDataset.create(
+    return create_recording_dataset(
         args.repo_id,
         args.fps,
         root=args.dataset_root,

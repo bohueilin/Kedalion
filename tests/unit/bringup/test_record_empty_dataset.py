@@ -19,6 +19,7 @@ class Writer:
 
     def __init__(self, root):
         self.root = root
+        self.writer = SimpleNamespace(image_writer=None)
         (root / "meta").mkdir(parents=True)
         self.frames = 0
         self.num_episodes = 0
@@ -61,6 +62,9 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
     dataset_dir = tmp_path / "dataset"
     events = dict(stop_recording=False, exit_early=False, rerecord_episode=False)
     created, opened_video, loop_datasets = [], [], []
+    monkeypatch.setattr(
+        "kedalion.lerobot_adapters.recording_dataset._start_image_writer", lambda _: MagicMock()
+    )
     _, side = record_episode(tmp_path, fake_bimanual, step_clock)
     # Reuse the real SidecarRobot's simulated Feetech replies and camera from the Gate 1 fixture.
     monkeypatch.setattr(driver, "SidecarRobot", lambda *_a, **_kw: side)
