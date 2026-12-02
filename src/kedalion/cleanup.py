@@ -28,6 +28,8 @@ def cleanup_steps(primary=None):
         first = primary if primary is not None else errors.pop(0)
         propagate = primary is None
     for error in errors:
+        if error is first:
+            continue
         first.add_note(f"Further cleanup failure: {type(error).__name__}: {error}")
         for note in getattr(error, "__notes__", ()):
             first.add_note(note)
