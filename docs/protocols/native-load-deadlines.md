@@ -40,3 +40,39 @@ effective environment, all errors, hashes and source identity. The 120 ticks and
 opportunities per cell describe these contiguous runs. They do not estimate fleet or
 population rates. Timing conclusions apply to this model, generated image complexity,
 storage, host and scheduler. A deployed model and physical loop require separate measurements.
+
+## Observations on the December 1 candidate
+
+The preregistered capture at commit `3eb8585` completed all eight cells on an M4 Pro.
+All 80 requests returned within the 416.67 ms budget. The caller completed all 960
+ticks by their original deadlines. In the four recording cells all three PNG writes
+completed by the deadline for each of 480 framesets. All 1,440 saved video frames
+decoded and the four Parquet files had 120 rows each. The MPS child reported parameters
+on `mps:0` with operator fallback disabled.
+
+| Under recording load | Block 1 | Block 2 |
+| --- | ---: | ---: |
+| CPU request to observed receipt, p95 of 10 | 104.73 ms | 103.53 ms |
+| MPS request to observed receipt, p95 of 10 | 71.60 ms | 70.68 ms |
+| CPU warm child inference, median of 9 | 81.24 ms | 80.16 ms |
+| MPS warm child inference, median of 9 | 45.92 ms | 45.72 ms |
+
+Each caller enqueued its frame through the stock dataset writer. Across recording
+cells the largest observed PNG completion time from scheduled capture was 17.60 ms.
+Saving and encoding each nominal four-second episode took another 6.67–6.82 seconds
+after capture. Child launch to ready took 4.81–5.73 seconds across all cells. The
+reference weights are untrained. Durations depend on the workload and host.
+
+The local capture includes every timed event, the complete datasets, checkpoint files
+and a manifest with SHA-256 `92d0060032329beb9170b4c270f5322d94dbf72aba872746fe56353c7aff5457`.
+The reader rehashes the files, checks checkpoint and worker identity, validates the
+measured phase order, and recomputes the deadline counts from the original clocks.
+
+To reproduce, use the native LeRobot environment and the retained native feed smoke
+run-04 folder as the reference. Choose a fresh output directory. Use the core or native
+environment for the offline reader.
+
+```sh
+python -m kedalion.lerobot_adapters.native_load_deadlines --reference "$REFERENCE_RUN_04" --out "$CAPTURE"
+python -m kedalion.lerobot_adapters.native_load_deadlines --verify --out "$CAPTURE"
+```

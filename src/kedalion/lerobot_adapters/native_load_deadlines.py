@@ -22,6 +22,15 @@ from kedalion.sim.native_feed_smoke import CAMERAS, FACTORY, KEYS
 
 WEIGHTS = "d406737031c027fb493dd0a3e1979181157afd985d84573b4a6fd925f2a0ec71"
 REFERENCE_RECEIPT = "e62852fc0099ac6a4a4d4697739ca7b5781a8c6aa1226c0aa552969df87be7d7"
+PROCESSOR_TENSORS = "3219ea42bc6ef951e23a7cebb3b81117bd54807c7fc258d771d25b12e4afb089"
+CHECKPOINT_PINS = {
+    "config.json": "41165a604525375372f907032a65ea45c12b774632013ea103c267c97faa1bae",
+    "model.safetensors": WEIGHTS,
+    "policy_postprocessor.json": "9c8da2f0ad41ad3b2accbb31584805b81ecc1d7959eb70e756ce523cb9245132",
+    "policy_postprocessor_step_0_unnormalizer_processor.safetensors": PROCESSOR_TENSORS,
+    "policy_preprocessor.json": "067e7462c57596ef0b0df22e6b7785b56ee448bf7c7c28c70d734df5d11cdfb7",
+    "policy_preprocessor_step_3_normalizer_processor.safetensors": PROCESSOR_TENSORS,
+}
 FPS = 30
 TICKS = 120
 NS = 1_000_000_000
@@ -218,6 +227,21 @@ def _receive(d, deliveries, *, drained):
     )
 
 
+def _check_ready(ready, device, checkpoint_digest):
+    fs = ready["runtime_features"]
+    shapes = {row["key"]: row["shape"] for row in fs["cameras_chw"]}
+    if (
+        ready["checkpoint_sha256"] != checkpoint_digest
+        or ready["n_action_steps"] != 25
+        or ready["parameter_devices"] not in ([device], [device + ":0"])
+        or fs["action_names"] != list(KEYS)
+        or fs["state_shape"] != [12]
+        or len(fs["cameras_chw"]) != len(CAMERAS)
+        or shapes != {"observation.images." + c: [3, 480, 640] for c in CAMERAS}
+    ):
+        raise ValueError("worker model, device, or feature declaration differs")
+
+
 def _cell(root, checkpoint, out, device, recording):
     import numpy as np
     import pyarrow.parquet as pq
@@ -282,17 +306,7 @@ def _cell(root, checkpoint, out, device, recording):
         ready = link.wait_ready(120)
         phases["ready_ns"] = now()
         _save(out / "ready.json", ready)
-        fs = ready["runtime_features"]
-        shapes = {row["key"]: row["shape"] for row in fs["cameras_chw"]}
-        if (
-            ready["checkpoint_sha256"] != WEIGHTS
-            or ready["n_action_steps"] != 25
-            or {d.split(":")[0] for d in ready["parameter_devices"]} != {device}
-            or fs["action_names"] != list(KEYS)
-            or fs["state_shape"] != [12]
-            or shapes != {"observation.images." + c: [3, 480, 640] for c in CAMERAS}
-        ):
-            raise ValueError("worker model, device, or feature declaration differs")
+        _check_ready(ready, device, WEIGHTS)
         if recording:
             dataset = _dataset(ds_args, rig, config)
         with patch.object(image_writer, "write_image", observed_write):
@@ -410,6 +424,34 @@ def run(reference, out):
     return int(any(row["status"] == "failed" for row in results))
 
 
+def _check_phases(phases, ticks, writes, deliveries, recording):
+    names = [
+        "spawn_start_ns",
+        "ready_ns",
+        "last_tick_return_ns",
+        "policy_drain_end_ns",
+        "writer_drain_end_ns",
+    ]
+    if recording:
+        names += ["encode_start_ns", "save_end_ns", "finalize_end_ns"]
+    if set(phases) != set(names) or any(
+        type(phases[k]) is not int or phases[k] <= 0 for k in names
+    ):
+        raise ValueError("missing or invalid phase timestamp")
+    times = [phases[k] for k in names]
+    if (
+        times != sorted(times)
+        or phases["ready_ns"] > ticks[0]["scheduled_ns"]
+        or phases["last_tick_return_ns"] != ticks[-1]["done_ns"]
+        or any(w["end_ns"] > phases["writer_drain_end_ns"] for w in writes)
+        or any(d["received_ns"] > phases["policy_drain_end_ns"] for d in deliveries)
+        or any(
+            (d["received_ns"] > phases["last_tick_return_ns"]) != d["drained"] for d in deliveries
+        )
+    ):
+        raise ValueError("phase ordering differs from capture evidence")
+
+
 def verify(out):
     """Recompute each cell from its retained observations and check the file inventory."""
 
@@ -427,6 +469,9 @@ def verify(out):
     }:
         raise ValueError("result inventory differs")
     env = read(out / "environment.json")
+    pins = {p.name: _digest(p) for p in (out / "checkpoint").iterdir() if p.is_file()}
+    if pins != CHECKPOINT_PINS or env["checkpoint_sha256"] != pins or env["mps_fallback"] != "0":
+        raise ValueError("fixture identity or MPS fallback setting differs")
     plan = [("cpu", False), ("cpu", True), ("mps", True), ("mps", False)]
     plan += plan[::-1]
     rows = read(out / "results.json")
@@ -447,12 +492,12 @@ def verify(out):
             continue
         if row["status"] != "observed" or not env["device_available"][device]:
             raise ValueError("unexpected cell outcome")
-        summary = measurement_summary(
-            read(cell / "ticks.json"),
-            read(cell / "writes.json"),
-            read(cell / "deliveries.json"),
-            recording=recording,
-        )
+        ticks = read(cell / "ticks.json")
+        writes = read(cell / "writes.json")
+        deliveries = read(cell / "deliveries.json")
+        _check_ready(read(cell / "ready.json"), device, pins["model.safetensors"])
+        _check_phases(read(cell / "phases.json"), ticks, writes, deliveries, recording)
+        summary = measurement_summary(ticks, writes, deliveries, recording=recording)
         if (
             summary["ticks"] != TICKS
             or summary != row["summary"]
