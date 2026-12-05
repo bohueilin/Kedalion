@@ -496,10 +496,10 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
         sources, raw = _replay_tick(tick, commits, header.blend)
         if selection.sources != sources:
             raise ValueError(f"queue sources differ at tick {tick}")
-        if writer_failed and tick == final.tick:
+        final_writer_failed = writer_failed and tick == final.tick
+        if final_writer_failed and premark_failure and terminal is None:
             if (
-                not premark_failure
-                or final.failed_read_refill is None
+                final.failed_read_refill is None
                 or type(row.get("t_bus_read_start")) is not int
                 or type(row.get("t_bus_read_end")) is not int
                 or not 0 <= row["t_bus_read_start"] <= row["t_bus_read_end"]
@@ -513,9 +513,23 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
             ):
                 raise ValueError("terminal writer failure contradicts retained observation")
             continue
-        if terminal is None and "TORQUE_RELEASE_UNCONFIRMED" in row.get("flags", []):
+        if terminal is None and (
+            final_writer_failed or "TORQUE_RELEASE_UNCONFIRMED" in row.get("flags", [])
+        ):
             flags = row["flags"]
             off = [f for f in flags if f in {f"TORQUE_OFF_{state}" for state in TORQUE_OFF}]
+            callback_failed = (
+                row.get("release_confirmed") is False
+                and "TORQUE_RELEASE_UNCONFIRMED" in flags
+                and isinstance(row.get("release_error"), str)
+                and bool(row["release_error"])
+            )
+            callback_returned = (
+                final_writer_failed
+                and row.get("release_confirmed") is True
+                and "TORQUE_RELEASE_UNCONFIRMED" not in flags
+                and row.get("release_error") is None
+            )
             if not (
                 report_interruption
                 and header.sidecar_sha256
@@ -523,9 +537,13 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
                 and tick == final.tick
                 and selection.issue_outcome == "interrupted"
                 and len(off) == 1
-                and row.get("release_confirmed") is False
-                and isinstance(row.get("release_error"), str)
-                and row["release_error"]
+                and (callback_failed or callback_returned)
+                and "read_error" in row
+                and row["read_error"] is None
+                and isinstance(row.get("q_follower"), dict)
+                and type(row.get("t_bus_read_start")) is int
+                and type(row.get("t_bus_read_end")) is int
+                and 0 <= row["t_bus_read_start"] <= row["t_bus_read_end"]
                 and row.get("a_raw") == {}
                 and row.get("clamped") == []
                 and isinstance(row.get("selected_proposal"), dict)
@@ -541,6 +559,8 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
                 raw,
                 previous_target,
             )
+            if final_writer_failed:
+                continue
             disposition.update(
                 interrupted_tick=tick,
                 terminal_state=off[0].removeprefix("TORQUE_OFF_"),
@@ -556,6 +576,10 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
                 or ref["policy_chunk_seq"] != (sources[-1].commit_seq if sources else None)
             ):
                 raise ValueError("terminal proposal or feed marks disagree with replay")
+            if final_writer_failed:
+                if final.failed_read_refill is None:
+                    raise ValueError("terminal companion lacks its failed-read selection")
+                continue
             if terminal.get("release_confirmed"):
                 if selection.issue_outcome != "no_write":
                     raise ValueError("confirmed release disagrees with selection outcome")
@@ -611,6 +635,7 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
                 raise ValueError("terminal selection differs from queue")
         disposition.update(
             interrupted_tick=final.tick,
+            terminal_writer_failed=True,
             terminal_state=None,
             release_error=None,
             release_confirmed=None,

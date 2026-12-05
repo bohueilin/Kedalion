@@ -771,3 +771,80 @@ def test_ordinary_torque_off_state_bound_at_sample_time(
     final["t_state_sample_ns"] = final["t_bus_read_end"] - 1
     with pytest.raises(ValueError, match="sample"):
         replay()
+
+
+@pytest.mark.parametrize("failed_read", [False, True])
+@pytest.mark.parametrize("callback_raises", [False, True])
+def test_terminal_flush_raises_after_complete_line(
+    tmp_path, fake_bimanual, policy_fakes, failed_read, callback_raises
+):
+    from kedalion.bringup.chunk_provenance import report_chunk_replay, verify_chunk_bytes
+
+    path = tmp_path / "rollout.jsonl"
+    side = SidecarRobot(fake_bimanual, 30, 30, [])
+    side.open_sidecar(path, "rollout", 1)
+    stream = side._file
+
+    class LateFailure:
+        failed = False
+
+        def __getattr__(self, name):
+            return getattr(stream, name)
+
+        def flush(self):
+            stream.flush()
+            if not self.failed:
+                self.failed = True
+                raise OSError("late flush failure")
+
+    cut = False
+
+    def release(_state):
+        side._file = LateFailure()
+        if callback_raises:
+            raise ConnectionError("release failed")
+
+    robot, _, link, feed = session(
+        tmp_path, side, policy_fakes, release=release, estop_open=lambda: cut
+    )
+    side._clock = link.clock
+    run(feed, robot, 2)
+    cut = True
+    if failed_read:
+        fake_bimanual.obs_error = ConnectionError("lost bus")
+    with pytest.raises(OSError, match="release failed|late flush failure"):
+        feed.step(robot)
+    side.close_sidecar()
+    archive = tmp_path / "chunks.jsonl"
+    feed.write_chunk_log(archive, 1, slot_end="interrupted", planned_ticks=20, sidecar_path=path)
+    raw, chunks = path.read_bytes(), archive.read_bytes()
+    assert len(raw.splitlines()) == 3 + failed_read
+    assert json.loads(raw.splitlines()[-1])["release_confirmed"] is (not callback_raises)
+    with pytest.raises(ValueError):
+        verify_chunk_bytes(chunks, raw)
+    rebuilt, outcome = report_chunk_replay(chunks, raw)
+    assert list(rebuilt) == [0, 1]
+    assert outcome == dict(
+        status="interrupted",
+        interrupted_tick=2,
+        terminal_writer_failed=True,
+        terminal_state=None,
+        release_confirmed=None,
+        release_error=None,
+        goal_written=None,
+    )
+    header, *body = chunks.splitlines(keepends=True)
+    lines = raw.splitlines(keepends=True)
+    last = json.loads(lines[-1])
+    last["selected_proposal"] = {"forged.pos": 17}
+    contradictory = b"".join(lines[:-1]) + canonical_json_line(last)
+    rebound = canonical_json_line(
+        json.loads(header) | {"sidecar_sha256": sha256_hex(contradictory)}
+    )
+    with pytest.raises(ValueError):
+        report_chunk_replay(rebound + b"".join(body), contradictory)
+    for surplus in (b'{"tick":', canonical_json_line({"tick": 3})):
+        forged = raw + surplus
+        rebound = canonical_json_line(json.loads(header) | {"sidecar_sha256": sha256_hex(forged)})
+        with pytest.raises(ValueError):
+            report_chunk_replay(rebound + b"".join(body), forged)
