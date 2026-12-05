@@ -62,6 +62,8 @@ class TickSelection(_Closed):
     tick: NonNegativeInt
     sources: tuple[ActionSource, ...] = ()
     issue_outcome: Outcome = "interrupted"
+    failed_read_refill: bool | None = None
+    terminal_writer_failed: bool = False
 
 
 class _Header(BaseModel):
@@ -119,7 +121,12 @@ def write_chunk_log(
         ]
         body.extend(canonical_json_line({"kind": "delivery", **row}))
     for selection in selections:
-        body.extend(canonical_json_line({"kind": "tick", **asdict(selection)}))
+        row = asdict(selection)
+        if selection.failed_read_refill is None:
+            del row["failed_read_refill"]
+        if not selection.terminal_writer_failed:
+            del row["terminal_writer_failed"]
+        body.extend(canonical_json_line({"kind": "tick", **row}))
     header = {
         "kind": "header",
         "schema_id": "kedalion-chunk-provenance-v1",
@@ -157,6 +164,9 @@ def _read_rows(lines, kind, cls):
         # Older v1 writers retained the worker clock and the sidecar write boundary only.
         if cls is CapturedDelivery and isinstance(row, dict):
             row.setdefault("t_taken_ns", None)
+        if cls is TickSelection and isinstance(row, dict):
+            row.setdefault("failed_read_refill", None)
+            row.setdefault("terminal_writer_failed", False)
         if not isinstance(row, dict) or row.pop("kind", None) != kind or row.keys() != names:
             raise ValueError(f"malformed {kind} record")
         yield schema.validate_json(canonical_json_line(row), strict=True)
@@ -402,7 +412,23 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
     if header.sidecar_sha256 is not None and sha256_hex(sidecar_bytes) != header.sidecar_sha256:
         raise ValueError("rollout sidecar digest differs from the chunk archive")
     sidecar = _sidecar_ticks(sidecar_bytes, report_interruption=report_interruption)
-    if len(sidecar) != len(selections):
+    final = selections[-1]
+    writer_failed = final.terminal_writer_failed
+    missing_final = (
+        writer_failed and final.failed_read_refill is None and len(sidecar) + 1 == len(selections)
+    )
+    if any(s.terminal_writer_failed for s in selections[:-1]) or (
+        writer_failed
+        and not (
+            report_interruption
+            and header.sidecar_sha256
+            and header.slot_end == "interrupted"
+            and final.issue_outcome == "interrupted"
+            and final.tick == len(selections) - 1
+        )
+    ):
+        raise ValueError("invalid interrupted terminal writer evidence")
+    if len(sidecar) != len(selections) and not missing_final:
         raise ValueError("incomplete sidecar tick coverage")
     arrivals, next_commit = {}, 1
     previous_tick = -1
@@ -417,7 +443,8 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
     disposition = {"status": header.slot_end}
     in_flight = None
     previous_target = None
-    for tick, (selection, row) in enumerate(zip(selections, sidecar, strict=True)):
+    for tick, row in enumerate(sidecar):
+        selection = selections[tick]
         if (
             selection.tick != tick
             or not isinstance(row, dict)
@@ -454,6 +481,14 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
         premark_failure = row.get("flags") == ["READ_FAIL"] and "refill_requested" not in row
         if not premark_failure and type(requested) is not bool:
             raise ValueError(f"missing request evidence at tick {tick}")
+        if selection.failed_read_refill is not None:
+            if not (
+                premark_failure or terminal is not None or row.get("flags") == ["HOLD_FRAME_STALE"]
+            ):
+                raise ValueError("failed-read refill on an ordinary tick")
+            if requested is not None and requested is not selection.failed_read_refill:
+                raise ValueError("failed-read refill differs from sidecar")
+            requested = selection.failed_read_refill
         if requested:
             if in_flight is not None:
                 raise ValueError(f"second accepted request already in flight at tick {tick}")
@@ -461,6 +496,59 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
         sources, raw = _replay_tick(tick, commits, header.blend)
         if selection.sources != sources:
             raise ValueError(f"queue sources differ at tick {tick}")
+        if writer_failed and tick == final.tick:
+            if (
+                not premark_failure
+                or final.failed_read_refill is None
+                or type(row.get("t_bus_read_start")) is not int
+                or type(row.get("t_bus_read_end")) is not int
+                or not 0 <= row["t_bus_read_start"] <= row["t_bus_read_end"]
+                or row.get("clamped") != []
+                or row.get("a_raw") != {}
+                or row.get("a_clamped") != {}
+                or not isinstance(row.get("read_error"), str)
+                or not row["read_error"]
+                or row.get("q_follower") is not None
+                or any(k not in row or row[k] is not None for k in ("t_send_start", "t_send_end"))
+            ):
+                raise ValueError("terminal writer failure contradicts retained observation")
+            continue
+        if terminal is None and "TORQUE_RELEASE_UNCONFIRMED" in row.get("flags", []):
+            flags = row["flags"]
+            off = [f for f in flags if f in {f"TORQUE_OFF_{state}" for state in TORQUE_OFF}]
+            if not (
+                report_interruption
+                and header.sidecar_sha256
+                and header.slot_end == "interrupted"
+                and tick == final.tick
+                and selection.issue_outcome == "interrupted"
+                and len(off) == 1
+                and row.get("release_confirmed") is False
+                and isinstance(row.get("release_error"), str)
+                and row["release_error"]
+                and row.get("a_raw") == {}
+                and row.get("clamped") == []
+                and isinstance(row.get("selected_proposal"), dict)
+                and all(type(value) in (int, float) for value in row["selected_proposal"].values())
+                and row["selected_proposal"] == raw
+            ):
+                raise ValueError("invalid interrupted terminal release")
+            _check_guard(
+                row,
+                TickSelection(tick, selection.sources, "no_write"),
+                sources,
+                arrived is not None,
+                raw,
+                previous_target,
+            )
+            disposition.update(
+                interrupted_tick=tick,
+                terminal_state=off[0].removeprefix("TORQUE_OFF_"),
+                release_error=row["release_error"],
+                release_confirmed=False,
+                goal_written=False,
+            )
+            continue
         if terminal is not None:
             if (
                 terminal["selected_proposal"] != raw
@@ -501,4 +589,31 @@ def _verify(chunk_bytes, sidecar_bytes, *, report_interruption):
         ):
             raise ValueError(f"reconstructed a_raw differs at tick {tick}")
         rebuilt[tick] = raw
+    if writer_failed:
+        if missing_final:
+            arrived = arrivals.get(final.tick)
+            if arrived:
+                if (
+                    arrived.source_tick != in_flight
+                    or arrived.t_taken_ns is None
+                    or not (
+                        sidecar[arrived.source_tick]["t_bus_read_end"]
+                        <= arrived.t_start_ns
+                        <= arrived.t_end_ns
+                        <= arrived.t_taken_ns
+                    )
+                ):
+                    raise ValueError("unbound delivery on missing terminal observation")
+                if arrived.commit_seq is not None:
+                    commits.append(arrived)
+            sources, _ = _replay_tick(final.tick, commits, header.blend)
+            if sources != final.sources:
+                raise ValueError("terminal selection differs from queue")
+        disposition.update(
+            interrupted_tick=final.tick,
+            terminal_state=None,
+            release_error=None,
+            release_confirmed=None,
+            goal_written=None,
+        )
     return rebuilt, disposition

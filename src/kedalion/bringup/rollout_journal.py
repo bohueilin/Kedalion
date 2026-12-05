@@ -28,7 +28,7 @@ def journal_counts(rows):
                 or any(MARK in row and TERMINAL_MARK in row for row in rows)
             )
         )
-        or (not statuses and not terminals)
+        or (not statuses and not terminals and not any(STATE_EVIDENCE in row for row in rows))
         or any(s not in STATUSES for s in statuses)
     ):
         raise ValueError("invalid retained rollout journal status")
@@ -114,6 +114,34 @@ def terminal_state_evidence(terminal, connection):
     return "verified"
 
 
+def _ordinary_states(rows, connection):
+    for ordinal, row in enumerate(rows):
+        if "t_state_sample_ns" not in row:
+            continue  # Historical ordinary rows did not sample the state clock.
+        flags = row.get("flags") or []
+        stamp = row["t_state_sample_ns"]
+        read = row.get("t_bus_read_end")
+        next_read = rows[ordinal + 1].get("t_bus_read_start") if ordinal + 1 < len(rows) else None
+        if (
+            type(stamp) is not int
+            or type(read) is not int
+            or not 0 <= read <= stamp
+            or (next_read is not None and (type(next_read) is not int or next_read < stamp))
+            or not isinstance(flags, list)
+            or not all(isinstance(flag, str) for flag in flags)
+            or len([f for f in flags if f.startswith("TORQUE_OFF_")]) != 1
+            or not {
+                "TORQUE_OFF_IDLE",
+                "TORQUE_OFF_PARKED",
+                "TORQUE_OFF_E_STOP_ACTIVE",
+            }.intersection(flags)
+        ):
+            raise ValueError("ordinary torque-off has an invalid state sample")
+        row[STATE_EVIDENCE] = terminal_state_evidence(
+            {"t_terminal_ns": stamp, "flags": flags}, connection
+        )
+
+
 def normalize(rows, transitions, *, expected_episode=None, observed_through_ns=None):
     if any(
         MARK in row
@@ -124,7 +152,7 @@ def normalize(rows, transitions, *, expected_episode=None, observed_through_ns=N
         for row in rows
     ):
         raise ValueError("reserved HOLD resend marker in raw sidecar")
-    if not any("tick" not in r for r in rows):
+    if not any("tick" not in row or "t_state_sample_ns" in row for row in rows):
         return rows, None
     if not any(
         "tick" in r
@@ -137,6 +165,7 @@ def normalize(rows, transitions, *, expected_episode=None, observed_through_ns=N
         return rows, None
     observations = observation_rows([dict(row) for row in rows], allow_unknown_prior=True)
     connection = _states(transitions, observed_through_ns)
+    _ordinary_states(observations, connection)
     previous_goal = None
     extra = 0
     for ordinal, row in enumerate(observations):

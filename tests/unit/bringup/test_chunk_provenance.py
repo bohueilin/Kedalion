@@ -610,7 +610,7 @@ def test_torque_off_evidence_cannot_claim_a_completed_policy_write(
         verify_chunk_log(chunks, side)
 
 
-@pytest.mark.parametrize("unwritable_sidecar", [False, True])
+@pytest.mark.parametrize("unwritable_sidecar", [False, True, "failed_read"])
 def test_estop_release_read_failure_keeps_primary_error_and_disposition(
     tmp_path, fake_bimanual, policy_fakes, step_clock, unwritable_sidecar
 ):
@@ -625,6 +625,9 @@ def test_estop_release_read_failure_keeps_primary_error_and_disposition(
 
     def release(state):
         assert state is State.E_STOP_ACTIVE
+        if unwritable_sidecar == "failed_read":
+            side._file.close()
+            side._file = path.open("rb")
         fake_bimanual.left_arm.bus.sync_read("Torque_Enable", normalize=False)
 
     robot, supervisor, link, feed = session(
@@ -638,7 +641,9 @@ def test_estop_release_read_failure_keeps_primary_error_and_disposition(
     before = list(fake_bimanual.sent)
     cut = True
     fake_bimanual.left_arm.bus.fail = True
-    if unwritable_sidecar:
+    if unwritable_sidecar == "failed_read":
+        fake_bimanual.obs_error = ConnectionError("fixture bus loss")
+    if unwritable_sidecar is True:
         side._file.close()
         side._file = path.open("rb")  # fail terminal write, retaining earlier successful records
     with pytest.raises(ConnectionError, match="no status packet") as exc:
@@ -653,12 +658,116 @@ def test_estop_release_read_failure_keeps_primary_error_and_disposition(
     assert rest[-1]["issue_outcome"] == "interrupted" and rest[-1]["sources"]
     with pytest.raises(ValueError):
         verify_chunk_log(chunks, path)
+    from kedalion.bringup.chunk_provenance import report_chunk_replay
+
+    rebuilt, end = report_chunk_replay(chunks.read_bytes(), path.read_bytes())
+    assert list(rebuilt) == [0, 1]
+    assert end["interrupted_tick"] == 2
+    assert end["terminal_state"] == (None if unwritable_sidecar else "E_STOP_ACTIVE")
+    assert end["release_confirmed"] is (None if unwritable_sidecar else False)
+    assert end["goal_written"] is (None if unwritable_sidecar else False)
     rows = read_lines(path)
     if unwritable_sidecar:
-        assert len(rows) == 2 and any("UnsupportedOperation" in s for s in exc.value.__notes__)
+        assert len(rows) == (3 if unwritable_sidecar == "failed_read" else 2)
+        assert any("UnsupportedOperation" in s for s in exc.value.__notes__)
+        if unwritable_sidecar == "failed_read":
+            assert rows[-1]["flags"] == ["READ_FAIL"]
+        for removed in (0, 1):
+            shortened = b"".join(canonical_json_line(r) for i, r in enumerate(rows) if i != removed)
+            forged = canonical_json_line(header | {"sidecar_sha256": sha256_hex(shortened)})
+            forged += b"".join(canonical_json_line(r) for r in rest)
+            with pytest.raises(ValueError):
+                report_chunk_replay(forged, shortened)
+        rest[-2]["terminal_writer_failed"] = True
+        forged_body = b"".join(canonical_json_line(r) for r in rest)
+        forged = (
+            canonical_json_line(header | {"body_sha256": sha256_hex(forged_body)}) + forged_body
+        )
+        with pytest.raises(ValueError, match="writer"):
+            report_chunk_replay(forged, path.read_bytes())
     else:
         terminal = rows[-1]
         assert terminal["selected_proposal"] == probe[2]
         assert terminal["tick"] == 2 and not terminal["a_raw"] and not terminal["a_clamped"]
         assert set(terminal["flags"]) == {"TORQUE_OFF_E_STOP_ACTIVE", "TORQUE_RELEASE_UNCONFIRMED"}
         assert terminal["t_send_start"] is terminal["t_send_end"] is None
+
+
+def test_failed_bus_read_refill_matches_delivery_to_actual_sender(
+    tmp_path, fake_bimanual, policy_fakes
+):
+    from kedalion.bringup.chunk_provenance import verify_chunk_log
+
+    side = SidecarRobot(fake_bimanual, 30, 30, [])
+    path = tmp_path / "rollout.jsonl"
+    side.open_sidecar(path, "rollout", 1)
+    robot, _, link, feed = session(tmp_path, side, policy_fakes)
+    side._clock = link.clock
+    feed.step(robot, probe=chunk([0.1] * 3))
+    link.clock.tick()
+    fake_bimanual.obs_error = ConnectionError("fixture bus loss")
+    first, second = run(feed, robot, 2)
+    assert first.requested and second.arrived == 1
+    side.close_sidecar()
+    archive = tmp_path / "chunks.jsonl"
+    feed.write_chunk_log(
+        archive, 1, slot_end="supervisor_stopped", planned_ticks=20, sidecar_path=path
+    )
+    assert verify_chunk_log(archive, path)[2] == {}
+    header, *body = read_lines(archive)
+    delivery = next(row for row in body if row["kind"] == "delivery" and row["arrival_tick"] == 2)
+    delivery["source_tick"] = 0
+    payload = b"".join(canonical_json_line(row) for row in body)
+    archive.write_bytes(
+        canonical_json_line(header | {"body_sha256": sha256_hex(payload)}) + payload
+    )
+    with pytest.raises(ValueError, match="in-flight request"):
+        verify_chunk_log(archive, path)
+
+
+def test_ordinary_torque_off_state_bound_at_sample_time(
+    tmp_path, fake_bimanual, policy_fakes, monkeypatch
+):
+    from functools import partial
+
+    from kedalion.bringup.rollout_journal import normalize
+    from kedalion.bringup.slot_custody import _artifact
+    from kedalion.safety.machine import SupervisorMachine
+    from tests.unit.bringup import test_policy_feed
+
+    path = tmp_path / "rollout_000001.jsonl"
+    side = SidecarRobot(fake_bimanual, 30, 30, [], clock=lambda: 0)
+    monkeypatch.setattr(
+        test_policy_feed,
+        "SupervisorMachine",
+        partial(SupervisorMachine, mono_ns=side.capture_time_ns),
+    )
+    side.open_sidecar(path, "rollout", 1)
+    cut = False
+    robot, supervisor, link, feed = session(tmp_path, side, policy_fakes, estop_open=lambda: cut)
+    side._clock = link.clock
+    run(feed, robot, 2)
+    cut = True
+    run(feed, robot, 1)
+    side.close_sidecar()
+    rows = read_lines(path)
+    final = rows[-1]
+    assert final["flags"] == ["TORQUE_OFF_E_STOP_ACTIVE"]
+    transitions = tmp_path / "transitions.jsonl"
+    capture = _artifact(transitions, "transitions", side, None, supervisor)
+    chain = transitions.read_bytes()
+
+    def replay():
+        return normalize(rows, chain, observed_through_ns=capture["observed_through_ns"])[0][-1]
+
+    assert replay()["terminal_state_evidence"] == "verified"
+    assert normalize(rows, None)[0][-1]["terminal_state_evidence"] == "no_transition_source"
+    stamp = final.pop("t_state_sample_ns")
+    assert "terminal_state_evidence" not in replay()
+    final["t_state_sample_ns"] = stamp
+    final["flags"] = ["TORQUE_OFF_PARKED"]
+    with pytest.raises(ValueError, match="state differs"):
+        replay()
+    final["t_state_sample_ns"] = final["t_bus_read_end"] - 1
+    with pytest.raises(ValueError, match="sample"):
+        replay()

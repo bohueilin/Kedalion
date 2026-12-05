@@ -260,6 +260,10 @@ class PolicyFeed:
             requested = self.link.request(tick, self.payload(obs), stall_s, probe=probe)
             if requested and self._first_request is None:
                 self._first_request = tick
+        if getattr(sidecar, "last_tick", None) is not previous_row and (
+            sidecar.last_tick.get("flags") == ["READ_FAIL"]
+        ):
+            selection.failed_read_refill = requested
         mark = getattr(robot, "mark", None)  # F-05: the tick's timing class, report-only
         if mark is not None:
             mark(
@@ -269,10 +273,14 @@ class PolicyFeed:
                 # Queue revision selected for this tick, including any temporal blend.
                 policy_chunk_seq=self.queue.commits if action is not None else None,
             )
-        if action is None:
-            robot.hold_tick()
-        else:
-            robot.send_action(action)
+        try:
+            if action is None:
+                robot.hold_tick()
+            else:
+                robot.send_action(action)
+        except BaseException:
+            selection.terminal_writer_failed = getattr(sidecar, "terminal_writer_failed", False)
+            raise
         arrived = None if delivery is None else delivery.tick
         last = getattr(sidecar, "last_tick", None)
         selection.issue_outcome = issue_outcome(last if last is not previous_row else None)

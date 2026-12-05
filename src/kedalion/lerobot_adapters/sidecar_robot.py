@@ -115,6 +115,7 @@ class SidecarRobot:
         self._cam_seq: dict[str, int] = {}
         self._hash_runs: dict[str, tuple[str | None, int]] = {}
         self._camera_freezes: dict[str, tuple] = {}
+        self.terminal_writer_failed = False
         self.last_tick: dict[str, Any] | None = None
         self.telemetry_log: list[tuple[int, dict[str, Any]]] = []
         self._poll_attempted = False
@@ -345,6 +346,7 @@ class SidecarRobot:
         return reading
 
     def get_observation(self) -> dict[str, Any]:
+        self.terminal_writer_failed = False
         self._failed_read_marks = None
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
         self._tick_packet_errors = {}
@@ -437,8 +439,14 @@ class SidecarRobot:
             "read_retry_count": dict(self._tick_retries if read_retries is None else read_retries),
         }
         if self._file is not None:
-            self._file.write(canonical_json_bytes(tick) + b"\n")
-            self._file.flush()
+            try:
+                self._file.write(canonical_json_bytes(tick) + b"\n")
+                self._file.flush()
+            except Exception:
+                self.terminal_writer_failed = "release_confirmed" in tick and any(
+                    f.startswith("TORQUE_OFF_") for f in flags
+                )
+                raise
         self.last_tick = tick
         self._tick += 1
         self._pending, self._note_raw, self._note_flags = {}, None, []

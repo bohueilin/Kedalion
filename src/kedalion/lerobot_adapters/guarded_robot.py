@@ -360,6 +360,12 @@ class GuardedRobot:
             if self.hold_reason is None and state not in STREAMING and self._supervisor.reactions:
                 self.hold_reason = self._supervisor.reactions[-1]["reason"].split(":")[0]
         if state is not None and state in TORQUE_OFF:
+            sample_clock = getattr(self.inner, "capture_time_ns", None)
+            state_stamp = (
+                sample_clock()
+                if sample_clock and getattr(self.inner, "pending_tick", None)
+                else None
+            )
             release_error = None
             released_now = False
             try:
@@ -376,6 +382,8 @@ class GuardedRobot:
                     if hasattr(self.inner, "finish_without_action"):
                         try:
                             fields = {"selected_proposal": dict(proposed or {})}
+                            if state_stamp is not None:
+                                fields["t_state_sample_ns"] = state_stamp
                             if released_now or release_error is not None:
                                 fields["release_confirmed"] = released_now
                             if release_error is not None:
