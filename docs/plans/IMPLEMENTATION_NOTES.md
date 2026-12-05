@@ -6404,3 +6404,24 @@ The primary grid episodes met 7,200 of 7,200 start and submission opportunities 
 10,800 of 10,800 PNG writes by their deadlines. All eight stock cases are retained, with
 only two meeting the baseline drift criterion. The fixed-grid result is a basis for a
 repeat under the original drift condition. See the pacing protocol and current state.
+
+## December 4 · preserve saved data and verify controlled pacing
+
+On unconfirmed exit, the existing file-only path closes data writers and saved metadata
+without saving pending frames or flushing deferred encodes. Installed LeRobot reopens
+the committed image and AV1 data. Three fake-device self-test paths attempt
+their cleanup even when policy teardown raises. A bounded worker wait and a readable file
+are separate evidence from a physical stop.
+
+Portable replay handles a good observation followed by release failure and retains the
+valid prefix when a terminal write raises, including a surviving complete line. A lost
+terminal write leaves the final goal outcome unknown. Refill sender evidence survives an
+observation failure. Declared timing contradictions name the slot. Invalid post-attempt
+evidence leaves a typed consumed attempt and a diagnostic export. The portable verifier
+checks the staged bytes before the bundle becomes available at its local destination.
+
+The original 32-episode pacing decision remains in its protocol. Its frozen clock replay
+reproduced every observed start under each episode's own rule. The new 12-episode
+comparison separately qualifies natural and forced task timer states and compares
+ordinary and time-constraint grids with writing. Both missed at least one defined component
+criterion. [Controlled recorder protocol and results](../protocols/recorder-controlled-repeat.md)

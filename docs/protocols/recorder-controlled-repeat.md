@@ -58,3 +58,21 @@ counterfactual is interpretable only after its own-rule replay reproduces the co
 observed start vector of each episode. This is a model of the effect of moving the wake
 target on held work, delay and loop overhead. It does not model how changing a sleep
 request or scheduling policy changes the kernel's effective wake offset.
+
+## Observed decision
+
+All twelve enrolled episodes completed, the forced condition qualified in both blocks,
+and the recorded rows and video counts agreed in every episode. The 30-second forced
+stock positives started 788 and 787 of 900. Each grid configuration started 3,600 of
+3,600 slots and had no late submissions. Ordinary-thread interval p99 under the forced
+timer condition was 42.39–42.40 ms and start lateness p99 was 9.07–9.08 ms. The
+time-constraint grid's interval p99 was 33.41–33.42 ms across its four episodes. Three
+of its 10,800 PNG writes missed deadline. All three belonged to one frame in a natural
+episode. They began within 0.87 ms of submission and returned after 62.29–63.03 ms.
+The timing identifies the image-write interval that needs investigation. The image
+encoder, filesystem and worker thread can each contribute time inside that interval.
+
+Neither grid configuration met all component criteria. The control thread's improved
+wake precision supports further diagnosis of the writer rather than a recorder change.
+One development test overlapped approximately four seconds of the first natural-stock
+capture. The episode remains included and the forced positive controls ran afterward.

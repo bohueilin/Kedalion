@@ -2,6 +2,26 @@
 
 Kedalion asks whether a policy trained from demonstrations can hand over and dock a lightweight object on a particular supervised bench, and whether a second analyst can reconstruct the conclusion. It uses two SO-ARM101 leader–follower pairs, ACT action chunks, a Mac mini M4 Pro and LeRobot 0.6.1. An operator collects demonstrations, reviewers admit episodes, a frozen rule selects the checkpoint, and the planned blinded grading procedure scores recorded slots against the preregistered rubric. The first comparison is a same-checkpoint A/A pilot followed by Stage A. [Design §§3.5–3.10](2026-11-03-manipulation-lab-design.md)
 
+## December 4 · controlled recorder and interruption follow-up
+
+The controlled recorder comparison completed 12 episodes with the declared timer
+conditions observed. In the two forced stock runs, 788 and 787 of 900 starts arrived.
+Both grid configurations started all 3,600 slots across four episodes each. The ordinary
+grid exceeded the 40 ms p99 period limit in both forced runs (42.39 and 42.40 ms). The
+time-constraint grid's worst episode p99 interval was 33.42 ms. Three image writes at
+one natural-condition tick missed their deadlines, so neither configuration met the
+preregistered component criteria. All saved frames decoded. The next software question is
+where the coincident image-worker delay occurred and how to measure its effect on backlog
+and acquisition separately. [Controlled recorder protocol](../protocols/recorder-controlled-repeat.md)
+
+Device-free regressions with LeRobot 0.6.1 show that unconfirmed shutdown closes committed
+Parquet data and metadata. A native test reopened every previously saved AV1 frame with
+pending frames excluded. Interrupted replay now covers a successful observation followed
+by release failure, and a terminal writer failure can retain the verified prefix with an
+unknown disposition. Failed-read refills retain sender evidence. A consumed attempt with
+invalid evidence pauses the frozen evaluation block and retains a diagnostic export path.
+[Shutdown](../protocols/shutdown-confirmation.md) · [Portable execution evidence](../protocols/slot-execution-custody.md)
+
 ## December 1 · paired recorder pacing and interrupted replay
 
 In the 30-second paired comparison, the fixed-grid arm started all 900 observations in each
