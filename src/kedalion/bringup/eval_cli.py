@@ -18,6 +18,7 @@ import argparse
 import dataclasses
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -162,6 +163,7 @@ def _reserve_attempt(
     }
     if custody is not None:
         reservation["execution_custody"] = custody
+        reservation["execution_timing_version"] = 1
     if getattr(args, "observe_clock", False):
         reservation["clock_observation_requested"] = True
         reservation["clock_observation_id"] = uuid.uuid4().hex
@@ -173,6 +175,9 @@ def _reserve_attempt(
             status = json.loads(path.read_bytes()).get("status", "unreadable")
         except (OSError, ValueError, AttributeError):
             status = "unreadable"
+        if status == "EVIDENCE_INVALID":
+            print(f"NOT ARMED slot {slot['order']:03d} consumed; see {path}")
+            return None
         print(
             f"NOT ARMED slot {slot['order']:03d} has an unresolved prior attempt (status "
             f"{status}); no automatic replay"
@@ -184,13 +189,16 @@ def _reserve_attempt(
 def _resolve_attempt(path: Path, **outcome: object) -> None:
     """Record how the reserved attempt ended; the file is replaced atomically, never removed."""
     payload = json.loads(path.read_bytes()) | outcome | {"resolved_at_utc": utc_now()}
-    if "execution_custody" in payload:
+    if "execution_custody" in payload and "execution_receipt_sha256" not in payload:
         from kedalion.bringup.slot_custody import receipt_pin
 
         payload["execution_receipt_sha256"] = receipt_pin(
             path, payload["execution_custody"], payload["session_id"], payload["slot"]
         )
-    if payload.get("clock_observation_requested") is True:
+    if (
+        payload.get("clock_observation_requested") is True
+        and "clock_observation_sha256" not in payload
+    ):
         from kedalion.bringup.slot_clock import receipt_digest
 
         payload["clock_observation_sha256"] = receipt_digest(
@@ -303,20 +311,44 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         raise
     _resolve_attempt(attempt, status="RETURNED", exit_code=code)
     receipt_pin = json.loads(attempt.read_bytes())["execution_receipt_sha256"]
-    record = rollout_record(
-        root,
-        slot,
-        assigned["sha256"],
-        args.session_id,
-        started,
-        code,
-        sidecar,
-        transition_capture=read_transition_capture(attempt, slot["order"], receipt_pin),
-    )
-    record["execution_receipt_sha256"] = receipt_pin
-    packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
-    if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
-        raise ValueError("captured provenance differs from the launch authorization/session")
+    stage = "rollout_validation"
+    try:
+        record = rollout_record(
+            root,
+            slot,
+            assigned["sha256"],
+            args.session_id,
+            started,
+            code,
+            sidecar,
+            transition_capture=read_transition_capture(attempt, slot["order"], receipt_pin),
+        )
+        record["execution_receipt_sha256"] = receipt_pin
+        stage = "provenance_validation"
+        packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
+        if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
+            raise ValueError("captured provenance differs from the launch authorization/session")
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
+        _resolve_attempt(
+            attempt, status="EVIDENCE_INVALID", error=type(error).__name__, stage=stage
+        )
+        print(f"slot {slot['order']:03d} consumed; {stage} failed: {error}")
+        print(f"Attempt retained at {attempt}. The frozen block is paused.")
+        print(
+            shlex.join(
+                [
+                    "python",
+                    "-m",
+                    "kedalion.bringup.execution_bundle",
+                    "export-attempt",
+                    str(evidence),
+                    str(slot["order"]),
+                    str(session.parent),
+                    str(evidence.parent / f"{evidence.name}-slot_{slot['order']:03d}-export"),
+                ]
+            )
+        )
+        return 2
     _write(evidence / "logs" / f"slot_{slot['order']:03d}.provenance.json", packet)
     write_rollout_record(evidence, record)
     print(f"slot {slot['order']:03d} finished with exit code {code}")

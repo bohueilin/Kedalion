@@ -136,6 +136,7 @@ def test_supplementary_bundle_verifier_recovers_all_declared_slots_and_legacy_ab
         **blocks,
     )
     report = eb.verify_execution_bundle(bundle)
+    assert report["status"] == "partial"
     assert len(report["slots"]) == 70
     assert all(slot["custody"] == "receipt_unavailable" for slot in report["slots"])
     (bundle / "execution/index.json").unlink()
@@ -527,4 +528,71 @@ def test_historical_no_custody_metadata_remains_readable_without_new_scope_or_ou
     (evidence / "rollouts/slot_007.json").write_bytes(canonical_json_line(base | {"order": 7}))
     dest = tmp_path / "export"
     pin = eb.export_attempt(evidence, 7, tmp_path / "sessions", dest)
-    assert eb.verify_attempt(dest, pin)["custody"] == "legacy"
+    report = eb.verify_attempt(dest, pin)
+    assert (report["custody"], report["status"]) == ("legacy", "partial")
+    assert eb.main(["verify-attempt", str(dest), pin]) == 2
+    (evidence / "rollouts/slot_007.json").write_bytes(
+        canonical_json_line(base | {"order": 7, "transitions_observed_through_ns": 123})
+    )
+    assert (
+        eb.main(["export-attempt", str(evidence), "7", str(tmp_path), str(tmp_path / "bad")]) == 1
+    )
+
+
+@pytest.mark.parametrize("change", ["extra_observation", "removed_observation"])
+def test_resealed_launcher_projection_must_equal_retained_source(tmp_path, change):
+    import json
+
+    from kedalion.bringup import execution_bundle as eb
+    from kedalion.bringup.eval_bundle import rollout_timing, timing_observations
+
+    evidence, session, paths = attempt(tmp_path)
+    launcher = evidence / "rollouts/slot_007.json"
+    record = json.loads(launcher.read_bytes())
+    ticks = [json.loads(line) for line in paths["rollout"].read_bytes().splitlines()]
+    observations = timing_observations(ticks)
+    if change == "extra_observation":
+        observations.append(observations[-1])
+    else:
+        observations.pop()
+    record.update(
+        timing_source="OBSERVED",
+        timing_observations=observations,
+        timing=rollout_timing(observations),
+    )
+    launcher.write_bytes(canonical_json_line(record))
+    out = tmp_path / "export"
+    pin = eb.export_attempt(evidence, 7, session.parent, out)
+    with pytest.raises(ValueError, match="timing observations differ"):
+        eb.verify_attempt(out, pin)
+
+
+def test_publisher_checks_final_projection_before_creating_destination(
+    evaluation_root,  # noqa: F811
+    monkeypatch,
+):
+    from kedalion.bringup import eval_bundle
+    from tests.unit.bringup.test_eval_bundle import THRESHOLDS, evaluated_blocks, frozen_spec
+
+    blocks, ics = evaluated_blocks(evaluation_root)
+    write = eval_bundle._write_jsonl
+
+    def change_projection(path, rows):
+        if path.name == "rollout_timing.jsonl":
+            rows = [dict(row) for row in rows]
+            rows[0].pop("execution_receipt_sha256")
+        write(path, rows)
+
+    monkeypatch.setattr(eval_bundle, "_write_jsonl", change_projection)
+    out = evaluation_root / "sealed"
+    with pytest.raises(ValueError, match="evaluation/slot_000: bundle timing differs"):
+        eval_bundle.write_eval_bundle(
+            out,
+            session_id="fixture",
+            spec_path=frozen_spec(evaluation_root, ics),
+            thresholds=THRESHOLDS,
+            sessions_dir=evaluation_root / "sessions",
+            **blocks,
+        )
+    assert not out.exists()
+    assert not out.with_suffix(".decision.json").exists()

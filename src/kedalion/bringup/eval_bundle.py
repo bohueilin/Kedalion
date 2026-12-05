@@ -176,6 +176,11 @@ def _journal_observations(raw, transitions, sidecar_name, observed_through_ns=No
     )
     if journal and (match is None or sidecar_name != f"rollout_{expected_episode:06d}.jsonl"):
         raise ValueError("sparse journal needs its rollout sidecar identity")
+    return normalized_timing_observations(rows, journal), journal
+
+
+def normalized_timing_observations(rows, journal):
+    """Project normalized source rows into the timing observations written by the launcher."""
     observations = timing_observations(rows)
     if journal:
         for row, obs in zip(rows, observations, strict=True):
@@ -186,7 +191,7 @@ def _journal_observations(raw, transitions, sidecar_name, observed_through_ns=No
             ):
                 if marker in row:
                     obs[marker] = row[marker]
-    return observations, journal
+    return observations
 
 
 def timing_failures(
@@ -227,8 +232,7 @@ def timing_failures(
                     allowed_state_sources.add("insufficient_transition_coverage")
             for obs in observations:
                 if rollout_journal.STATE_EVIDENCE in obs and (
-                    rollout_journal.TERMINAL_MARK not in obs
-                    or obs[rollout_journal.STATE_EVIDENCE] not in allowed_state_sources
+                    obs[rollout_journal.STATE_EVIDENCE] not in allowed_state_sources
                 ):
                     return ["terminal state evidence conflicts with transition source"]
             if journal["unverified"].get("no_transition_source"):
@@ -346,10 +350,10 @@ def rollout_record(
     rate = clamped_ticks / streaming if streaming else None
     cfg = EpisodeQAConfig.from_yaml(Path(root) / "configs/gates/episode_qa.yaml")
     transitions = Path(sidecar).parent.parent / "transitions" / Path(sidecar).name
-    admitted = transition_capture is None or transition_capture["status"] == "observed"
+    admitted = transition_capture is not None and transition_capture["status"] == "observed"
     edge_bytes = transitions.read_bytes() if admitted and transitions.is_file() else None
     horizon = None
-    if admitted and transition_capture is not None:
+    if admitted:
         if (
             edge_bytes is None
             or transition_capture["sha256"] != sha256_hex(edge_bytes)
@@ -611,6 +615,14 @@ def _timing_provenance(record: Mapping[str, Any]) -> dict[str, Any]:
     return {"timing_source": source, "timing_observations": None}
 
 
+def timing_projection(record):
+    return (
+        {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
+        | _timing_provenance(record)
+        | {"execution_receipt_sha256": record.get("execution_receipt_sha256")}
+    )
+
+
 def _observed_sidecar(record: Mapping[str, Any], sessions_dir: Path) -> bytes | None:
     """Locate the launcher's source using the hardware session id and rollout filename."""
     if record.get("timing_source") not in ("OBSERVED", rollout_journal.SOURCE):
@@ -692,57 +704,55 @@ def write_eval_bundle(
                 raise ValueError(f"{label}: timing source unreadable: {error}") from error
             if timing:
                 raise ValueError(f"{label}: timing: {timing[0]}")
-            timing_rows.append(
-                {"block": block, "order": slot["order"]}
-                | {key: record.get(key) for key in ("sidecar", "sidecar_sha256", "timing")}
-                | _timing_provenance(record)
-            )
+            timing_rows.append({"block": block, "order": slot["order"]} | timing_projection(record))
     rollouts = rollout_rows(evidence_dir, grades_path, spec)
     aa_block = aa_rows(aa_evidence_dir, aa_grades_path)
     packets = _provenance_packets(evidence_dir, aa_evidence_dir)
-    bundle_dir = Path(bundle_dir)
-    from kedalion.bringup.execution_bundle import start_bundle_with_execution
+    from kedalion.bringup.execution_bundle import staged_bundle_with_execution
 
-    execution = start_bundle_with_execution(
-        bundle_dir, {"evaluation": Path(evidence_dir), "aa": Path(aa_evidence_dir)}, sessions_dir
-    )
-    session = {
-        "kind": "EVAL_ROLLOUT",
-        "session_id": session_id,
-        "spec_digest": spec.digest(),
-        "gate_thresholds_digest": thresholds.digest(),
-        "grading_layout": {"version": GRADING_LAYOUT_VERSION, "blocks": statuses},
-    }
-    (bundle_dir / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
-    retained = [
-        execution,
-        *_retain_grading(bundle_dir, "evaluation", evidence_dir, grades_path),
-        *_retain_grading(bundle_dir, "aa", aa_evidence_dir, aa_grades_path),
-    ]
-    (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(spec))
-    _write_jsonl(bundle_dir / "rollouts.jsonl", rollouts)
-    _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
-    _write_jsonl(  # F-05: report-only; not a POST_SESSION_FILES input, sealed with the bundle
-        bundle_dir / "rollout_timing.jsonl",
-        timing_rows,
-    )
-    spec_sha256 = sha256_hex(Path(spec_path).read_bytes())
-    steps = [
-        {"step": "input", "block": "spec", "file": Path(spec_path).name, "sha256": spec_sha256},
-        *_inputs(evidence_dir, grades_path, "evaluation"),
-        *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
-        *retained,
-    ]
-    result = seal_hardware_bundle(
-        bundle_dir, lambda d: evaluate_post_session(d, thresholds).to_json_dict(), steps, packets
-    )
-    decision = build_decision_record(
-        spec,
-        evaluate_post_session(bundle_dir, thresholds),
-        sha256_hex((bundle_dir / "manifest.json").read_bytes()),
-    )
+    destination = Path(bundle_dir)
+    blocks = {"evaluation": Path(evidence_dir), "aa": Path(aa_evidence_dir)}
+    with staged_bundle_with_execution(destination, blocks, sessions_dir) as (bundle_dir, execution):
+        session = {
+            "kind": "EVAL_ROLLOUT",
+            "session_id": session_id,
+            "spec_digest": spec.digest(),
+            "gate_thresholds_digest": thresholds.digest(),
+            "grading_layout": {"version": GRADING_LAYOUT_VERSION, "blocks": statuses},
+        }
+        (bundle_dir / "session.json").write_bytes(canonical_json_bytes(session) + b"\n")
+        retained = [
+            execution,
+            *_retain_grading(bundle_dir, "evaluation", evidence_dir, grades_path),
+            *_retain_grading(bundle_dir, "aa", aa_evidence_dir, aa_grades_path),
+        ]
+        (bundle_dir / "eval_spec.json").write_bytes(spec_file_bytes(spec))
+        _write_jsonl(bundle_dir / "rollouts.jsonl", rollouts)
+        _write_jsonl(bundle_dir / "aa_block.jsonl", aa_block)
+        _write_jsonl(  # F-05: report-only; not a POST_SESSION_FILES input, sealed with the bundle
+            bundle_dir / "rollout_timing.jsonl",
+            timing_rows,
+        )
+        spec_sha256 = sha256_hex(Path(spec_path).read_bytes())
+        steps = [
+            {"step": "input", "block": "spec", "file": Path(spec_path).name, "sha256": spec_sha256},
+            *_inputs(evidence_dir, grades_path, "evaluation"),
+            *_inputs(aa_evidence_dir, aa_grades_path, "aa"),
+            *retained,
+        ]
+        result = seal_hardware_bundle(
+            bundle_dir,
+            lambda d: evaluate_post_session(d, thresholds).to_json_dict(),
+            steps,
+            packets,
+        )
+        decision = build_decision_record(
+            spec,
+            evaluate_post_session(bundle_dir, thresholds),
+            sha256_hex((bundle_dir / "manifest.json").read_bytes()),
+        )
     claim = claim_sentence(decision) if decision.primary is not None else None
-    (bundle_dir.parent / f"{bundle_dir.name}.decision.json").write_bytes(
+    (destination.parent / f"{destination.name}.decision.json").write_bytes(
         canonical_json_bytes({"record": decision.model_dump(mode="json"), "claim": claim}) + b"\n"
     )
     return result

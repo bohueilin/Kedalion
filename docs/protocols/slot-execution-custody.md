@@ -5,7 +5,12 @@ ID, the session-local rollout episode index, and any expected artifact paths alr
 The scheduled slot number and episode index can differ. The worker binds its post-shutdown
 receipt to the slot, session, custody ID and SHA-256 of the armed packet. The launcher records
 the verified receipt digest when resolving a returned or interrupted attempt. A returned
-launcher record also carries the receipt digest.
+launcher record also carries the receipt digest. If rollout or provenance validation fails
+after the driver returns, the launcher atomically records `EVIDENCE_INVALID`, the worker exit
+code, validation stage, and error type. It prints the attempt path and a standalone export
+command. The frozen block pauses at this consumed slot. The attempt supplies neither a retry
+nor a gradeable rollout. Export retains every available receipt-bound artifact even if semantic
+replay of those bytes later fails.
 
 ## Captured roles
 
@@ -31,7 +36,10 @@ attempt, armed packet and worker receipt, plus every source file the worker mark
 The offline reader verifies the manifest and chain, both grading schedules, their slot coverage,
 metadata pins, receipt identity, file membership and source digests. It replays a matched chunk
 and rollout pair, independently checks transition bytes, and counts observed cleanup rows with
-phase, episode and tick checks.
+phase, episode and tick checks. It rederives launcher timing observations from retained
+rollout and transition bytes and compares each bundle timing row with its block and slot's
+launcher record. New timing rows explicitly carry the receipt digest or null. The writer runs
+this same portable check on the sealed staging directory before publishing it.
 
 Run from an environment with Kedalion installed or with `PYTHONPATH=src` in the source checkout.
 
@@ -40,6 +48,20 @@ python -m kedalion.bringup.execution_bundle verify-bundle /path/to/sealed-bundle
 python -m kedalion.bringup.execution_bundle export-attempt /path/to/block 7 /path/to/sessions /path/to/new-export
 python -m kedalion.bringup.execution_bundle verify-attempt /path/to/new-export <index-sha256>
 ```
+
+The verification commands use three exit codes.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | `verified` execution evidence. A returned attempt has receipt-bound rollout, chunk and transition bytes, launcher timing matching those bytes, replay through the recorded end, and at least one observed cleanup row across normal or fallback cleanup. Every recorded torque-off state and HOLD resend has the required source coverage. A bundle requires this status on every scheduled slot. |
+| 1 | Inconsistent or unreadable archive. The verifier reports the failed check. Bundle errors identify the affected block and slot when applicable. |
+| 2 | Internally readable but partial or historical evidence. Per-slot fields identify custody, attempt outcome, retained roles, cleanup counts and available replay. A historical bundle predating execution custody reports `legacy`. |
+
+A retained zero-row cleanup file has known bytes and reports `observed_rows: 0`. It cannot
+satisfy the observed-cleanup requirement. A verified execution report describes the recorded
+software evidence and is independent of the grading verdict. When a terminal callback reports
+a state outside verified coverage, the portable replay uses `reported_terminal_state` alongside
+its evidence label. A missing terminal observation has no reported state.
 
 The standalone attempt export works before grading, including when the launcher was interrupted
 and wrote no rollout record. Retain the emitted index digest independently. The verifier exits

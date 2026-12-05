@@ -132,6 +132,16 @@ def launched(root, side):
     shutil.copy(Path(__file__).resolve().parents[3] / cfg, root / cfg)
     (root / "calibration").mkdir(exist_ok=True)
     (root / "calibration/manifest.json").write_text("{}")
+    log = side.parent.parent / "transitions" / side.name
+    capture = (
+        {
+            "status": "observed",
+            "path": f"transitions/{side.name}",
+            "sha256": sha256_hex(log.read_bytes()),
+        }
+        if log.exists()
+        else None
+    )
     return rollout_record(
         root,
         {"order": 0, "ic_id": "ic", "bundle": 0, "alias": "a"},
@@ -140,6 +150,7 @@ def launched(root, side):
         "2030-01-01T00:00:00Z",
         0,
         side,
+        transition_capture=capture,
     )
 
 
@@ -244,7 +255,7 @@ def test_launcher_refuses_unkeyed_or_foreign_timing_data(tmp_path, kind):
         launched(tmp_path, side)
 
 
-def test_normal_bundle_verifier_uses_the_original_resend_transition_bytes(evaluation_root):  # noqa: F811
+def test_unpinned_resend_source_in_bundle_stays_unverified(evaluation_root):  # noqa: F811
     from kedalion.bringup.eval_bundle import verify_bundle_timing, write_eval_bundle
     from tests.unit.bringup.test_eval_bundle import THRESHOLDS, evaluated_blocks, owner_spec
 
@@ -279,8 +290,9 @@ def test_normal_bundle_verifier_uses_the_original_resend_transition_bytes(evalua
     ]
     normalized = [row for row in rows if row["timing_source"] == "OBSERVED_HOLD_JOURNAL_V1"]
     assert len(normalized) == 1 and normalized[0]["timing"]["ticks"] == 3
-    assert normalized[0]["transitions_sha256"] == sha256_hex(log.read_bytes())
-    log.write_bytes(log.read_bytes() + b"\n")
-    with pytest.raises(ValueError, match="transition bytes differ"):
-        write_eval_bundle(root / "tampered", **kwargs)
-    assert not (root / "tampered").exists()
+    assert normalized[0]["transitions_sha256"] is None
+    assert normalized[0]["execution_receipt_sha256"] is None
+    assert normalized[0]["timing"]["rollout_journal"]["unverified"] == {"no_transition_source": 1}
+    from kedalion.bringup.execution_bundle import verify_execution_bundle
+
+    assert verify_execution_bundle(root / "sealed")["status"] == "partial"

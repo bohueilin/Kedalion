@@ -333,6 +333,14 @@ def test_refused_refill_exits_slot_parks_and_binds_launcher_evidence(
             (folder / artifacts[role]["path"]).read_bytes()
         )
 
+    from kedalion.bringup.execution_bundle import export_attempt, main, verify_attempt
+
+    out = evaluation_root / "portable-slot"
+    pin = export_attempt(evidence, 0, folder.parent, out)
+    report = verify_attempt(out, pin)
+    assert report["status"] == ("partial" if interrupted else "verified")
+    assert main(["verify-attempt", str(out), pin]) == (2 if interrupted else 0)
+
 
 @pytest.mark.parametrize(
     "scenario",

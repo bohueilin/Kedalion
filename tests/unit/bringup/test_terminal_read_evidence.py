@@ -10,25 +10,67 @@ from kedalion.bringup.eval_bundle import rollout_record, timing_failures
 from kedalion.evidence.canonical import canonical_json_line, sha256_hex
 from kedalion.evidence.hold_resend import observation_rows
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
+from tests.unit.bringup.test_eval_bundle import root as evaluation_root  # noqa: F401
 from tests.unit.bringup.test_policy_feed import REPO, chunk, session
 
 
 @pytest.fixture(params=[TimeoutError, ConnectionError])
 def compound_slot(tmp_path, fake_bimanual, policy_fakes, monkeypatch, request):
+    return _capture_compound(tmp_path, fake_bimanual, policy_fakes, monkeypatch, request.param)
+
+
+def _capture_compound(
+    tmp_path,
+    fake_bimanual,
+    policy_fakes,
+    monkeypatch,
+    error_type,
+    *,
+    production_clocks=False,
+    episode=1,
+    publish=None,
+    skew=False,
+):
     from functools import partial
 
     from kedalion.bringup.slot_custody import _artifact
     from kedalion.safety.machine import SupervisorMachine
     from tests.unit.bringup import test_policy_feed
 
-    path = tmp_path / "sidecar/rollout_000001.jsonl"
-    side = SidecarRobot(fake_bimanual, 30, 30, [], clock=lambda: 0)
-    monkeypatch.setattr(
-        test_policy_feed,
-        "SupervisorMachine",
-        partial(SupervisorMachine, mono_ns=side.capture_time_ns),
-    )
-    side.open_sidecar(path, "rollout", 1)
+    path = tmp_path / f"sidecar/rollout_{episode:06d}.jsonl"
+    side = SidecarRobot(fake_bimanual, 30, 30, [])
+    if production_clocks:
+        import time
+
+        class PolicyClock:
+            def __init__(self, slot_ns):
+                self.slot = slot_ns
+
+            @property
+            def now(self):
+                return time.perf_counter_ns()
+
+            def __call__(self):
+                return self.now
+
+            def tick(self):
+                pass  # real clocks already advance between control steps
+
+        policy_fakes = PolicyClock, policy_fakes[1]
+        if skew:
+            monkeypatch.setattr(
+                test_policy_feed,
+                "SupervisorMachine",
+                partial(SupervisorMachine, mono_ns=lambda: time.monotonic_ns() + 10**12),
+            )
+    else:
+        side._clock = lambda: 0
+        monkeypatch.setattr(
+            test_policy_feed,
+            "SupervisorMachine",
+            partial(SupervisorMachine, mono_ns=side.capture_time_ns),
+        )
+    side.open_sidecar(path, "rollout", episode)
     cut = False
     original = None
 
@@ -45,24 +87,29 @@ def compound_slot(tmp_path, fake_bimanual, policy_fakes, monkeypatch, request):
     robot, supervisor, link, feed = session(
         tmp_path, side, policy_fakes, release=release, estop_open=lambda: cut
     )
-    side._clock = link.clock
+    if not production_clocks:
+        side._clock = link.clock
     probe = chunk([tick / 10 for tick in range(25)])
     feed.step(robot, probe=probe)
     link.clock.tick()
     feed.step(robot)
     link.clock.tick()
     writes = list(fake_bimanual.sent)
-    fake_bimanual.obs_error = request.param("fixture observation failed")
+    fake_bimanual.obs_error = error_type("fixture observation failed")
     cut = True
     with pytest.raises(ConnectionError, match="fixture torque readback unavailable"):
         feed.step(robot)
     side.close_sidecar()
     assert fake_bimanual.sent == writes and not robot.torque_released and robot.ticks == 3
-    archive = tmp_path / "chunks_000001.jsonl"
-    feed.write_chunk_log(archive, 1, slot_end="interrupted", planned_ticks=20, sidecar_path=path)
+    archive = tmp_path / f"chunks_{episode:06d}.jsonl"
+    feed.write_chunk_log(
+        archive, episode, slot_end="interrupted", planned_ticks=20, sidecar_path=path
+    )
     link.clock.tick()  # The worker observes the closed machine after release handling.
     transitions = tmp_path / "transitions.jsonl"
     capture = _artifact(transitions, "transitions", side, None, supervisor)
+    if publish:
+        publish(side, supervisor, archive, transitions)
     return path, archive, original, probe[2], capture
 
 
@@ -280,6 +327,9 @@ def test_held_selection_and_failed_companion_write(
         "completion",
         "covered",
         "legacy_coverage",
+        "writer_failed_after_flush",
+        "timing_removed_release",
+        "timing_confirmed_release",
         "wrong_state",
         "late",
         "truncated",
@@ -297,6 +347,10 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
         row.get("rollout_read", row)["episode_index"] = 2
     terminal = rows[-1]
     ref = terminal["rollout_read"]
+    if change == "writer_failed_after_flush":
+        terminal["release_confirmed"] = True
+        terminal["release_error"] = None
+        terminal["flags"].remove("TORQUE_RELEASE_UNCONFIRMED")
     if change == "proposal":
         terminal["selected_proposal"][next(iter(terminal["selected_proposal"]))] += 1
     elif change == "revision":
@@ -349,6 +403,11 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
     header, *body = archive.read_bytes().splitlines(keepends=True)
     header = json.loads(header)
     header.update(episode_index=2, sidecar_sha256=sha256_hex(raw))
+    if change == "writer_failed_after_flush":
+        final = json.loads(body[-1])
+        final.update(terminal_writer_failed=True, failed_read_refill=ref["refill_requested"])
+        body[-1] = canonical_json_line(final)
+        header["body_sha256"] = sha256_hex(b"".join(body))
     if change == "completion":
         header.update(slot_end="duration_elapsed", planned_ticks=3)
     chunks = canonical_json_line(header) + b"".join(body)
@@ -366,9 +425,38 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
                 else {}
             ),
         )
+    if change in ("covered", "timing_removed_release", "timing_confirmed_release"):
+        from kedalion.bringup import rollout_journal
+        from kedalion.bringup.eval_bundle import _journal_observations, rollout_timing
+
+        observations, _ = _journal_observations(
+            rows,
+            transitions,
+            paths["rollout"].name,
+            launcher_row.get("transitions_observed_through_ns"),
+        )
+        if change == "timing_removed_release":
+            observations[-1].pop(rollout_journal.TERMINAL_MARK)
+        elif change == "timing_confirmed_release":
+            observations[-1][rollout_journal.TERMINAL_MARK] = "release_confirmed"
+        launcher_row.update(
+            timing_source=rollout_journal.SOURCE,
+            timing_observations=observations,
+            timing=rollout_timing(observations)
+            | {"rollout_journal": rollout_journal.journal_counts(observations)},
+        )
     launcher.write_bytes(canonical_json_line(launcher_row))
     dest = tmp_path / "portable"
     pin = eb.export_attempt(evidence, 7, session_dir.parent, dest)
+    if change == "writer_failed_after_flush":
+        report = eb.verify_attempt(dest, pin)
+        assert report["status"] == "partial"
+        assert report["reconstructed_ticks"] == 2
+        assert report["chunk_replay"]["release_confirmed"] is None
+        assert report["chunk_replay"]["state_evidence"] is None
+        assert "failed_read_release" not in report
+        assert "terminal_state_evidence" not in report
+        return
     if change not in ("honest", "covered", "legacy_coverage"):
         with pytest.raises(ValueError):
             eb.verify_attempt(dest, pin)
@@ -383,7 +471,7 @@ def test_portable_compound_attempt(compound_slot, tmp_path, change):
     assert report["chunk_replay"] == {
         "status": "interrupted",
         "interrupted_tick": 2,
-        "terminal_state": "E_STOP_ACTIVE",
+        ("terminal_state" if change == "covered" else "reported_terminal_state"): "E_STOP_ACTIVE",
         "state_evidence": {
             "covered": "verified",
             "legacy_coverage": "insufficient_transition_coverage",
@@ -435,3 +523,73 @@ def test_release_callback_return_records_affirmative_companion(
     }
     assert journal["terminal_release_confirmations"] == 1
     assert "terminal_release_failures" not in journal
+
+
+@pytest.mark.parametrize("skew", [False, True])
+def test_returned_attempt_with_production_clocks_and_consumed_validation_failure(
+    evaluation_root,  # noqa: F811
+    fake_bimanual,
+    policy_fakes,
+    monkeypatch,
+    skew,
+):
+    from kedalion.bringup import eval_cli, execution_bundle, slot_custody
+    from tests.unit.bringup.test_eval_bundle import CKPT, CKPT_PATH, schedule, slot_args
+
+    root = evaluation_root
+    evidence, _ = schedule(root, "evaluation", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    folder = root / "sessions/sess-1"
+    args = slot_args(root, evidence, 0, folder)
+    calls = []
+
+    def launch(command, log):
+        calls.append(command)
+        armed = log.with_suffix(".armed.json")
+        paths = {role: folder / name for role, name in slot_custody.role_paths(0).items()}
+
+        def publish(side, supervisor, archive, transitions):
+            paths["transitions"].parent.mkdir()
+            transitions.rename(paths["transitions"])
+            archive.rename(paths["chunks"])
+            slot_custody.publish_worker(
+                armed,
+                armed.read_bytes(),
+                folder,
+                0,
+                side,
+                sha256_hex(paths["chunks"].read_bytes()),
+                supervisor,
+            )
+
+        _capture_compound(
+            folder,
+            fake_bimanual,
+            policy_fakes,
+            monkeypatch,
+            TimeoutError,
+            production_clocks=True,
+            episode=0,
+            publish=publish,
+            skew=skew,
+        )
+        shutil.copy(root / "provenance_fixture.json", folder / "provenance.json")
+        return 4
+
+    assert eval_cli.run_slot(args, launch) == (2 if skew else 4)
+    dest = root / "portable"
+    pin = execution_bundle.export_attempt(evidence, 0, folder.parent, dest)
+    assert (dest / "sidecar/rollout_000000.jsonl").is_file()
+    assert (dest / "transitions/rollout_000000.jsonl").is_file()
+    attempt = json.loads((dest / "attempt.json").read_bytes())
+    assert attempt["exit_code"] == 4 and attempt["execution_receipt_sha256"]
+    if skew:
+        assert (attempt["status"], attempt["stage"]) == ("EVIDENCE_INVALID", "rollout_validation")
+        assert not (dest / "launcher.json").exists()
+        assert eval_cli.run_slot(args, launch) == 2 and len(calls) == 1
+        with pytest.raises(ValueError, match="outside transition coverage"):
+            execution_bundle.verify_attempt(dest, pin)
+    else:
+        report = execution_bundle.verify_attempt(dest, pin)
+        assert report["chunk_replay"]["state_evidence"] == "verified"
+        assert report["chunk_replay"]["release_confirmed"] is False
+        assert report["status"] == "partial"

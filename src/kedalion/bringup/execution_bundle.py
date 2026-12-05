@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -61,6 +63,15 @@ def _current_outcome(attempt, launcher):
         error = attempt.get("error")
         if launcher or "exit_code" in attempt or not isinstance(error, str) or not error.strip():
             raise ValueError("invalid interrupted attempt outcome")
+    elif status == "EVIDENCE_INVALID":
+        if (
+            launcher
+            or type(attempt.get("exit_code")) is not int
+            or not isinstance(attempt.get("error"), str)
+            or not attempt["error"].strip()
+            or attempt.get("stage") not in ("rollout_validation", "provenance_validation")
+        ):
+            raise ValueError("invalid rejected evidence outcome")
     elif status == "RETURNED":
         code = attempt.get("exit_code")
         if "error" in attempt or type(code) is not int:
@@ -123,6 +134,22 @@ def _identity(metadata, slot):
             raise ValueError("launcher and attempt receipt pins differ")
         if attempt and any(attempt.get(k) != launcher.get(k) for k in ("alias", "ic_id")):
             raise ValueError("launcher and attempt schedule identities differ")
+    if (
+        launcher
+        and not pin
+        and any(
+            obs.get(rollout_journal.STATE_EVIDENCE) == "verified"
+            or obs.get(rollout_journal.MARK) == "verified"
+            for obs in (launcher.get("timing_observations") or [])
+        )
+    ):
+        raise ValueError("launcher terminal state verification lacks a receipt")
+    if launcher and not pin and launcher.get("transitions_observed_through_ns") is not None:
+        raise ValueError("launcher transition observation horizon lacks a receipt")
+    if "execution_timing_version" in attempt:
+        version = attempt["execution_timing_version"]
+        if type(version) is not int or version != 1 or token is None:
+            raise ValueError("unknown launcher timing version or absent reservation")
     if token is not None:
         _check_token(token)
         _current_outcome(attempt, launcher)
@@ -251,7 +278,72 @@ def _phase(raw, phase, episode):
     return len(observation_rows(rows, allow_unknown_prior=phase == "shutdown"))
 
 
-def _replay(folder, receipt, launcher):
+def _check_launcher_timing(launcher, source, normalized, journal, required):
+    from kedalion.bringup.eval_bundle import normalized_timing_observations, timing_failures
+
+    for role, key in (("transitions", "transitions"), ("rollout", "sidecar")):
+        if role not in source and launcher.get(f"{key}_sha256") is not None:
+            raise ValueError(f"launcher claims {role} without retained observed bytes")
+    timing_source = launcher.get("timing_source")
+    if timing_source is None:
+        if required and "rollout" in source:
+            raise ValueError("current launcher lacks timing for retained rollout")
+        if launcher.get("timing_observations") is not None:
+            raise ValueError("launcher timing observations lack their source")
+        return  # Historical records may omit timing entirely.
+    if "rollout" not in source or timing_source != (
+        rollout_journal.SOURCE if journal else "OBSERVED"
+    ):
+        raise ValueError("launcher timing source differs from retained rollout")
+    observed = normalized_timing_observations(normalized, journal)
+    if canonical_json_line(launcher.get("timing_observations")) != canonical_json_line(observed):
+        raise ValueError("launcher timing observations differ from retained rollout")
+    failures = timing_failures(launcher)
+    if failures:
+        raise ValueError(f"launcher timing: {failures[0]}")
+
+
+def _summarize_rollout(evidence, normalized, journal):
+    replay = evidence["chunk_replay"] or {}
+    writer_failed = replay.get("terminal_writer_failed")
+    if writer_failed:
+        normalized = normalized[: replay["interrupted_tick"]]
+        markers = {
+            rollout_journal.MARK,
+            rollout_journal.TERMINAL_MARK,
+            rollout_journal.STATE_EVIDENCE,
+        }
+        journal = (
+            rollout_journal.journal_counts(normalized)
+            if any(markers.intersection(row) for row in normalized)
+            else None
+        )
+    states = [
+        tick[rollout_journal.STATE_EVIDENCE]
+        for tick in normalized
+        if rollout_journal.STATE_EVIDENCE in tick
+    ]
+    unknown_samples = sum(
+        any(flag.startswith("TORQUE_OFF_") for flag in (tick.get("flags") or []))
+        and rollout_journal.STATE_EVIDENCE not in tick
+        for tick in normalized
+    )
+    if unknown_samples:
+        evidence["unobserved_state_samples"] = unknown_samples
+    if states:
+        evidence["terminal_state_evidence"] = {
+            label: states.count(label) for label in sorted(set(states))
+        }
+    if journal and journal["unverified"]:
+        evidence["unverified_hold_resends"] = journal["unverified"]
+    release = rollout_journal.failed_read_release(normalized, journal)
+    if release is not None:
+        if writer_failed:
+            release["final_read_outcome"] = "unobserved"
+        evidence["failed_read_release"] = release
+
+
+def _replay(folder, receipt, launcher, timing_required):
     expected = set()
     roles = receipt["artifacts"]
     episode = receipt["episode_index"]
@@ -281,6 +373,7 @@ def _replay(folder, receipt, launcher):
             ):
                 raise ValueError("launcher and retained artifact disagree")
     evidence = {"chunk_replay": None, "reconstructed_ticks": None}
+    normalized, journal = [], None
     if "rollout" in source:
         _phase(source["rollout"], "rollout", episode)
         raw_rows = [strict_json_loads(line) for line in source["rollout"].splitlines()]
@@ -293,9 +386,8 @@ def _replay(folder, receipt, launcher):
             expected_episode=episode,
             observed_through_ns=horizon,
         )
-        release = rollout_journal.failed_read_release(normalized, journal)
-        if release is not None:
-            evidence["failed_read_release"] = release
+    if launcher:
+        _check_launcher_timing(launcher, source, normalized, journal, timing_required)
     if "chunks" in source:
         rows = source["chunks"].splitlines()
         head = strict_json_loads(rows[0]) if rows else {}
@@ -307,7 +399,15 @@ def _replay(folder, receipt, launcher):
             ticks, replay = report_chunk_replay(source["chunks"], source["rollout"])
             evidence.update(chunk_replay=replay, reconstructed_ticks=len(ticks))
             if "interrupted_tick" in replay:
-                replay["state_evidence"] = normalized[-1][rollout_journal.STATE_EVIDENCE]
+                ordinal = replay["interrupted_tick"]
+                state_evidence = None
+                if ordinal < len(normalized) and not replay.get("terminal_writer_failed"):
+                    state_evidence = normalized[ordinal].get(rollout_journal.STATE_EVIDENCE)
+                replay["state_evidence"] = state_evidence
+                if state_evidence != "verified" and replay.get("terminal_state") is not None:
+                    replay["reported_terminal_state"] = replay.pop("terminal_state")
+    if "rollout" in source:
+        _summarize_rollout(evidence, normalized, journal)
     return expected, cleanup, evidence
 
 
@@ -345,17 +445,41 @@ def _verify_group(folder, pin, scheduled=None, input_pins=None):
     custody = "receipt_unavailable" if "execution_custody" in attempt else "legacy"
     if pinned:
         receipt = _receipt(metadata["receipt.json"], metadata, slot, attempt, session, pinned)
-        attachment, cleanup, evidence = _replay(folder, receipt, launcher)
+        attachment, cleanup, evidence = _replay(
+            folder, receipt, launcher, attempt.get("execution_timing_version") == 1
+        )
         artifacts = {role: item["status"] for role, item in receipt["artifacts"].items()}
         expected.update(attachment)
         custody = "bound"
+    replay = evidence.get("chunk_replay") or {}
+    state_evidence = replay.get("state_evidence")
+    complete = (
+        custody == "bound"
+        and attempt.get("status") == "RETURNED"
+        and launcher.get("timing_source") is not None
+        and set(evidence.get("terminal_state_evidence", {})) <= {"verified"}
+        and not evidence.get("unverified_hold_resends")
+        and all(artifacts.get(role) == "observed" for role in ("rollout", "chunks", "transitions"))
+        and any(
+            isinstance(value, dict) and value["observed_rows"] > 0 for value in cleanup.values()
+        )
+        and not evidence.get("unobserved_state_samples")
+        and replay.get("status") != "interrupted"
+        and state_evidence in (None, "verified")
+    )
     if _members(folder) != expected:
         raise ValueError("execution directory has missing or undeclared members")
     return {
         "slot": slot,
         "session_id": session,
         "custody": custody,
+        "status": "verified" if complete else "partial",
         "attempt_status": attempt.get("status"),
+        **(
+            {"validation_stage": attempt["stage"], "validation_error": attempt["error"]}
+            if attempt.get("status") == "EVIDENCE_INVALID"
+            else {}
+        ),
         "episode_index": attempt.get("execution_custody", {}).get("episode_index"),
         "artifacts": artifacts,
         "cleanup": cleanup,
@@ -373,24 +497,38 @@ def _retain_execution(bundle, blocks, sessions):
         for scheduled in strict_json_loads((evidence / "schedule.json").read_bytes()):
             slot = scheduled["order"]
             folder = bundle / "execution" / block / f"slot_{slot:03d}"
-            pin = _copy_group(evidence, slot, sessions, folder)
+            try:
+                pin = _copy_group(evidence, slot, sessions, folder)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"{block}/slot_{slot:03d}: {error}") from error
             entries.append({"block": block, "slot": slot, "sha256": pin})
-    raw = canonical_json_line({"schema": SCHEMA, "slots": entries})
+    raw = canonical_json_line({"schema": SCHEMA, "timing_projection_version": 1, "slots": entries})
     (bundle / INDEX).write_bytes(raw)
     return {"step": "retained", "block": "execution", "retained": INDEX, "sha256": sha256_hex(raw)}
 
 
-def start_bundle_with_execution(bundle, blocks, sessions):
-    """Prepare the supplementary copy before creating the caller's fresh bundle."""
-    if bundle.exists() or bundle.is_symlink():
-        raise FileExistsError(bundle)
-    bundle.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=bundle.parent, prefix=".execution-") as tmp:
-        staging = Path(tmp)
-        step = _retain_execution(staging, blocks, sessions)
-        bundle.mkdir(exist_ok=False)
-        (staging / "execution").rename(bundle / "execution")
-    return step
+@contextmanager
+def staged_bundle_with_execution(destination, blocks, sessions):
+    """Publish the sealed directory only after the portable reader accepts its exact bytes."""
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent, prefix=".execution-") as tmp:
+        bundle = Path(tmp) / destination.name
+        bundle.mkdir()
+        step = _retain_execution(bundle, blocks, sessions)
+        yield bundle, step
+        verify_execution_bundle(bundle)
+        # Rename over our own empty reservation, never over a concurrent caller's directory.
+        destination.mkdir()
+        reservation = destination.lstat()
+        try:
+            bundle.rename(destination)
+        except BaseException:
+            with suppress(OSError):
+                if os.path.samestat(destination.lstat(), reservation):
+                    destination.rmdir()
+            raise
 
 
 def verify_execution_bundle(bundle):
@@ -410,6 +548,11 @@ def verify_execution_bundle(bundle):
     index = strict_json_loads(raw)
     if index.get("schema") != SCHEMA:
         raise ValueError("unknown execution index")
+    if "timing_projection_version" in index and (
+        type(index["timing_projection_version"]) is not int
+        or index["timing_projection_version"] != 1
+    ):
+        raise ValueError("unknown execution timing projection version")
     expected = {}
     pins = {}
     for block in BLOCKS:
@@ -429,6 +572,20 @@ def verify_execution_bundle(bundle):
             for s in steps
             if s.get("step") == "input" and s.get("block") == block
         }
+    from kedalion.bringup.eval_bundle import timing_projection
+
+    timing_rows = {}
+    for raw_row in _fenced(bundle, "rollout_timing.jsonl").read_bytes().splitlines():
+        row = strict_json_loads(raw_row)
+        key = (row.pop("block"), row.pop("order"))
+        if (
+            not isinstance(key[0], str)
+            or type(key[1]) is not int
+            or key not in expected
+            or key in timing_rows
+        ):
+            raise ValueError(f"unexpected timing row {key}")
+        timing_rows[key] = row
     actual, allowed, reports = set(), {"index.json"}, []
     for entry in index["slots"]:
         block, slot = entry["block"], entry["slot"]
@@ -438,13 +595,27 @@ def verify_execution_bundle(bundle):
         actual.add(key)
         prefix = f"{block}/slot_{slot:03d}"
         folder = _fenced(root, prefix)
-        reports.append(
-            {"block": block, **_verify_group(folder, entry["sha256"], expected[key], pins[block])}
-        )
+        try:
+            report = _verify_group(folder, entry["sha256"], expected[key], pins[block])
+            launcher = strict_json_loads(_fenced(folder, "launcher.json").read_bytes())
+            projection = timing_projection(launcher)
+            row = timing_rows[key]
+            if "timing_projection_version" not in index and "execution_receipt_sha256" not in row:
+                projection.pop("execution_receipt_sha256")
+            if canonical_json_line(row) != canonical_json_line(projection):
+                raise ValueError("bundle timing differs from retained launcher")
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"{prefix}: {error}") from error
+        reports.append({"block": block, **report})
         allowed.update(f"{prefix}/{name}" for name in _members(folder))
     if actual != expected.keys() or _members(root) != allowed:
         raise ValueError("execution bundle coverage mismatch")
-    return {"status": "verified", "slots": reports}
+    return {
+        "status": "verified"
+        if reports and all(r["status"] == "verified" for r in reports)
+        else "partial",
+        "slots": reports,
+    }
 
 
 def main(argv=None):
@@ -473,7 +644,7 @@ def main(argv=None):
         print(f"Invalid execution archive: {error}")
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 0
+    return 2 if result.get("status") in ("partial", "legacy") else 0
 
 
 if __name__ == "__main__":

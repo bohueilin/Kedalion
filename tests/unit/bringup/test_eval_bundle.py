@@ -751,7 +751,20 @@ def test_slot_clamp_metrics_and_transition_digest_reach_bundle(root):
         )
     )
     slot = {"order": 0, "bundle": 0, "ic_id": "ic-00", "alias": "alias-a"}
-    record = rollout_record(root, slot, CKPT, "s", "2026-01-01T00:00:00Z", 0, sidecar)
+    record = rollout_record(
+        root,
+        slot,
+        CKPT,
+        "s",
+        "2026-01-01T00:00:00Z",
+        0,
+        sidecar,
+        transition_capture={
+            "status": "observed",
+            "path": f"transitions/{sidecar.name}",
+            "sha256": hashlib.sha256(transitions.read_bytes()).hexdigest(),
+        },
+    )
     assert record["clamp_rate"] == 0.25
     assert record["clamped"] is True
     assert record["soft_clamp_warnings"] == 1

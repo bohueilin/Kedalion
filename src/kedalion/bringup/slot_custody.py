@@ -215,7 +215,7 @@ def receipt_pin(attempt_path, token, session, slot):
 def read_transition_capture(attempt_path, slot, receipt_sha256):
     """Recover the transition role from the same receipt the launcher pinned after return."""
     if receipt_sha256 is None:
-        return None
+        return {"status": "receipt_unavailable"}
     raw = _fenced(attempt_path.parent, f"slot_{slot:03d}.execution.json").read_bytes()
     if sha256_hex(raw) != receipt_sha256:
         raise ValueError("execution receipt changed after the launcher pinned it")

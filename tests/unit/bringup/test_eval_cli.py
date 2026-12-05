@@ -175,7 +175,7 @@ def test_run_refuses_until_armed(root, capsys):
     assert launched == []
 
 
-@pytest.mark.parametrize("substitute", [False, True])
+@pytest.mark.parametrize("substitute", [False, True, "invalid_evidence"])
 def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypatch, substitute):
     from datetime import UTC, datetime
     from types import SimpleNamespace
@@ -224,7 +224,7 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
     evidence = root / "archive/launch"
     eval_cli.main(["schedule", "--plan", str(launch_plan), "--evidence-dir", str(evidence)])
     slot = json.loads((evidence / "schedule.json").read_bytes())[0]
-    if substitute:
+    if substitute is True:
         (evidence / eval_cli.SEALED).write_text(
             json.dumps({slot["alias"]: {"path": "runs/b/pretrained_model", "sha256": "f" * 64}})
         )
@@ -232,7 +232,7 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
         **HW,
         "task": spec.task,
         "ic_set": [slot["ic_id"]],
-        "checkpoint_digest": "f" * 64 if substitute else checkpoint["sha256"],
+        "checkpoint_digest": "f" * 64 if substitute is True else checkpoint["sha256"],
     }
     (root / "hw_session.json").write_text(json.dumps(authorization))
     (root / "promotion.json").write_text(json.dumps({"checkpoint_digest": checkpoint["sha256"]}))
@@ -262,10 +262,22 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
             "hardware_snapshot": {},
         }
         (session / "provenance.json").write_text(json.dumps(packet))
+        if substitute == "invalid_evidence":
+            packet["session_id"] = "different"
+            (session / "provenance.json").write_text(json.dumps(packet))
         return 0
 
     result = eval_cli.run_slot(args, launch=launch)
-    if substitute:
+    if substitute == "invalid_evidence":
+        from kedalion.bringup.execution_bundle import export_attempt, verify_attempt
+
+        assert result == 2
+        assert not (evidence / "rollouts/slot_000.json").exists()
+        assert eval_cli.run_slot(args, launch=launch) == 2 and len(launched) == 1
+        path = root / "portable"
+        pin = export_attempt(evidence, 0, session.parent, path)
+        assert verify_attempt(path, pin)["attempt_status"] == "EVIDENCE_INVALID"
+    elif substitute is True:
         assert result == 2
         assert launched == []
     else:
