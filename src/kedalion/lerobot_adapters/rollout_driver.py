@@ -43,7 +43,10 @@ from kedalion.bringup.storage import load_recording_config
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
 from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
 from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
-from kedalion.lerobot_adapters.recording_dataset import create_recording_dataset
+from kedalion.lerobot_adapters.recording_dataset import (
+    close_saved_recording,
+    create_recording_dataset,
+)
 from kedalion.lerobot_adapters.session_end import (
     _park_on_exit,
     cleanup_steps,
@@ -156,6 +159,9 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
                 confirm_shutdown(robot, robot.link, _cut_prompt)
             confirmed = True
         if not confirmed:
+            if dataset is not None:
+                with attempt():
+                    close_saved_recording(dataset)
             with attempt():
                 robot.inner.close_sidecar()
         else:

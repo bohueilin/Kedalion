@@ -271,6 +271,8 @@ def test_record_partial_follower_waits_for_positive_cut_before_port_cleanup(
 
     with pytest.raises(ConnectionError, match="partial connect failed") as exc:
         cli.run()
+    assert cli.created[0].writer.close_writer.call_count == int(not cut)
+    assert cli.created[0].meta.finalize.call_count == int(not cut)
     assert cli.created[0].finalized is cut
     assert calls == ([("bus.close", False), "camera.close", "relay.close"] if cut else [])
     if not cut:

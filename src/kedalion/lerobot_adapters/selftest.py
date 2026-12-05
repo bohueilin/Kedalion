@@ -62,6 +62,7 @@ from kedalion.bringup.selftest import (
     thermal_trial,
 )
 from kedalion.bringup.supervision import TORQUE_OFF, Supervisor, ready_voltage, resume_session
+from kedalion.cleanup import cleanup_steps
 from kedalion.evidence.canonical import canonical_json_bytes
 from kedalion.lerobot_adapters.session_end import _park_at_end
 from kedalion.safety.states import State
@@ -713,6 +714,15 @@ def loop_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _close_policy_session(policy, robot, supervisor, link, primary):
+    with cleanup_steps(primary) as attempt:
+        with attempt():
+            if policy is not None:
+                policy.close()
+        with attempt():
+            _close(robot, supervisor, link, None)
+
+
 def stall(args: argparse.Namespace) -> int:
     block1, classes = _limits(args)
     cfg = block1.selftest
@@ -741,9 +751,9 @@ def stall(args: argparse.Namespace) -> int:
             loop_hz,
         )
     finally:
-        if feed is not None:
-            feed.link.close()
-        _close(robot, supervisor, link, None)
+        _close_policy_session(
+            feed.link if feed is not None else None, robot, supervisor, link, sys.exception()
+        )
     _append(Path(args.work_dir), trials)
     return 0
 
@@ -820,9 +830,7 @@ def slew(args: argparse.Namespace) -> int:
             supervisor.liveness.loop_hz,
         )
     finally:
-        if policy is not None:
-            policy.close()
-        _close(robot, supervisor, link, None)
+        _close_policy_session(policy, robot, supervisor, link, sys.exception())
     _append(Path(args.work_dir), trials)
     return 0
 
@@ -1016,9 +1024,9 @@ def cage_chunk(args: argparse.Namespace) -> int:
             supervisor.liveness.loop_hz,
         )
     finally:
-        if feed is not None:
-            feed.link.close()
-        _close(robot, supervisor, link, None)
+        _close_policy_session(
+            feed.link if feed is not None else None, robot, supervisor, link, sys.exception()
+        )
     _append(Path(args.work_dir), [trial | {"engine": engine} for trial in trials])
     return 0
 

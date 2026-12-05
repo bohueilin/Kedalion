@@ -427,3 +427,37 @@ def test_row3_chunk_keeps_engine_of_its_capture(tmp_path, monkeypatch):
     monkeypatch.setattr(selftest, "_close", lambda *a: None)
     assert selftest.cage_chunk(SimpleNamespace(root=REPO, work_dir=tmp_path, seed=0)) == 0
     assert json.loads((tmp_path / "trials.jsonl").read_bytes())["engine"] == engine_record()
+
+
+@pytest.mark.parametrize("command", ["stall", "slew", "cage_chunk"])
+def test_policy_reap_error_still_attempts_session_close(monkeypatch, tmp_path, command):
+    import sys
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from kedalion.lerobot_adapters import selftest
+
+    policy = Mock()
+    policy.close.side_effect = TimeoutError("policy reap timed out")
+    session_close = Mock(side_effect=OSError("session close failure"))
+    supervisor = SimpleNamespace(liveness=LIVENESS)
+    robot, link = Mock(), SimpleNamespace(paused=nullcontext)
+    monkeypatch.setattr(
+        selftest, "_open", lambda *a, **kw: (robot, supervisor, {}, link, None, None)
+    )
+    monkeypatch.setattr(selftest, "_close", session_close)
+    monkeypatch.setattr(selftest, "_still", lambda robot: {})
+    monkeypatch.setattr(selftest, "_stub_feed", lambda *a: SimpleNamespace(link=policy))
+    monkeypatch.setattr(selftest, "_on_clock", lambda *a: [])
+    monkeypatch.setattr("kedalion.bringup.policy_link.PolicyLink", lambda *a: policy)
+    monkeypatch.setitem(
+        sys.modules,
+        "kedalion.lerobot_adapters.kedalion_guarded",
+        SimpleNamespace(follower_ranges=lambda root: {}),
+    )
+    args = SimpleNamespace(root=REPO, work_dir=tmp_path, seed=1, profile="TELEOP")
+    with pytest.raises(TimeoutError, match="policy reap timed out") as exc:
+        getattr(selftest, command)(args)
+    session_close.assert_called_once_with(robot, supervisor, link, None)
+    assert "session close failure" in " ".join(exc.value.__notes__)

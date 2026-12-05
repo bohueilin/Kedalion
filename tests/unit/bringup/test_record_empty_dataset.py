@@ -19,7 +19,8 @@ class Writer:
 
     def __init__(self, root):
         self.root = root
-        self.writer = SimpleNamespace(image_writer=None)
+        self.writer = SimpleNamespace(image_writer=None, close_writer=MagicMock())
+        self.meta = SimpleNamespace(finalize=MagicMock())
         (root / "meta").mkdir(parents=True)
         self.frames = 0
         self.num_episodes = 0

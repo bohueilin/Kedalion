@@ -15,7 +15,7 @@ one bus does not prevent an attempt to disable the other. A write or missing/mis
 readback leaves release unconfirmed and retains diagnostics. Register readback establishes
 the observed register state, not downstream power, actuator response or stopping distance.
 
-Before final video/dataset processing or closing follower and relay handles, the drivers
+Before saving pending frames, finalizing videos or closing follower and relay handles, the drivers
 require either completed release in a torque-off state or an explicitly observed open
 monitoring contact/latched relay. Unknown relay state and a disconnected transport do not
 confirm a cut. The operator prompt runs without a heartbeat pause. Missing terminal input,
@@ -36,11 +36,21 @@ requires shutdown confirmation. A refusal before any follower connection remains
 case. After a confirmed cut, partial connections close their live bus ports without another
 motor write and close live cameras and the sidecar before closing the relay.
 
-On an unconfirmed exit, the drivers close the evidence sidecar and propagate the session
-error. They leave the dataset and its image workers, follower ports and MCU link to process
-exit. They do not send HB,STOP on this path. Once the process exits, host heartbeat writes
-cease. The watchdog's physical response still requires independent commissioning evidence.
-An operator awaiting cut confirmation can remain at the prompt until a cut is observed.
+On an unconfirmed exit, the drivers close the evidence sidecar, close the data Parquet
+writer and flush saved episode metadata. With LeRobot 0.6.1 this seals rows from earlier
+saves so a reader can reopen them. Pending episode frames stay out of the dataset, and
+pending video encodes remain incomplete. Files for an interrupted episode may remain in the
+capture directory. Each file close is attempted independently and cleanup errors attach to
+the session error.
+
+The recording adapter abandons queued scratch images and signals the native daemon threads.
+It bypasses the upstream destructor's queue join and video flush. A thread already inside
+an image write can run until process exit. This bounds waiting on the image queue only:
+third-party calls closing Parquet files can still block on storage. These file operations
+run with the heartbeat unpaused. Follower and MCU handles remain open, and the driver
+withholds HB,STOP. Host heartbeat writes cease when the process exits. Physical watchdog
+response still requires independent commissioning evidence. An operator awaiting cut
+confirmation can remain at the prompt until a cut is observed.
 
 Before a follower connect attempt, a failed cage or dataset setup unwinds resources already
 acquired. A returned dataset can be finalized, a started policy child is closed, and the MCU
@@ -54,11 +64,13 @@ For a release touching these drivers or the pinned dataset library, run
 `python -m pytest -vv tests/unit/bringup/test_recording_dataset.py` in the installed LeRobot
 environment. Retain the commit, library version, test IDs and result. Require every case to
 pass, including before/after interruption at worker indices 0, 1, 5 and 11, normal image
-readback, and subprocess exit after unconfirmed partial connection. The locked core run
+readback, and unconfirmed subprocess exits with saved episodes, stalled image writes,
+and both together. Reopen the saved rows using the installed dataset reader. The locked core run
 can skip these dependency-specific cases.
 
 After SIGKILL, the policy link allows two seconds for the host to reap its child. On timeout
-it reports the unresolved child and still closes both pipes during link cleanup. MCU thread
+it reports the unresolved child and still closes both pipes during link cleanup. The stall,
+slew and cage-chunk self-tests attempt session-end shutdown even when policy close raises. MCU thread
 joins allow the configured stale/write budget plus the same two-second scheduling allowance.
 If the heartbeat thread still owns a possible write, close reports the timeout, withholds
 HB,STOP and attempts release of its owned serial port. These limits bound individual joins.

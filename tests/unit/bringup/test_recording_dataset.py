@@ -105,14 +105,19 @@ def test_native_recording_pool_saves_pixels_and_episode_then_releases_threads(tm
     assert all(not worker.is_alive() for worker in writer.threads)
 
 
-def test_unconfirmed_driver_exits_with_native_writer_pool(tmp_path):
+@pytest.mark.parametrize(
+    "saved_count,stall",
+    [(3, False), (0, True), (3, True)],
+    ids=["saved", "stalled-image-queue", "saved-and-stalled"],
+)
+def test_unconfirmed_driver_exits_with_native_writer_pool(tmp_path, saved_count, stall):
     pytest.importorskip("lerobot.datasets.image_writer")
     result = subprocess.run(
-        [sys.executable, __file__, str(tmp_path)],
+        [sys.executable, __file__, str(tmp_path), str(int(stall)), str(saved_count)],
         cwd=Path(__file__).resolve().parents[3],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=35,
         check=False,
     )
     assert result.returncode == 1, result.stderr
@@ -120,14 +125,49 @@ def test_unconfirmed_driver_exits_with_native_writer_pool(tmp_path):
     assert "shutdown unconfirmed" in result.stderr
     assert "sidecar closed" in result.stdout
     assert "12 live workers" in result.stdout
+    from lerobot.datasets import LeRobotDataset
+
+    if not saved_count:
+        assert not list((tmp_path / "capture/data").rglob("*.parquet"))
+        return
+    saved = LeRobotDataset("local/thread-start", root=tmp_path / "capture")
+    assert saved.num_episodes == 3 and len(saved) == 15
+    assert [int(saved[i]["action"].item()) for i in range(15)] == list(range(15))
 
 
-def run_partial_connect(folder):
+def run_partial_connect(folder, stall, saved_count):
     from kedalion.lerobot_adapters import rollout_driver as driver
 
     dataset = make_dataset(folder / "capture")
 
+    def add(i):
+        dataset.add_frame(
+            {
+                "observation.images.wrist": np.full((8, 8, 3), i, dtype=np.uint8),
+                "action": np.array([i], dtype=np.float32),
+                "task": "fixture",
+            }
+        )
+
     def connect():
+        for episode in range(saved_count):
+            for i in range(5):
+                add(episode * 5 + i)
+            dataset.save_episode()
+        if stall:
+            from lerobot.datasets import image_writer
+
+            # Simulate a disk operation that never returns on the native daemon workers.
+            started, blocked = threading.Event(), threading.Event()
+
+            def stalled_write(*args):
+                started.set()
+                blocked.wait()
+
+            image_writer.write_image = stalled_write
+            for i in range(20):
+                add(100 + i)
+            assert started.wait(2)
         workers = dataset.writer.image_writer.threads
         print(f"{sum(worker.is_alive() for worker in workers)} live workers")
         raise ConnectionError("fixture partial connect")
@@ -182,4 +222,23 @@ def run_partial_connect(folder):
 
 
 if __name__ == "__main__":
-    run_partial_connect(Path(sys.argv[1]))
+    run_partial_connect(Path(sys.argv[1]), bool(int(sys.argv[2])), int(sys.argv[3]))
+
+
+def test_file_cleanup_errors_preserve_independent_metadata_close():
+    from unittest.mock import Mock
+
+    from kedalion.lerobot_adapters.recording_dataset import close_saved_recording
+
+    dataset = Mock()
+    dataset.writer.image_writer.abandon.side_effect = RuntimeError("image cleanup failed")
+    dataset.writer.close_writer.side_effect = OSError("data footer failed")
+    dataset.meta.finalize.side_effect = OSError("metadata footer failed")
+    with pytest.raises(RuntimeError, match="image cleanup failed") as exc:
+        close_saved_recording(dataset)
+    assert dataset.writer._finalized is dataset._is_finalized is True
+    assert "data footer failed" in exc.value.__notes__[0]
+    assert "metadata footer failed" in exc.value.__notes__[1]
+    dataset.writer.flush_pending_videos.assert_not_called()
+    dataset.save_episode.assert_not_called()
+    dataset.finalize.assert_not_called()

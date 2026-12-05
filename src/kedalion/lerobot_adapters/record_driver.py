@@ -107,7 +107,10 @@ from kedalion.lerobot_adapters.guarded_session import (
 )
 from kedalion.lerobot_adapters.kedalion_guarded import build_cage_check
 from kedalion.lerobot_adapters.provenance import validate_authorization, write_session_provenance
-from kedalion.lerobot_adapters.recording_dataset import create_recording_dataset
+from kedalion.lerobot_adapters.recording_dataset import (
+    close_saved_recording,
+    create_recording_dataset,
+)
 from kedalion.lerobot_adapters.rig_lerobot import build_configs
 from kedalion.lerobot_adapters.session_end import (
     _park_on_exit,
@@ -631,6 +634,9 @@ def main(argv=None) -> int:
                             close_partial_followers(inner)
                     elif follower_connect_attempted:
                         close_partial_followers(inner)
+            elif dataset is not None:
+                with attempt():
+                    close_saved_recording(dataset)
             with attempt():
                 if leader_connect_attempted:
                     if teleop.is_connected:
