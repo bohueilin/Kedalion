@@ -135,15 +135,64 @@ def test_unconfirmed_driver_exits_with_native_writer_pool(tmp_path, saved_count,
     assert [int(saved[i]["action"].item()) for i in range(15)] == list(range(15))
 
 
-def run_partial_connect(folder, stall, saved_count):
+def test_unconfirmed_driver_preserves_committed_av1_video(tmp_path):
+    pytest.importorskip("lerobot.datasets.image_writer")
+    import av
+    from lerobot.datasets import LeRobotDataset
+
+    result = subprocess.run(
+        [sys.executable, __file__, str(tmp_path), "0", "1", "video"],
+        cwd=Path(__file__).resolve().parents[3],
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "ConnectionError: fixture partial connect" in result.stderr
+    assert "shutdown unconfirmed" in result.stderr
+    root = tmp_path / "capture"
+    (mp4,) = (root / "videos").rglob("*.mp4")
+    with av.open(str(mp4)) as recording:
+        stream = recording.streams.video[0]
+        assert stream.codec_context.codec.name in {"av1", "libdav1d"}
+        assert sum(1 for _ in recording.decode(stream)) == 5
+    saved = LeRobotDataset("local/thread-start", root=root, video_backend="pyav")
+    assert saved.num_episodes == 1 and len(saved) == 5
+    for i in range(5):
+        row = saved[i]
+        assert row["action"].item() == i
+        frame = row["observation.images.wrist"]
+        assert tuple(frame.shape) == (3, 96, 96)
+        assert frame.mean().item() == pytest.approx(i * 40 / 255, abs=0.03)
+
+
+def run_partial_connect(folder, stall, saved_count, video=False):
     from kedalion.lerobot_adapters import rollout_driver as driver
 
-    dataset = make_dataset(folder / "capture")
+    if video:
+        from kedalion.bringup.storage import load_recording_config
+
+        root = Path(__file__).resolve().parents[3]
+        config = load_recording_config(root / "configs/data/recording.yaml", require_frozen=False)
+        inner = SimpleNamespace(
+            name="fixture",
+            cameras={"wrist": object()},
+            action_features={"joint.pos": float},
+            observation_features={"wrist": (96, 96, 3)},
+        )
+        args = SimpleNamespace(
+            repo_id="local/thread-start", fps=30, dataset_root=folder / "capture"
+        )
+        dataset = driver._dataset(args, inner, config)
+    else:
+        dataset = make_dataset(folder / "capture")
 
     def add(i):
         dataset.add_frame(
             {
-                "observation.images.wrist": np.full((8, 8, 3), i, dtype=np.uint8),
+                "observation.images.wrist": np.full((96, 96, 3), min(i * 40, 255), dtype=np.uint8)
+                if video
+                else np.full((8, 8, 3), i, dtype=np.uint8),
                 "action": np.array([i], dtype=np.float32),
                 "task": "fixture",
             }
@@ -154,6 +203,8 @@ def run_partial_connect(folder, stall, saved_count):
             for i in range(5):
                 add(episode * 5 + i)
             dataset.save_episode()
+        if video:
+            add(100)  # The unconfirmed exit must keep this frame outside both media and rows.
         if stall:
             from lerobot.datasets import image_writer
 
@@ -222,7 +273,9 @@ def run_partial_connect(folder, stall, saved_count):
 
 
 if __name__ == "__main__":
-    run_partial_connect(Path(sys.argv[1]), bool(int(sys.argv[2])), int(sys.argv[3]))
+    run_partial_connect(
+        Path(sys.argv[1]), bool(int(sys.argv[2])), int(sys.argv[3]), sys.argv[4:] == ["video"]
+    )
 
 
 def test_file_cleanup_errors_preserve_independent_metadata_close():
