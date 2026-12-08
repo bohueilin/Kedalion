@@ -7,7 +7,12 @@ run during capture. Keep all attempts. Private outputs include process lists, mo
 and wall-clock anchors, load averages, kernel idle level and seconds since input before
 and after every window. A new unexpected sustained CPU-heavy workload, an external
 study, or operator-reported interference marks the cell disturbed: rerun once, retain
-both, then abstain on the qualified cell if it remains disturbed. Capture order follows.
+both, then abstain on the qualified cell if it remains disturbed. Use a low-frequency private process/load snapshot once per minute. An unrelated
+non-system process above 50% CPU at two consecutive samples, or a concurrent build,
+test or browser validation reported by its owner, counts as interference. The capture
+process, its own policy child and the deliberately enrolled load are expected. Record
+the process review alongside the analysis. D6 natural, level-zero and load windows
+stay in that order. C5 follows the three heartbeat cells in a separate fourth window.
 
 ## C5 · normal rollout sidecar
 
