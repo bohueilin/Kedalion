@@ -76,3 +76,64 @@ Neither grid configuration met all component criteria. The control thread's impr
 wake precision supports further diagnosis of the writer rather than a recorder change.
 One development test overlapped approximately four seconds of the first natural-stock
 capture. The episode remains included and the forced positive controls ran afterward.
+
+## Registered production recorder amendment · December 7, 2026
+
+The December 4 decision above stands. This new sim-only study tests the production
+recording episode path with LeRobot 0.6.1, fake devices and one Apple Silicon host.
+The clock and storage criteria below are evaluated independently, and both must pass
+for adoption. Every timed episode targets 3,600 slots at 30 Hz over 120 seconds.
+The fake rig has three 640 × 480 RGB streams. The input PNG floor is 500,000 bytes
+per frame. The synthetic follower read, follower write and leader read introduce
+4, 2 and 2 ms of blocking work respectively. Camera publications carry a distinct
+ordered identifier for direct decode review. The session records its stock, ordinary
+absolute or Mach time-constraint absolute cadence.
+
+### Enrollment and exposure
+
+Block 1 starts at level 0 with stock, time-constraint and ordinary in that order.
+At idle level 128 it runs ordinary, time-constraint and stock. Block 2 reverses all
+six cells. An explicit user-activity assertion may obtain level 0 and is logged.
+The level-128 condition uses no such assertion. Allow up to 15 minutes of idle time
+before the first positive exposure. If the host does not reach 128, use a disposable
+task requesting latency tier 2. Label it forced and keep its entry, exit and restore
+  readbacks and ordinary-sleep qualification. It supplies a separate timing comparison
+  and cannot stand for a natural level-128 stock control. A forced combination whose
+  two timing treatments cannot be demonstrated is unqualified. The ordinary candidate requests
+latency tier 0 and the time-constraint candidate must show a kernel grant and on-thread
+readback. A fresh subprocess is used for each episode. For every cell record machine
+load and processes around capture, start and end idle level and input-idle time,
+start and end scheduling policy, and known host activity. Run no other project jobs
+during capture. Preserve disturbed attempts and rerun each disturbed cell at most once.
+Routine scheduling or storage outliers remain in the results.
+
+### Decision criteria
+
+- **Clock:** exactly 3,600 distinct ordered starts, zero skipped slots, nearest-rank
+  p99 start lateness no more than 6 ms, nearest-rank p99 period no more than 40 ms,
+  and absolute first-to-last span error no more than one nominal period. Read back
+  the active thread policy at loop entry and exit and check that it is unchanged.
+  Also report bus-read time and observation starts separately from clock dispatch
+  starts. The stock control must lose more than 4% of its 3,600 starts in each
+  observed level-128 cell for adoption to be considered.
+- **Storage:** the candidate makes no image create, write or close calls between its
+  first and last timed slots. Recompute ordered raw-frame SHA-256 at the native
+  writer input and compare with the captured frame digests. Reopen Parquet and
+  each AV1 stream and confirm frame counts, direct decoding and presentation
+  order against the separate known frame identifiers. Retain decoded content
+  digests separately, because AV1 changes pixel bytes. Record resident memory
+  high-water, allocated image capacity and post-loop replay and save time.
+- **Sidecar:** retain every write-plus-flush interval from both candidates and stock.
+  Report any interval over one period with its slot, capture state and observation.
+  Longer writes trigger a memo on bounded queues and the custody contract.
+
+Freeze the source revision, harness, analyzer and actual enrollment hashes before
+starting any scored cell. The eight-component harness manifest SHA-256 for this
+enrollment is `5ba5f9e929499a1212c1033a5f4558d622d70cee0e26abaffacdd357140c975a`.
+Keep the receipt with the local run. A candidate can
+become the recorder default only if the positive control qualifies and that
+candidate satisfies both criteria in all four of its cells. The time-constraint
+candidate is preferred if both qualify. Missing or disturbed cells without a
+qualifying repeat, insufficient control drift, or a failed criterion leave stock
+as the default. These observations are from a host and fake devices. Camera skew,
+transfer latency and commissioning on a physical bench have separate evidence.
