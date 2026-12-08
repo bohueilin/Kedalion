@@ -225,7 +225,9 @@ def export(paths):
         "cards": cards,
         "recorder_decision_date": datetime.strptime(
             source["recorder_report"].splitlines()[0], "# Recorder decision · %B %d, %Y"
-        ).date().isoformat(),
+        )
+        .date()
+        .isoformat(),
         "correction_date": source["ledger"].split("T")[0].removeprefix("- "),
         "correction_source": {"label": PINS["ledger"][0], "sha256": PINS["ledger"][1]},
     }
