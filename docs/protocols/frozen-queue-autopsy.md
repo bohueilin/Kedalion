@@ -1,0 +1,5 @@
+# Frozen RGB queue and horizon autopsy
+
+Sim-only. Extend the twelve-policy closed-loop factor study on start groups 1024–1039, two signed episodes each, 32 logical ticks, full plant response and the same virtual views. The configured native FIFO executes two heads from a four-head decoder. Delivery has zero modeled waiting ticks. Head ages alternate zero and one tick. No wall-clock deadline is modeled.
+
+Compare issue strides 1 (fresh), 2 (configured) and 4 (all heads). The four-head contract cannot supply the requested eight or twelve distinct heads. Blending off selects a fresh chunk whenever issued. For blending on commit its four heads, combining predictions for each overlapping absolute tick with weights 0.3 old and 0.7 new, recursively retaining the prior committed value. At stride four there is no overlap. Preserve per-episode, per-tick Euclidean next-position error in mm, report by executed head/age, and compare the unblended stride-two trajectory against the retained native FIFO. Reuse the frozen stationary and teacher trajectories. Inventory-check model members. Keep raw results private. No training or changes to the playback configuration.
