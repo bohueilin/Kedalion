@@ -269,15 +269,16 @@ def test_run_binds_selected_assignment_and_carries_authorization(root, monkeypat
         hw_session=str(root / "hw_session.json"),
     )
     launched = []
+    packet = {
+        "session_id": "sess-1",
+        "authorization": authorization,
+        "env": {"python": "fixture"},
+        "hardware_snapshot": {},
+    }
+    (session / "provenance.json").write_text(json.dumps(packet))
 
     def launch(command, log):
         launched.append(command)
-        packet = {
-            "session_id": "sess-1",
-            "authorization": authorization,
-            "env": {"python": "fixture"},
-            "hardware_snapshot": {},
-        }
         (session / "provenance.json").write_text(json.dumps(packet))
         if substitute == "invalid_evidence":
             packet["session_id"] = "different"

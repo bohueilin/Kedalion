@@ -38,7 +38,12 @@ from kedalion.bringup.evaluation import hw_session_failure, schedule_failures
 from kedalion.bringup.gate1_sidecar import TEMPERATURE
 from kedalion.bringup.grade_seal import GRADES_DIR, UNBLINDING, utc_instant, verify_grade_seals
 from kedalion.bringup.runtime_features import read_worker_features
-from kedalion.evidence.canonical import canonical_digest, canonical_json_bytes, sha256_hex
+from kedalion.evidence.canonical import (
+    canonical_digest,
+    canonical_json_bytes,
+    sha256_hex,
+    strict_json_loads,
+)
 from kedalion.evidence.provenance import seal_hardware_bundle
 from kedalion.experiments.decision import build_decision_record, claim_sentence
 from kedalion.experiments.spec import (
@@ -63,9 +68,20 @@ def utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def rig_calibration_hash(root: Path) -> str:
+def rig_calibration_hash(root: Path, *, validate=False) -> str:
     """Canonical digest of the committed calibration snapshot (block1_hw snapshot, Task 7.21)."""
-    return canonical_digest(json.loads((Path(root) / "calibration/manifest.json").read_bytes()))
+    manifest = strict_json_loads((Path(root) / "calibration/manifest.json").read_bytes())
+    if validate and (
+        not isinstance(manifest, dict)
+        or not manifest
+        or any(
+            digest is not None
+            and not (isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest))
+            for digest in manifest.values()
+        )
+    ):
+        raise ValueError("invalid calibration manifest")
+    return canonical_digest(manifest)
 
 
 def next_rollout_sidecar(session_dir: Path) -> Path:

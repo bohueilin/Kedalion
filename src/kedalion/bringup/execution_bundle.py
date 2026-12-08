@@ -548,7 +548,7 @@ def staged_bundle_with_execution(destination, blocks, sessions):
         bundle.mkdir()
         step = _retain_execution(bundle, blocks, sessions)
         yield bundle, step
-        verify_execution_bundle(bundle)
+        execution_status = verify_execution_bundle(bundle)["status"]
         # Rename over our own empty reservation, never over a concurrent caller's directory.
         destination.mkdir()
         reservation = destination.lstat()
@@ -559,6 +559,7 @@ def staged_bundle_with_execution(destination, blocks, sessions):
                 if os.path.samestat(destination.lstat(), reservation):
                     destination.rmdir()
             raise
+        print(f"execution status: {execution_status}")
 
 
 def verify_execution_bundle(bundle):

@@ -122,6 +122,9 @@ def fake_rollout(session, temp_c=45, flags=()):
 
 
 def slot_args(root, evidence, k, session):
+    session.mkdir(parents=True, exist_ok=True)
+    if not (session / "provenance.json").exists():
+        shutil.copy(root / "provenance_fixture.json", session / "provenance.json")
     return eval_cli.argparse.Namespace(
         root=str(root),
         evidence_dir=str(evidence),
@@ -702,7 +705,7 @@ def test_timing_source_name_must_stay_in_its_session(root, field):
     assert not (root / "bad").exists()
 
 
-def test_assembly_uses_explicit_sessions_archive_and_refuses_missing_observed_source(root):
+def test_assembly_uses_explicit_sessions_archive_and_refuses_missing_observed_source(root, capsys):
     from kedalion.bringup import eval_bundle
 
     blocks, ics = evaluated_blocks(root, rollout=timed_rollout)
@@ -724,6 +727,10 @@ def test_assembly_uses_explicit_sessions_archive_and_refuses_missing_observed_so
         str(sessions),
     ]
     assert eval_bundle.main([*argv, "--bundle-dir", str(root / "ok")]) == 0
+    from kedalion.bringup.execution_bundle import verify_execution_bundle
+
+    status = verify_execution_bundle(root / "ok")["status"]
+    assert f"execution status: {status}" in capsys.readouterr().out
     rec = json.loads((blocks["aa_evidence_dir"] / "rollouts/slot_000.json").read_bytes())
     (sessions / rec["session_id"] / "sidecar" / rec["sidecar"]).unlink()
     assert eval_bundle.main([*argv, "--bundle-dir", str(root / "refused")]) == 2
@@ -1291,3 +1298,59 @@ def test_terminal_estop_affects_stage_a_and_aa_grading_while_normal_parked_does_
     assert sum(r["success"] for r in stage) == 27
     assert all(r["fault_terminated"] is stopped for r in stage)
     assert sum(r["success"] for r in aa) == (0 if stopped else 31)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "missing-calibration",
+        "malformed-calibration",
+        "missing-provenance",
+        "malformed-provenance",
+        "wrong-session",
+        "wrong-authorization",
+    ],
+)
+def test_preflight_refuses_without_consuming_slot(root, damage):
+    evidence, _ = schedule(root, "stage-a-1", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    session = root / "sessions/sess-1"
+    args = slot_args(root, evidence, 0, session)
+    path = (
+        root / "calibration/manifest.json"
+        if "calibration" in damage
+        else session / "provenance.json"
+    )
+    if damage.startswith("missing"):
+        path.unlink()
+    elif damage.startswith("malformed"):
+        path.write_text("[]")
+    else:
+        packet = json.loads(path.read_bytes())
+        packet["session_id" if damage == "wrong-session" else "authorization"] = "other"
+        path.write_text(json.dumps(packet))
+    assert eval_cli.run_slot(args, lambda *_: pytest.fail("worker launched")) == 2
+    assert not (evidence / "logs").exists()
+
+
+@pytest.mark.parametrize("damage", ["stale-packet", "wrong-session", "changed-calibration"])
+def test_returned_worker_retains_validation_diagnostic(root, damage):
+    evidence, _ = schedule(root, "stage-a-1", [{"path": CKPT_PATH, "sha256": CKPT}], 30)
+    session = root / "sessions/sess-1"
+    args = slot_args(root, evidence, 0, session)
+
+    def launch(command, log):
+        if damage == "stale-packet":
+            return 0
+        fake_rollout(session)(command, log)
+        if damage == "changed-calibration":
+            (root / "calibration/manifest.json").write_text(json.dumps({"fixture": "3" * 64}))
+        else:
+            packet = json.loads((session / "provenance.json").read_bytes())
+            packet["session_id"] = "other"
+            (session / "provenance.json").write_text(json.dumps(packet))
+        return 0
+
+    assert eval_cli.run_slot(args, launch) == 2
+    attempt = json.loads((evidence / "logs/slot_000.attempt.json").read_bytes())
+    assert attempt["status"] == "EVIDENCE_INVALID" and attempt["error_message"].strip()
+    assert not (evidence / "rollouts/slot_000.json").exists()

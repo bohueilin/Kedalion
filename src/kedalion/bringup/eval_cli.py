@@ -31,6 +31,7 @@ from kedalion.bringup.config import Block1Config
 from kedalion.bringup.eval_bundle import (
     ROLLOUTS,
     next_rollout_sidecar,
+    rig_calibration_hash,
     rollout_record,
     utc_now,
     write_rollout_record,
@@ -211,6 +212,24 @@ def _resolve_attempt(path: Path, **outcome: object) -> None:
     os.replace(scratch, path)
 
 
+def _session_packet(session, session_id, authorization):
+    """Read the scoped packet and a local change token for this launch only."""
+    with (session / "provenance.json").open("rb") as source:
+        packet = strict_json_loads(source.read())
+        version = os.fstat(source.fileno())
+    if (
+        not isinstance(packet, dict)
+        or packet.get("authorization") != authorization
+        or packet.get("session_id") != session_id
+        or not isinstance(packet.get("env"), dict)
+        or not isinstance(packet.get("hardware_snapshot"), dict)
+    ):
+        raise ValueError(
+            "captured provenance differs from the launch authorization/session or packet shape"
+        )
+    return packet, (version.st_dev, version.st_ino, version.st_mtime_ns)
+
+
 def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     root, evidence = Path(args.root), Path(args.evidence_dir)
     plan = json.loads((evidence / "plan.json").read_bytes())
@@ -266,6 +285,12 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         return 2
     from kedalion.bringup.slot_custody import read_transition_capture, reserve
 
+    try:
+        calibration = rig_calibration_hash(root, validate=True)
+        _, preflight_version = _session_packet(session, args.session_id, authorization)
+    except (OSError, ValueError) as error:
+        print(f"NOT ARMED launch inputs: {error}")
+        return 2
     sidecar = next_rollout_sidecar(session)
     custody = reserve(session, sidecar)
     attempt = _reserve_attempt(evidence, slot, args, custody)
@@ -333,13 +358,19 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
             transition_capture=read_transition_capture(attempt, slot["order"], receipt_pin),
         )
         record["execution_receipt_sha256"] = receipt_pin
+        if record["calibration_hash"] != calibration:
+            raise ValueError("calibration manifest changed after launch preflight")
         stage = "provenance_validation"
-        packet = json.loads((Path(args.session_dir) / "provenance.json").read_bytes())
-        if packet["authorization"] != authorization or packet["session_id"] != args.session_id:
-            raise ValueError("captured provenance differs from the launch authorization/session")
+        packet, worker_version = _session_packet(session, args.session_id, authorization)
+        if worker_version == preflight_version:
+            raise ValueError("worker did not refresh session provenance")
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
         _resolve_attempt(
-            attempt, status="EVIDENCE_INVALID", error=type(error).__name__, stage=stage
+            attempt,
+            status="EVIDENCE_INVALID",
+            error=type(error).__name__,
+            error_message=str(error),
+            stage=stage,
         )
         print(f"slot {slot['order']:03d} consumed; {stage} failed: {error}")
         print(f"Attempt retained at {attempt}. The frozen block is paused.")
