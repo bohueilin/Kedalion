@@ -15,3 +15,17 @@ Use the 24 selected cooperative common-gauge layouts in the pinned parent report
 Use the replay gate's static equation at zero velocity, native bias plus the transpose of the load-site position Jacobian times the support force opposing gravity. Use 0.120 kg at gripperframe and report the smallest difference between the configured 0.98 N·m rating and absolute modeled shoulder-lift or elbow-flex torque across both arms. Require a strictly positive difference. Report the minimum XML joint margin, minimum clearance above a HOLD boundary, native penetrations and torque margin separately. Saturated cage queries provide a lower bound on distance. Use an FK-derived pose as a positive solver control and a target 2 m above it as a negative control. Neither enters the target populations.
 
 Record individual branches, sampled joint vectors, target angles, calculated margins, tool errors and locations outside the repository. Publish a discrete map by height and a handover terminal table or grouped map. A recommended full-task placement needs both a jointly acceptable handover and dock, a connecting route, and evidence for object support and target-specific seating. Missing any of these leaves the full-task placement unresolved. Physical bases, actuator derating, center of mass, contact, seating, calibration and the mass audit require separate measurement. [Mark observability](docking-angle-observability.md) · [Task milestones](task1-milestones.md)
+
+## Results
+
+Five of 27 discrete dock centers passed the geometry and 120 g load checks. All five lie in the lowest plane. The table lists passing x coordinates for each sampled row, in meters in the registered world frame. A dash means no passing branch at the three tested x coordinates.
+
+| y (m) | z = 0.06 m | z = 0.12 m | z = 0.18 m |
+|---|---|---|---|
+| −0.42 | 0.18, 0.26 | — | — |
+| −0.34 | 0.18, 0.26 | — | — |
+| −0.26 | 0.18 | — | — |
+
+All 24 cooperative handover terminals violated the cage in the static terminal check. Across the eight layouts for each tip, clearance relative to the limiting HOLD boundary ranged from −57.6 to −19.4 mm for tip 1, −84.0 to −20.1 mm for tip 2 and −59.2 to −20.1 mm for tip 3. Both numerical controls behaved as registered. The five isolated dock witnesses support further model study. None of the tested combinations supports a full-task placement recommendation. These deterministic grid and branch counts describe the sampled model only. The study did not test a connecting path, physical seating or real actuator margin.
+
+Raw report SHA-256: `34880c148d393c4f2dc812de8bfdfe9d1b9cf83fa62875c985422000ba90063f`. The report binds the 27 branch files by digest.
