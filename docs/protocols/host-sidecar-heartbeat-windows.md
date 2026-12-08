@@ -34,13 +34,16 @@ adjacent-write gaps in milliseconds, first/last edge coverage and number of gaps
 one nominal period, two periods and the firmware timeout. These are descriptive
 comparisons, not deployment thresholds.
 
-1. Observe level zero at entry; wait at most one minute. No input assertion. Treat
-   a missing or mixed level as an unqualified observed window.
-2. Request natural level 128 with at least 300 seconds since input. Poll for at most
-   900 seconds without requesting activity. If unavailable, retain a ten-minute
-   observational window explicitly labeled unqualified. Never substitute forced tier
-   timing or impute a level. Natural qualification requires the observed level at entry,
-   sampled every 30 seconds and exit, with no detected input reset.
+1. Measure the natural-level-128 request first, with no activity declaration. Include
+   the first five minutes of waiting in the ten-minute measured window. Sample the
+   actual level and seconds since input every second. Count only adjacent observations
+   at level 128 with at least 300 seconds since input at both ends and no detected input
+   reset; report covered seconds, longest contiguous observed block and total window.
+   Report zero when absent. A partial window cannot qualify the entire cell.
+2. Measure the requested level-zero comparison for ten minutes with no extra wait. If
+   needed declare activity once immediately before enrollment; record that declaration.
+   Sample actual levels every second, and report qualifying duration as above using the
+   level-zero criterion without the 300-second idle condition.
 3. Use one separate deterministic single-process SHA-256 compute loop on a fixed 1 MiB
    buffer, from before measurement until after it; record PID and completed iterations.
    Report actual idle level. No claim about different load intensity or CPU affinity.
