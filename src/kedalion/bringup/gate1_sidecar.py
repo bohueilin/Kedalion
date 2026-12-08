@@ -54,12 +54,36 @@ def read_raw_ticks(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
 
 
+def captured_rows(raw_rows, episode_index=None):
+    """Project frame rows while checking the shape and identity of intervening skips."""
+    frames = []
+    for row in raw_rows:
+        if isinstance(row, Mapping) and row.get("kind") == "capture_skip":
+            identity = row.get("episode_index")
+            if (
+                row.get("phase") != "record"
+                or "tick" in row
+                or any(
+                    type(row.get(field)) is not int or row[field] < 0
+                    for field in ("episode_index", "slot_index", "scheduled_ns")
+                )
+                or (episode_index is not None and identity != episode_index)
+            ):
+                raise ValueError("capture skip has an invalid slot, schedule or episode identity")
+        else:
+            frames.append(row)
+        if episode_index is None and isinstance(row, Mapping):
+            episode_index = row.get("episode_index")
+    return frames
+
+
 def _complete(
     raw_ticks: Sequence[Mapping[str, Any]],
     episode_index: int | None = None,
     recorded_frames: int | None = None,
 ) -> Sequence[Mapping[str, Any]]:
     """Verify writer keys before projection; the saved dataset length can also bind the tail."""
+    raw_ticks = captured_rows(raw_ticks, episode_index)
     if not raw_ticks:
         raise ValueError("no ticks")
     if recorded_frames is not None and (

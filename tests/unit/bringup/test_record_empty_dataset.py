@@ -146,6 +146,11 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
         created.append(ds)
         return ds
 
+    class NativeDataset:
+        pass
+
+    NativeDataset.create = staticmethod(create)
+
     class Manager:
         def __init__(self, dataset):
             self.dataset = dataset
@@ -159,7 +164,7 @@ def cli(driver, tmp_path, fake_bimanual, step_clock, monkeypatch):
     for name, attrs in {
         "lerobot.configs.video": {"RGBEncoderConfig": MagicMock()},
         "lerobot.datasets": {
-            "LeRobotDataset": SimpleNamespace(create=create),
+            "LeRobotDataset": NativeDataset,
             "VideoEncodingManager": Manager,
             "aggregate_pipeline_dataset_features": MagicMock(),
             "create_initial_features": MagicMock(),
@@ -231,6 +236,15 @@ def test_first_buffered_episode_goes_through_save_decode_sidecar_and_admission(c
     (ds,) = cli.created
     assert cli.managers == [ds] and ds.finalized
     assert ds.num_episodes == ds.frames == 1
+    anchor = json.loads((cli.session / "capture_clock.json").read_bytes())
+    assert anchor["session_id"] == "s-1"
+    assert anchor["wall_time_ns"] > 0 and anchor["monotonic_ns"] > 0
+    timing = [
+        json.loads(line) for line in (cli.session / "capture_timing.jsonl").read_text().splitlines()
+    ]
+    assert [entry["boundary"] for entry in timing] == ["start", "end"] * (1 + int(discard))
+    assert all({"user_idle_level", "seconds_since_input"} <= entry.keys() for entry in timing)
+    assert timing[-1]["sidecar_write_flush"][0]["slot_index"] == 0
     assert json.loads((ds.root / "meta/info.json").read_bytes())["total_frames"] == 1
     assert len(ds.cleared) == int(discard)
     assert (ds.root / "meta/photometric_lock.json").read_bytes() == (

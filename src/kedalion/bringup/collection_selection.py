@@ -9,7 +9,7 @@ from pathlib import Path
 
 from kedalion.bringup import data_card, pilot_freeze
 from kedalion.bringup.freeze import FreezeRefused, bound_record
-from kedalion.bringup.gate1_sidecar import NS_PER_S, gate1_ticks
+from kedalion.bringup.gate1_sidecar import NS_PER_S, captured_rows, gate1_ticks
 from kedalion.evidence.canonical import (
     canonical_json_bytes,
     canonical_json_line,
@@ -85,7 +85,7 @@ def _card(root, session, card_dir):
 
 
 def _raw_rows(data, index):
-    rows = [strict_json_loads(line) for line in data.splitlines()]
+    rows = captured_rows([strict_json_loads(line) for line in data.splitlines()], index)
     if not rows or any(
         not isinstance(row, dict)
         or row.get("phase") != "record"

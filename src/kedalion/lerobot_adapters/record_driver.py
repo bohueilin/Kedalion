@@ -60,7 +60,7 @@ import json
 import os
 import time
 from collections.abc import Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 import yaml
@@ -96,6 +96,7 @@ from kedalion.bringup.storage import (
 from kedalion.bringup.supervision import SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes, canonical_json_line, sha256_hex
 from kedalion.exit_criteria import exit_record_path, load_exit_record
+from kedalion.lerobot_adapters.capture_timing import capture_episode, session_clock
 from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.lerobot_adapters.guarded_session import (
@@ -200,12 +201,13 @@ class _RecordingFrames:
         self.add_frame = dataset.add_frame
 
 
-def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, **kwargs):
+def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, timing=None, **kwargs):
     _align_leader(guarded, teleop, link)
     dataset = kwargs.get("dataset")
     if dataset is not None:
         kwargs["dataset"] = _RecordingFrames(dataset)
-    return record_loop(robot=robot, teleop=teleop, **kwargs)
+    with timing if timing is not None else nullcontext():
+        return record_loop(robot=robot, teleop=teleop, **kwargs)
 
 
 class ThermalBaselineRefusal(ValueError):
@@ -490,6 +492,7 @@ def main(argv=None) -> int:
         if dataset is not None:  # Table 6: meta/photometric_lock.json present in the dataset
             (Path(dataset.root) / "meta/photometric_lock.json").write_bytes(lock_file + b"\n")
         listener, events = init_keyboard_listener()
+        session_clock(session, args.session_id)
         # Retain the video context until shutdown is confirmed. Its exit finalizes encoding.
         with ExitStack() as opened:
             if dataset is not None:
@@ -525,6 +528,7 @@ def main(argv=None) -> int:
                     link=link,
                     guarded=robot,
                     robot=loop_robot,
+                    timing=capture_episode(session, path, k, sidecar, recording.fps),
                     events=events,
                     fps=recording.fps,
                     teleop_action_processor=t_proc,

@@ -42,6 +42,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any
 
+from kedalion.bringup.rt_clock import NS_PER_S
 from kedalion.evidence.canonical import canonical_json_bytes
 
 _BUS_ERRORS = (ConnectionError, RuntimeError, TimeoutError, OSError)
@@ -122,6 +123,14 @@ class SidecarRobot:
         self._retries = retry_counter()
         self._tick_retries: dict[str, int] = {}
         self._tick_packet_errors: dict[str, int] = {}
+        self._capture_fps: int | None = None
+        self._capture_fixed_grid = False
+        self._capture_origin: int | None = None
+        self._next_slot = 0
+        self._capture_slot: dict[str, int] | None = None
+        self._capture_writes: list[dict[str, int | bool]] = []
+        self._capture_observation = False
+        self._capture_bus_end: int | None = None
         for arm, bus in arm_buses(inner).items():
             bus.sync_read = self._counted(arm, bus, bus.sync_read)
 
@@ -136,6 +145,8 @@ class SidecarRobot:
             finally:
                 failed = self._retries.failed - before
                 self._tick_retries[arm] = self._tick_retries.get(arm, 0) + failed
+                if self._capture_observation:
+                    self._capture_bus_end = self._clock()
 
         return counted
 
@@ -239,6 +250,63 @@ class SidecarRobot:
     def capture_time_ns(self) -> int:
         """Sample the same clock as the sidecar's observation and write timestamps."""
         return self._clock()
+
+    def start_capture(self, fps: int, *, fixed_grid: bool) -> None:
+        if self._file is None or self._phase != "record" or self._capture_fps is not None:
+            raise RuntimeError("capture timing requires an open record sidecar")
+        self._capture_fps = fps
+        self._capture_fixed_grid = fixed_grid
+        self._capture_origin = None
+        self._next_slot = 0
+        self._capture_slot = None
+        self._capture_writes = []
+
+    def finish_capture(self) -> list[dict[str, int | bool]]:
+        self._capture_fps = None
+        self._capture_slot = None
+        writes, self._capture_writes = self._capture_writes, []
+        return writes
+
+    def _take_slot(self, slot_index: int, scheduled_ns: int) -> dict[str, int]:
+        if self._capture_fps is None or self._file is None or slot_index != self._next_slot:
+            raise RuntimeError("capture slot must be the next scheduled slot on an open sidecar")
+        self._next_slot += 1
+        return {"slot_index": slot_index, "scheduled_ns": scheduled_ns}
+
+    def set_capture_slot(self, slot_index: int, scheduled_ns: int, tick_start_ns: int) -> None:
+        if self._capture_slot is not None:
+            raise RuntimeError("capture slot already awaits its observation")
+        self._capture_slot = self._take_slot(slot_index, scheduled_ns) | {
+            "tick_start_ns": tick_start_ns
+        }
+
+    def record_capture_skip(self, slot_index: int, scheduled_ns: int) -> None:
+        """Record a missing observation without consuming a dataset frame ordinal."""
+        self._write_row(
+            {
+                "kind": "capture_skip",
+                "phase": self._phase,
+                "episode_index": self._episode,
+                **self._take_slot(slot_index, scheduled_ns),
+            }
+        )
+
+    def _capture_fields(self, start: int) -> dict[str, int]:
+        fps = self._capture_fps
+        if fps is None:
+            return {}
+        if not self._capture_fixed_grid:
+            if self._capture_origin is None:
+                self._capture_origin = start
+            origin = self._capture_origin
+            slot = max(self._next_slot, ((start - origin + 1) * fps - 1) // NS_PER_S)
+            for missed in range(self._next_slot, slot):
+                self.record_capture_skip(missed, origin + missed * NS_PER_S // fps)
+            self.set_capture_slot(slot, origin + slot * NS_PER_S // fps, start)
+        fields, self._capture_slot = self._capture_slot, None
+        if fields is None:
+            raise RuntimeError("fixed-grid observation is missing its scheduled slot")
+        return fields
 
     def mark(self, **fields: Any) -> None:
         """Add fields to the current tick before it is written (F-05: refill_requested)."""
@@ -362,6 +430,9 @@ class SidecarRobot:
         self._tick_retries = dict.fromkeys(arm_buses(self.inner), 0)
         self._tick_packet_errors = {}
         start = self._clock()
+        capture = self._capture_fields(start)
+        self._capture_observation = bool(capture)
+        self._capture_bus_end = None
         try:
             obs = self.inner.get_observation()
             for name, (_, frame) in self._camera_freezes.items():
@@ -369,6 +440,8 @@ class SidecarRobot:
             error = None
         except _BUS_ERRORS as exc:
             obs, error = None, f"{type(exc).__name__}: {exc}"
+        finally:
+            self._capture_observation = False
         end = self._clock()
         tick = {
             "episode_index": self._episode,
@@ -389,6 +462,8 @@ class SidecarRobot:
             else {k: float(v) for k, v in obs.items() if k.endswith(".pos")},
             **self._camera_fields(obs),
         }
+        if capture:
+            tick.update(capture, capture_bus_read_end_ns=self._capture_bus_end)
         self._poll_attempted = False
         failed = error is not None
         tick["status_byte"] = (
@@ -451,8 +526,7 @@ class SidecarRobot:
         }
         if self._file is not None:
             try:
-                self._file.write(canonical_json_bytes(tick) + b"\n")
-                self._file.flush()
+                self._write_row(tick)
             except Exception:
                 self.terminal_writer_failed = "release_confirmed" in tick and any(
                     f.startswith("TORQUE_OFF_") for f in flags
@@ -461,3 +535,26 @@ class SidecarRobot:
         self.last_tick = tick
         self._tick += 1
         self._pending, self._note_raw, self._note_flags = {}, None, []
+
+    def _write_row(self, row: dict[str, Any]) -> None:
+        payload = canonical_json_bytes(row) + b"\n"
+        file = self._file
+        if self._capture_fps is None or "slot_index" not in row:
+            file.write(payload)
+            file.flush()
+            return
+        begin = self._clock()
+        flushed = False
+        try:
+            file.write(payload)
+            file.flush()
+            flushed = True
+        finally:
+            self._capture_writes.append(
+                {
+                    "slot_index": row["slot_index"],
+                    "begin_ns": begin,
+                    "elapsed_ns": self._clock() - begin,
+                    "flushed": flushed,
+                }
+            )

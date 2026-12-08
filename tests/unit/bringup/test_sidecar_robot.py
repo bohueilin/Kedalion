@@ -337,3 +337,27 @@ def test_per_camera_hash_runs_track_sampled_content_and_reset_across_gaps_and_ep
     side.send_action(fake_bimanual.positions)
     side.close_sidecar()
     assert side.last_tick["cam_wrist_left_identical_hash_run"] == 1
+
+
+def test_record_slot_clock_keeps_skips_out_of_frame_ordinals(tmp_path, fake_bimanual, step_clock):
+    path = tmp_path / "capture.jsonl"
+    sidecar = SidecarRobot(fake_bimanual, 30, 30, [], clock=step_clock)
+    sidecar.open_sidecar(path, "record", 2)
+    sidecar.start_capture(fps=30, fixed_grid=False)
+    sidecar.get_observation()
+    sidecar.send_action(dict(fake_bimanual.positions))
+    step_clock.now += 102_000_000
+    sidecar.get_observation()
+    sidecar.send_action(dict(fake_bimanual.positions))
+    timings = sidecar.finish_capture()
+    sidecar.close_sidecar()
+
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [r["slot_index"] for r in rows] == [0, 1, 2, 3]
+    assert [r.get("tick") for r in rows] == [0, None, None, 1]
+    assert [r.get("kind") for r in rows] == [None, "capture_skip", "capture_skip", None]
+    assert rows[-1]["scheduled_ns"] - rows[0]["scheduled_ns"] == 100_000_000
+    assert rows[-1]["tick_start_ns"] > rows[-1]["scheduled_ns"]
+    assert rows[0]["t_bus_read_end"] >= rows[0]["tick_start_ns"]
+    assert "t_cam_wrist_left" in rows[0] and "cam_wrist_left_seq" in rows[0]
+    assert [row["slot_index"] for row in timings] == [0, 1, 2, 3]
