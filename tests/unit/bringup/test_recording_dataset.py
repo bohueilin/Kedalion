@@ -272,7 +272,44 @@ def run_partial_connect(folder, stall, saved_count, video=False):
         )
 
 
-if __name__ == "__main__":
+def test_readonly_metadata_close_preserves_primary_exit(tmp_path):
+    pytest.importorskip("lerobot.datasets")
+    child = subprocess.run(
+        [sys.executable, __file__, str(tmp_path), "readonly-meta"],
+        capture_output=True,
+        text=True,
+        timeout=35,
+    )
+    assert child.returncode == 1, child.stderr
+    assert "ConnectionError: primary session error" in child.stderr
+    assert "PermissionError" in child.stderr
+
+
+def run_readonly_meta(folder):
+    from kedalion.cleanup import cleanup_steps
+    from kedalion.lerobot_adapters.recording_dataset import close_saved_recording
+
+    dataset = make_dataset(folder / "capture")
+    dataset.add_frame(
+        {
+            "observation.images.wrist": np.zeros((8, 8, 3), dtype=np.uint8),
+            "action": np.array([0], dtype=np.float32),
+            "task": "fixture",
+        }
+    )
+    dataset.save_episode()
+    (dataset.root / "meta").chmod(0o555)
+    try:
+        raise ConnectionError("primary session error")
+    except ConnectionError as error:
+        with cleanup_steps(error) as attempt, attempt():
+            close_saved_recording(dataset)
+        raise
+
+
+if __name__ == "__main__" and sys.argv[2] == "readonly-meta":
+    run_readonly_meta(Path(sys.argv[1]))
+elif __name__ == "__main__":
     run_partial_connect(
         Path(sys.argv[1]), bool(int(sys.argv[2])), int(sys.argv[3]), sys.argv[4:] == ["video"]
     )

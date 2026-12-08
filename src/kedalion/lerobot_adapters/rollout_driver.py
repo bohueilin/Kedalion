@@ -159,11 +159,11 @@ def _finish(robot: Any, policy: PolicyLink | None, dataset: Any) -> None:
                 confirm_shutdown(robot, robot.link, _cut_prompt)
             confirmed = True
         if not confirmed:
+            with attempt():
+                robot.inner.close_sidecar()
             if dataset is not None:
                 with attempt():
                     close_saved_recording(dataset)
-            with attempt():
-                robot.inner.close_sidecar()
         else:
             if dataset is not None:
                 with attempt(), robot.link.paused():

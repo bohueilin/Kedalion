@@ -121,6 +121,7 @@ def test_lost_device_connection_does_not_confirm_cut_on_a_supervised_slot(driver
         is_connected=False,
         link=link,
         check_estop=lambda: calls.append("check"),
+        inner=SimpleNamespace(close_sidecar=lambda: calls.append("sidecar")),
     )
     dataset = SimpleNamespace(
         has_pending_frames=lambda: False, finalize=lambda: calls.append("finalize")
@@ -129,7 +130,7 @@ def test_lost_device_connection_does_not_confirm_cut_on_a_supervised_slot(driver
     dataset.meta = SimpleNamespace(finalize=lambda: calls.append("metadata"))
     with pytest.raises(RuntimeError, match="shutdown unconfirmed"):
         driver._finish(robot, None, dataset)
-    assert calls == ["check", "data", "metadata"]
+    assert calls == ["check", "sidecar", "data", "metadata"]
 
 
 def rows(path):

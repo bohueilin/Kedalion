@@ -165,6 +165,10 @@ def close_saved_recording(dataset):
         with attempt():
             writer.close_writer()
         with attempt():
-            dataset.meta.finalize()
+            try:
+                dataset.meta.finalize()
+            finally:
+                # A failed native flush cannot safely retry after interpreter teardown.
+                dataset.meta._finalized = True
     if marker is not None:
         dataset._restore_indexed_rows(marker)

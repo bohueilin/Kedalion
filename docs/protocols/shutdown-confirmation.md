@@ -42,7 +42,8 @@ saves so a reader can reopen them. After an interrupted save, cleanup checks the
 only the unindexed tail of the final data shard. An unresolved recovery marker identifies the
 episode and its intended half-open row range and prevents training-view preparation. Video
 files can retain unindexed trailing frames. Indexed episode timestamps define the usable media. Each file close is attempted independently and cleanup errors attach to
-the session error.
+the session error. A failed metadata flush is reported once. Cleanup disarms the native
+metadata destructor before interpreter shutdown.
 
 The recording adapter abandons queued scratch images and signals the native daemon threads.
 It bypasses the upstream destructor's queue join and video flush. A thread already inside
