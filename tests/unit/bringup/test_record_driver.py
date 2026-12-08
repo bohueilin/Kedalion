@@ -69,6 +69,42 @@ def test_record_refuses_low_space_before_device_setup(driver, monkeypatch, tmp_p
     assert "1 bytes available, 260046848 bytes required" in capsys.readouterr().out
 
 
+def test_driver_routes_buffered_cadence_without_replaying_before_save(driver, monkeypatch):
+    from contextlib import nullcontext
+
+    from kedalion.lerobot_adapters import buffered_recording
+
+    monkeypatch.setattr(driver, "_align_leader", lambda *_: None)
+    report = object()
+    clock, sidecar = object(), object()
+
+    def candidate(**kwargs):
+        assert kwargs["defer_replay"] is True
+        assert kwargs["sidecar"] is sidecar and kwargs["clock_runner"] is clock
+        return report
+
+    monkeypatch.setattr(buffered_recording, "buffered_record_loop", candidate)
+
+    def stock(**kwargs):
+        pytest.fail("opt-in cadence reached stock capture")
+
+    assert (
+        driver._aligned_record_loop(
+            stock,
+            robot=object(),
+            teleop=object(),
+            link=object(),
+            guarded=object(),
+            timing=nullcontext(lambda **fields: None),
+            cadence="absolute-time-constraint",
+            sidecar=sidecar,
+            clock_runner=clock,
+            dataset=SimpleNamespace(fps=30, features={}, add_frame=lambda _: None),
+        )
+        is report
+    )
+
+
 @pytest.mark.parametrize("current", [41, 50])
 def test_episode_refuses_rising_temperature_below_absolute_limit(driver, monkeypatch, current):
     now = BASELINE_S * NS_PER_S

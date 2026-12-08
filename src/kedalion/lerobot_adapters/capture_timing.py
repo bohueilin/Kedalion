@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -11,6 +12,53 @@ from functools import cache
 
 from kedalion.cleanup import cleanup_steps
 from kedalion.evidence.canonical import canonical_json_line, strict_json_loads
+
+
+@contextmanager
+def task_latency_tier_zero():
+    """Request lower task timer leeway while scheduling an ordinary capture, then restore."""
+    if sys.platform != "darwin":
+        raise RuntimeError("task latency tier 0 is available on macOS")
+    lib = ctypes.CDLL(None)
+    word = ctypes.c_uint32
+    task = word.in_dll(lib, "mach_task_self_").value
+    get = lib.task_policy_get
+    get.argtypes = (
+        word,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(word),
+        ctypes.POINTER(ctypes.c_int),
+    )
+    set_policy = lib.task_policy_set
+    set_policy.argtypes = (word, ctypes.c_int, ctypes.POINTER(ctypes.c_int), word)
+    task_base_qos, latency_tier_zero = 8, 0xFF0001  # Mach task_policy.h
+    previous, count, default = (ctypes.c_int * 2)(), word(2), ctypes.c_int()
+    status = get(task, task_base_qos, previous, ctypes.byref(count), ctypes.byref(default))
+    if status or count.value != len(previous):
+        raise RuntimeError(f"could not read capture task QoS policy ({status})")
+    desired = (ctypes.c_int * 2)(latency_tier_zero, previous[1])
+    status = set_policy(task, task_base_qos, desired, len(desired))
+    if status:
+        raise RuntimeError(f"capture task latency tier 0 refused ({status})")
+    error = None
+    try:
+        yield
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        with cleanup_steps(error) as attempt, attempt():
+            status = set_policy(task, task_base_qos, previous, len(previous))
+            if status:
+                raise RuntimeError(f"could not restore capture task QoS policy ({status})")
+
+
+def declare_user_activity() -> None:
+    """Request the session's optional macOS user-activity assertion."""
+    if sys.platform != "darwin":
+        raise RuntimeError("the capture user-activity assertion is available on macOS")
+    subprocess.run(("/usr/bin/caffeinate", "-u", "-t", "1"), check=True)
 
 
 @cache
@@ -87,7 +135,9 @@ def session_clock(session, session_id: str) -> None:
 
 
 @contextmanager
-def capture_episode(session, path, episode_index, sidecar, fps, *, fixed_grid=False):
+def capture_episode(
+    session, path, episode_index, sidecar, fps, *, fixed_grid=False, activity_declared=False
+):
     """Write independent loop boundaries, retaining write plus flush time for each row."""
     log = session / "capture_timing.jsonl"
     match = {"episode_index": episode_index, "attempt_file": path.name}
@@ -110,7 +160,11 @@ def capture_episode(session, path, episode_index, sidecar, fps, *, fixed_grid=Fa
             finished = True
             record("end", sidecar_write_flush=sidecar.finish_capture(), **fields)
 
-    record("start", cadence="fixed_grid" if fixed_grid else "stock")
+    record(
+        "start",
+        cadence="fixed_grid" if fixed_grid else "stock",
+        activity_declared=activity_declared,
+    )
     sidecar.start_capture(fps, fixed_grid=fixed_grid)
     error = None
     try:

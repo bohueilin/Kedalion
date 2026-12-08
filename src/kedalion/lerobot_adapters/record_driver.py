@@ -58,9 +58,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import threading
 import time
 from collections.abc import Mapping
 from contextlib import ExitStack, nullcontext
+from dataclasses import asdict
 from pathlib import Path
 
 import yaml
@@ -87,6 +89,7 @@ from kedalion.bringup.gate1_sidecar import BASELINE_S, NS_PER_S, TEMPERATURE, ga
 from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
+from kedalion.bringup.rt_clock import clocked
 from kedalion.bringup.shadow import shadow_record
 from kedalion.bringup.storage import (
     InsufficientCaptureSpace,
@@ -96,7 +99,12 @@ from kedalion.bringup.storage import (
 from kedalion.bringup.supervision import SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes, canonical_json_line, sha256_hex
 from kedalion.exit_criteria import exit_record_path, load_exit_record
-from kedalion.lerobot_adapters.capture_timing import capture_episode, session_clock
+from kedalion.lerobot_adapters.capture_timing import (
+    capture_episode,
+    declare_user_activity,
+    session_clock,
+    task_latency_tier_zero,
+)
 from kedalion.lerobot_adapters.encoder_check import episode_decode_counts
 from kedalion.lerobot_adapters.guarded_robot import GuardedRobot
 from kedalion.lerobot_adapters.guarded_session import (
@@ -127,6 +135,9 @@ from kedalion.lerobot_adapters.shadow_tap import ShadowTap
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 from kedalion.safety.liveness import LivenessConfig, LivenessMonitor
 from kedalion.safety.states import State
+
+DEFAULT_CAPTURE_CADENCE = "stock"
+_CADENCES = ("stock", "absolute-time-constraint", "absolute-ordinary")
 
 
 def _gate1(root: Path) -> Gate1ConfigSnapshot:
@@ -201,13 +212,66 @@ class _RecordingFrames:
         self.add_frame = dataset.add_frame
 
 
-def _aligned_record_loop(record_loop, *, robot, teleop, link, guarded, timing=None, **kwargs):
+def record_clock_runner(root, cadence, fps):
+    if cadence == "stock":
+        return None
+    if cadence == "absolute-ordinary":
+
+        def ordinary(run):
+            with task_latency_tier_zero():
+                return run(threading.Event())
+
+        return ordinary
+    limits = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").policy_feed
+
+    def require_grant(granted):
+        if not granted:
+            raise RuntimeError("capture time-constraint policy was refused")
+
+    def constrained(run):
+        return clocked(
+            run,
+            period_s=1 / fps,
+            computation_s=limits.computation_s,
+            constraint_s=limits.constraint_s,
+            switch_interval_s=limits.switch_interval_s,
+            on_policy=require_grant,
+        )
+
+    return constrained
+
+
+def _aligned_record_loop(
+    record_loop,
+    *,
+    robot,
+    teleop,
+    link,
+    guarded,
+    timing=None,
+    cadence="stock",
+    sidecar=None,
+    clock_runner=None,
+    **kwargs,
+):
     _align_leader(guarded, teleop, link)
     dataset = kwargs.get("dataset")
     if dataset is not None:
         kwargs["dataset"] = _RecordingFrames(dataset)
-    with timing if timing is not None else nullcontext():
-        return record_loop(robot=robot, teleop=teleop, **kwargs)
+    with timing if timing is not None else nullcontext() as finish:
+        if cadence == "stock":
+            return record_loop(robot=robot, teleop=teleop, **kwargs)
+        from kedalion.lerobot_adapters.buffered_recording import buffered_record_loop
+
+        return buffered_record_loop(
+            robot=robot,
+            teleop=teleop,
+            sidecar=sidecar,
+            clock_runner=clock_runner,
+            on_capture_end=lambda: finish(exit="returned"),
+            defer_replay=True,
+            **kwargs,
+        )
 
 
 class ThermalBaselineRefusal(ValueError):
@@ -296,6 +360,8 @@ def main(argv=None) -> int:
     parser.add_argument("--episodes", type=int, required=True)
     parser.add_argument("--episode-time-s", type=float, default=60.0)  # DatasetRecordConfig default
     parser.add_argument("--reset-time-s", type=float, default=60.0)  # DatasetRecordConfig default
+    parser.add_argument("--capture-cadence", choices=_CADENCES)
+    parser.add_argument("--declare-user-activity", action="store_true")
     parser.add_argument("--policy-path")
     parser.add_argument("--hw-session", type=Path)  # SHADOW: human-issued session authority
     parser.add_argument("--train-repo-id")
@@ -304,6 +370,11 @@ def main(argv=None) -> int:
     parser.add_argument("--cage", action="store_true")  # Table 8e row 3 commissioning only
     parser.add_argument("--root", default=".")
     args = parser.parse_args(argv)
+    cadence = args.capture_cadence or (
+        DEFAULT_CAPTURE_CADENCE if args.mode == "record" else "stock"
+    )
+    if args.mode == "shadow" and cadence != "stock":
+        parser.error("buffered capture is available for dataset recording")
     root, session = Path(args.root), Path(args.session_dir)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ.pop("HF_TOKEN", None)
@@ -389,6 +460,7 @@ def main(argv=None) -> int:
     tap = policy = None
     authorization = shadow_execution = None
     qa_snapshot = _gate1(root)
+    capture_clock = record_clock_runner(root, cadence, recording.fps)
     stamp = time.strftime("%Y%m%dT%H%M%S")
     ledger = session / "gate1_ledger.jsonl"
     cal_root = Path(HF_LEROBOT_CALIBRATION)  # lerobot's resolved path; the variable may be unset
@@ -521,14 +593,28 @@ def main(argv=None) -> int:
                 except (InsufficientCaptureSpace, OSError, ValueError) as error:
                     print(f"no new episode: {error}")
                     break
+                if args.declare_user_activity:
+                    with link.paused():
+                        declare_user_activity()
                 sidecar.open_sidecar(path, "record", k)
                 robot.idle()  # the pause before this loop was deliberate (saving, baseline)
-                _aligned_record_loop(
+                captured = _aligned_record_loop(
                     record_loop,
                     link=link,
                     guarded=robot,
                     robot=loop_robot,
-                    timing=capture_episode(session, path, k, sidecar, recording.fps),
+                    timing=capture_episode(
+                        session,
+                        path,
+                        k,
+                        sidecar,
+                        recording.fps,
+                        fixed_grid=cadence != "stock",
+                        activity_declared=args.declare_user_activity,
+                    ),
+                    cadence=cadence,
+                    sidecar=sidecar,
+                    clock_runner=capture_clock,
                     events=events,
                     fps=recording.fps,
                     teleop_action_processor=t_proc,
@@ -568,6 +654,7 @@ def main(argv=None) -> int:
                     break  # clearing image buffers can wait on encoder threads
                 if events["rerecord_episode"]:
                     events["rerecord_episode"] = events["exit_early"] = False
+                    captured = None
                     if dataset is not None:
                         dataset.clear_episode_buffer()
                     finalize_attempt(path, saved=False)
@@ -575,6 +662,12 @@ def main(argv=None) -> int:
                     continue
                 with link.paused():  # saving, decoding and Gate 1 are a deliberate wait
                     if dataset is not None:
+                        if captured is not None and cadence != "stock":
+                            hashes = session / "capture_hashes"
+                            hashes.mkdir(exist_ok=True)
+                            report = captured.replay()
+                            with (hashes / f"{path.stem}.json").open("xb") as handle:
+                                handle.write(canonical_json_line(asdict(report)))
                         if not dataset.has_pending_frames():
                             # A keyboard stop can precede the first frame in record_loop.
                             finalize_attempt(path, saved=False)

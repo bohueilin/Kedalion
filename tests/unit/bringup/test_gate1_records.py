@@ -100,6 +100,7 @@ def record_episode(
         robot.send_action(
             {"left_shoulder_pan.pos": float(min(k + 1, 20)), "left_gripper.pos": 10.0}
         )
+    robot.finish_capture()
     robot.close_sidecar()
     return [json.loads(line) for line in path.read_text().splitlines()], robot
 
