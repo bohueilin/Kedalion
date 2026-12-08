@@ -2,6 +2,43 @@
 
 Kedalion asks whether a policy trained from demonstrations can hand over and dock a lightweight object on a particular supervised bench, and whether a second analyst can reconstruct the conclusion. It uses two SO-ARM101 leader–follower pairs, ACT action chunks, a Mac mini M4 Pro and LeRobot 0.6.1. An operator collects demonstrations, reviewers admit episodes, a frozen rule selects the checkpoint, and the planned blinded grading procedure scores recorded slots against the preregistered rubric. The first comparison is a same-checkpoint A/A pilot followed by Stage A. [Design §§3.5–3.10](2026-11-03-manipulation-lab-design.md)
 
+## December 8 · decision after the native recorder study
+
+Stock remains the default recorder. Four of four time-constraint cells in the registered
+device-free LeRobot comparison met the clock, storage and sidecar criteria. They started
+14,400 of 14,400 scheduled slots and performed zero PNG file operations between first and
+last tick. The two stock cells assigned to natural idle level 128 used forced tier 2 and
+missed 308 and 110 of 3,600 starts, respectively. The registered positive control required
+two genuinely idle stock episodes. A level-0 stock run ended in LIVENESS_HOLD and an
+ordinary-clock fallback retry expired before dispatch. The episode buffer reached about
+10.2 GiB process high water and the longest selected time-constraint post-loop close took
+116.41 seconds. These are fixed episodes on one host with blocking fake devices.
+[Registered comparison](../protocols/recorder-controlled-repeat.md)
+
+Gate 1 v2 now checks consecutive slot identity, median period within 1 ms and first-to-last
+span within one nominal period. Grading requires the returned launcher attempt. Interrupted
+native recordings can recover their indexed prefix. An unconfirmed shutdown closes the
+sidecar first, and failed native metadata finalization suppresses a destructor retry.
+[Admission evidence](../protocols/gate1-admission-ledger.md) · [Shutdown evidence](../protocols/shutdown-confirmation.md) · [Grading custody](../protocols/slot-execution-custody.md)
+
+The placement screen found acceptable dock branches at 5 of 27 model locations under the
+120 g load model. None of 24 handover layouts cleared the cage, so a full-task placement
+recommendation remains open. Twelve frozen RGB ACT checkpoints reproduced their original
+FIFO errors on the 16 held-out starts. Four-head replay averaged 20.529 mm versus 19.805
+mm for a stationary receiver and 4.320 mm for the geometry teacher. The decoder has four
+heads. Longer distinct-head comparisons require a different model.
+[Placement](../protocols/task1-placement-study.md) · [Frozen queue study](../protocols/frozen-queue-autopsy.md)
+
+The lift-then-fold PARK model finished 44 of 54 original starts and refused 10. The
+expiry candidate tripped 25 of 25 nominal scenarios. The frozen-camera candidate tripped
+25 of 25 visually static controls with changing commands. All are simulated candidates.
+The existing stop policy remains selected. [PARK](../protocols/screened-park-comparison.md) · [Stop reactions](../protocols/stop-reaction-comparison.md) · [Refill reserve](../protocols/chunk-refill-arithmetic.md)
+
+Owner Step 1 remains open. The next owner evidence is the archive identity, independent
+backup and verified restore. The offline exhibit gives the rig, findings, corrections and
+owner roadmap their own pages. Physical milestone cells await observations.
+[Open the exhibit](../design/exhibit/index.html) · [Owner procedures](IMPLEMENTATION_NOTES.md)
+
 ## December 4 · controlled recorder and interruption follow-up
 
 The controlled recorder comparison completed 12 episodes with the declared timer
