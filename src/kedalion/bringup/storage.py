@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 from pathlib import Path
 from typing import Literal
@@ -10,10 +11,16 @@ import yaml
 from pydantic import BaseModel, ConfigDict
 
 BYTES_PER_GB = 1_000_000_000  # decimal gigabytes, as in design D-18
+_CAPTURE_RESERVE_BYTES = 128 * 1024**2  # Parquet, metadata, and evidence
+_RGB_STAGING_BYTES_PER_TICK = 4 * 1024**2  # Three 640 x 480 RGB PNGs and encode overhead
 
 
 class CodecNotFrozen(RuntimeError):
     """Recording is refused until configs/data/recording.yaml is frozen with measured values."""
+
+
+class InsufficientCaptureSpace(RuntimeError):
+    """A capacity check refused a new episode before it produced frames."""
 
 
 class RgbEncoder(BaseModel):
@@ -39,6 +46,24 @@ class RecordingConfig(BaseModel):
 
 def free_gb(path: Path) -> float:
     return shutil.disk_usage(path).free / BYTES_PER_GB
+
+
+def require_capture_space(path: Path, duration_s: float, fps: int, *, video: bool = True) -> None:
+    """Check peak scratch space on the destination filesystem before capture.
+
+    The bound covers the configured RGB streams at the nominal frame count, even
+    though encoded video is normally much smaller. Evidence-only paths use the reserve.
+    """
+    if not math.isfinite(duration_s) or duration_s < 0 or fps <= 0:
+        raise ValueError("capture requires a finite nonnegative duration and positive frame rate")
+    required = _CAPTURE_RESERVE_BYTES
+    if video:
+        required += math.ceil(duration_s * fps) * _RGB_STAGING_BYTES_PER_TICK
+    destination = path.resolve()
+    volume = next(p for p in (destination, *destination.parents) if p.is_dir())
+    available = shutil.disk_usage(volume).free
+    if available < required:
+        raise InsufficientCaptureSpace(f"{available} bytes available, {required} bytes required")
 
 
 def load_recording_config(path: Path, require_frozen: bool = True) -> RecordingConfig:

@@ -134,10 +134,12 @@ def slot_args(root, evidence, k, session):
     )
 
 
-def run_all(root, evidence, slots, session, launch=None):
+def run_all(root, evidence, slots, session, launch=None, exit_codes=None):
     for k in range(len(slots)):
         args = slot_args(root, evidence, k, session)
-        assert eval_cli.run_slot(args, launch=launch or fake_rollout(session)) == 0
+        assert eval_cli.run_slot(args, launch=launch or fake_rollout(session)) == (
+            exit_codes or {}
+        ).get(k, 0)
 
 
 def test_run_slot_writes_the_per_rollout_record(root):
@@ -246,12 +248,12 @@ def frozen_spec(root, ics, checkpoint=CKPT, name="stage-a-task1", aa=None):
     return path
 
 
-def evaluated_blocks(root, spec=None, rollout=fake_rollout):
+def evaluated_blocks(root, spec=None, rollout=fake_rollout, aa_exit_codes=None):
     """A/A block (one checkpoint, two aliases, 20 ICs) and Stage A (30 ID slots), graded."""
     session = root / "sessions" / "sess-1"
     ckpt = {"path": "runs/a/checkpoints/last/pretrained_model", "sha256": CKPT}
     aa, aa_slots = schedule(root, "aa-1", [ckpt, ckpt], 20, spec=spec)
-    run_all(root, aa, aa_slots, session, rollout(session))
+    run_all(root, aa, aa_slots, session, rollout(session), aa_exit_codes)
     aa_wins = [s["order"] for s in aa_slots if s["alias"] == "alias-a"][:16]
     aa_wins += [s["order"] for s in aa_slots if s["alias"] == "alias-b"][:15]
     stage, slots = schedule(root, "stage-a-1", [ckpt], 30, spec=spec)

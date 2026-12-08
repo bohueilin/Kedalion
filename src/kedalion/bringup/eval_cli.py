@@ -56,6 +56,7 @@ from kedalion.bringup.grade_seal import (
     verify_grade_seals,
 )
 from kedalion.bringup.shadow import checkpoint_sha256
+from kedalion.bringup.storage import InsufficientCaptureSpace, require_capture_space
 from kedalion.evidence.canonical import (
     canonical_json_bytes,
     canonical_json_line,
@@ -247,6 +248,14 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         for failure in failures:
             print(f"NOT ARMED {failure}")
         return 2
+    session = Path(args.session_dir)
+    try:
+        require_capture_space(Path(plan["dataset_root"]), plan["episode_time_s"], plan["fps"])
+        require_capture_space(session, plan["episode_time_s"], plan["fps"], video=False)
+        require_capture_space(evidence, plan["episode_time_s"], plan["fps"], video=False)
+    except (InsufficientCaptureSpace, OSError, ValueError) as error:
+        print(f"NOT ARMED capture space: {error}")
+        return 2
     assigned = checkpoint
     try:  # Table 8d guard 1: the weights the policy process loads carry the sealed digest
         weights = checkpoint_sha256(Path(assigned["path"]))
@@ -257,7 +266,6 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
         return 2
     from kedalion.bringup.slot_custody import read_transition_capture, reserve
 
-    session = Path(args.session_dir)
     sidecar = next_rollout_sidecar(session)
     custody = reserve(session, sidecar)
     attempt = _reserve_attempt(evidence, slot, args, custody)

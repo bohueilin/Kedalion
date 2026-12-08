@@ -39,7 +39,11 @@ from kedalion.bringup.config import Block1Config
 from kedalion.bringup.policy_feed import PolicyFeed
 from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rt_clock import NS_PER_S, Pacer, clocked
-from kedalion.bringup.storage import load_recording_config
+from kedalion.bringup.storage import (
+    InsufficientCaptureSpace,
+    load_recording_config,
+    require_capture_space,
+)
 from kedalion.bringup.supervision import STREAMING, TORQUE_OFF
 from kedalion.lerobot_adapters.config_kedalion_guarded import KedalionGuardedConfig
 from kedalion.lerobot_adapters.kedalion_guarded import KedalionGuarded, follower_ranges
@@ -214,6 +218,12 @@ def main(argv=None) -> int:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ.pop("HF_TOKEN", None)
     root = Path(args.root)
+    try:
+        require_capture_space(Path(args.dataset_root), args.episode_time_s, args.fps)
+        require_capture_space(Path(args.session_dir), args.episode_time_s, args.fps, video=False)
+    except (InsufficientCaptureSpace, OSError, ValueError) as error:
+        print(f"NOT ARMED capture space: {error}")
+        return 2
     block1 = Block1Config.from_yaml(root / "configs/bringup/block1.yaml")
     import yaml
     from lerobot.utils.utils import init_logging

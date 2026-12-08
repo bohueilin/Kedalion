@@ -191,26 +191,37 @@ class SidecarRobot:
         if self._file is not None:
             file = self._file
             self._file = None
+            # Keep the same inode pinned through close(), including its final buffered retry.
+            # A terminal write error can leave a valid prefix; the chunk verifier checks it.
             try:
-                snapshot = (
-                    os.fstat(file.fileno()) if self._phase in ("rollout", "shutdown") else None
-                )
+                pinned = os.dup(file.fileno()) if self._phase in ("rollout", "shutdown") else None
             except (OSError, ValueError):
-                snapshot = None
-            finally:
+                pinned = None
+            if pinned is None:
                 file.close()
-            if snapshot is not None:
-                path = Path(file.name)
-                # Only the trusted session root can have a platform alias (e.g. a temp root).
-                # Keep the role directory and filename lexical for the archive's member fence.
+                return
+            try:
                 try:
-                    key = path.parent.parent.resolve() / path.parent.name / path.name
-                except (OSError, RuntimeError):
-                    return
-                self._closed_sidecars[key] = snapshot
+                    file.close()
+                except OSError:
+                    if self._phase == "rollout" and self.terminal_writer_failed and file.closed:
+                        self._remember_sidecar(file.name, os.fstat(pinned))
+                    raise
+                self._remember_sidecar(file.name, os.fstat(pinned))
+            finally:
+                os.close(pinned)
+
+    def _remember_sidecar(self, name: str, snapshot: os.stat_result) -> None:
+        path = Path(name)
+        # Resolve only the session root; retain lexical role paths for the member fence.
+        try:
+            key = path.parent.parent.resolve() / path.parent.name / path.name
+        except (OSError, RuntimeError):
+            return
+        self._closed_sidecars[key] = snapshot
 
     def closed_sidecar_matches(self, path: Path, actual: os.stat_result) -> bool:
-        """Check a successful close on this wrapper before post-shutdown archival."""
+        """Match the closed stream identity and final size before post-shutdown archival."""
         saved = self._closed_sidecars.get(path.absolute())
         if saved is None:
             return False

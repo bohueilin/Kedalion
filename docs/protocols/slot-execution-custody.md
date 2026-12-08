@@ -16,7 +16,7 @@ replay of those bytes later fails.
 
 | Role | Source in the named session | Evidence required |
 | --- | --- | --- |
-| rollout | sidecar/rollout_NNNNNN.jsonl | Current wrapper successfully closed the file, with matching device, inode, size and modification time. |
+| rollout | sidecar/rollout_NNNNNN.jsonl | Current wrapper closed the stream; device, inode, size and modification time match the descriptor snapshot taken after the final flush attempt. |
 | chunks | sidecar/chunks_NNNNNN.jsonl | This worker successfully published the chunk file and its digest matches the captured bytes. |
 | park | sidecar/park_NNNNNN.jsonl | Current wrapper successfully closed the normal cleanup file. |
 | shutdown | sidecar/shutdown_NNNNNN.jsonl | Current wrapper successfully closed the fallback cleanup file. |
@@ -27,6 +27,11 @@ path before reservation. `unavailable` records the absence of admissible bytes. 
 worker receipt yields `receipt_unavailable`. Historical archives without the custody group
 report `legacy`. Fenced paths, exact role names and the allocated episode index constrain which
 files the exporter can open. It rejects redirected paths and copies the bytes it hashed.
+
+A terminal row can fail at the buffered writer. The receipt binds the final bytes on the
+same open file, whether the close flushed the row on retry or the write failed again.
+Replay checks the preceding complete ticks and leaves the terminal outcome unknown.
+A structurally valid bundle can retain this partial slot; verifying the attempt returns 2.
 
 ## Portable verification
 

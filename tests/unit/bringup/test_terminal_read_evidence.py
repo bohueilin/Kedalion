@@ -593,3 +593,103 @@ def test_returned_attempt_with_production_clocks_and_consumed_validation_failure
         assert report["chunk_replay"]["state_evidence"] == "verified"
         assert report["chunk_replay"]["release_confirmed"] is False
         assert report["status"] == "partial"
+
+
+@pytest.mark.parametrize("persistent", [False, True], ids=["transient", "persistent"])
+def test_buffered_terminal_write_retains_checked_prefix_in_sealed_bundle(
+    evaluation_root,  # noqa: F811
+    fake_bimanual,
+    policy_fakes,
+    monkeypatch,
+    persistent,
+):
+    import errno
+    import io
+    from functools import partial
+
+    from kedalion.bringup import execution_bundle, slot_custody
+    from kedalion.safety.machine import SupervisorMachine
+    from tests.unit.bringup import test_policy_feed
+    from tests.unit.bringup.test_eval_bundle import (
+        THRESHOLDS,
+        evaluated_blocks,
+        fake_rollout,
+        frozen_spec,
+        write_eval_bundle,
+    )
+
+    def mixed_launch(folder):
+        def launch(command, log):
+            if log.name != "slot_000.log" or "aa-1" not in log.parts:
+                return fake_rollout(folder)(command, log)
+            armed = log.with_suffix(".armed.json")
+            paths = {k: folder / v for k, v in slot_custody.role_paths(0).items()}
+            side = SidecarRobot(fake_bimanual, 30, 30, [])
+            side._clock = lambda: 0
+            monkeypatch.setattr(
+                test_policy_feed,
+                "SupervisorMachine",
+                partial(SupervisorMachine, mono_ns=side.capture_time_ns),
+            )
+            path = paths["rollout"]
+            faults = []
+
+            class FaultyRaw(io.FileIO):
+                def write(self, data):
+                    if b'"release_confirmed"' in bytes(data) and (persistent or not faults):
+                        faults.append(1)
+                        raise OSError(errno.ENOSPC, "synthetic full writer")
+                    return super().write(data)
+
+            # Keep the production BufferedWriter; only the raw syscall boundary faults.
+            side.open_sidecar(path, "rollout", 0)
+            side._file.close()
+            side._file = io.BufferedWriter(FaultyRaw(path, "ab"))
+            cut = False
+            robot, supervisor, link, feed = session(
+                folder, side, policy_fakes, release=lambda _: None, estop_open=lambda: cut
+            )
+            side._clock = link.clock
+            test_policy_feed.run(feed, robot, 2)
+            cut = True
+            with pytest.raises(OSError, match="synthetic full writer"):
+                feed.step(robot)
+            if persistent:
+                with pytest.raises(OSError, match="synthetic full writer"):
+                    side.close_sidecar()
+            else:
+                side.close_sidecar()
+            assert len(faults) >= (2 if persistent else 1)
+            assert len(path.read_bytes().splitlines()) == (2 if persistent else 3)
+            pin = feed.write_chunk_log(
+                paths["chunks"], 0, slot_end="interrupted", planned_ticks=20, sidecar_path=path
+            )
+            paths["transitions"].parent.mkdir()
+            (folder / "transitions.jsonl").rename(paths["transitions"])
+            slot_custody.publish_worker(armed, armed.read_bytes(), folder, 0, side, pin, supervisor)
+            shutil.copy(evaluation_root / "provenance_fixture.json", folder / "provenance.json")
+            return 1
+
+        return launch
+
+    blocks, ics = evaluated_blocks(evaluation_root, rollout=mixed_launch, aa_exit_codes={0: 1})
+    evidence = blocks["aa_evidence_dir"]
+    sessions = evaluation_root / "sessions"
+    portable = evaluation_root / "export"
+    pin = execution_bundle.export_attempt(evidence, 0, sessions, portable)
+    assert execution_bundle.main(["verify-attempt", str(portable), pin]) == 2
+    report = execution_bundle.verify_attempt(portable, pin)
+    assert report["reconstructed_ticks"] == 2
+    assert report["chunk_replay"]["terminal_writer_failed"]
+    bundle = evaluation_root / "sealed"
+    write_eval_bundle(
+        bundle,
+        session_id="stage-a-1",
+        spec_path=frozen_spec(evaluation_root, ics),
+        thresholds=THRESHOLDS,
+        sessions_dir=sessions,
+        **blocks,
+    )
+    sealed = execution_bundle.verify_execution_bundle(bundle)
+    row = next(r for r in sealed["slots"] if (r["block"], r["slot"]) == ("aa", 0))
+    assert (row["status"], row["reconstructed_ticks"]) == ("partial", 2)

@@ -88,7 +88,11 @@ from kedalion.bringup.limits import caps_for_mode
 from kedalion.bringup.policy_link import PolicyLink
 from kedalion.bringup.rig import RigConfig, bind_ports, load_port_identities
 from kedalion.bringup.shadow import shadow_record
-from kedalion.bringup.storage import load_recording_config
+from kedalion.bringup.storage import (
+    InsufficientCaptureSpace,
+    load_recording_config,
+    require_capture_space,
+)
 from kedalion.bringup.supervision import SupervisorConfig
 from kedalion.evidence.canonical import canonical_json_bytes, canonical_json_line, sha256_hex
 from kedalion.exit_criteria import exit_record_path, load_exit_record
@@ -314,6 +318,14 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as error:
         raise SystemExit(f"session refused before energizing: {error}") from error
     recording = load_recording_config(root / "configs/data/recording.yaml")
+    dataset_destination = Path(args.dataset_root) if args.mode == "record" else None
+    try:
+        if dataset_destination is not None:
+            require_capture_space(dataset_destination, args.episode_time_s, recording.fps)
+        require_capture_space(session, args.episode_time_s, recording.fps, video=False)
+    except (InsufficientCaptureSpace, OSError, ValueError) as error:
+        print(f"no new episode: {error}")
+        return 2
     rig = RigConfig.from_yaml(root / "configs/robots/rig.yaml")
     sidecar_cfg = yaml.safe_load((root / "configs/data/sidecar.yaml").read_text(encoding="utf-8"))
     ports = bind_ports(
@@ -496,6 +508,15 @@ def main(argv=None) -> int:
                 refusal = robot.episode_start_refusal(sidecar.read_telemetry())
                 if refusal:
                     print(f"no new episode: {refusal}; let the followers cool, then a new session")
+                    break
+                try:
+                    if dataset_destination is not None:
+                        require_capture_space(
+                            dataset_destination, args.episode_time_s, recording.fps
+                        )
+                    require_capture_space(session, args.episode_time_s, recording.fps, video=False)
+                except (InsufficientCaptureSpace, OSError, ValueError) as error:
+                    print(f"no new episode: {error}")
                     break
                 sidecar.open_sidecar(path, "record", k)
                 robot.idle()  # the pause before this loop was deliberate (saving, baseline)

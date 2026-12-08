@@ -26,6 +26,49 @@ def driver(monkeypatch):
     return module
 
 
+def test_record_refuses_low_space_before_device_setup(driver, monkeypatch, tmp_path, capsys):
+    from kedalion.bringup import storage
+
+    path = tmp_path / "readback.json"
+    path.touch()
+    monkeypatch.setattr(driver, "require_energize", lambda *args, **kwargs: None)
+    monkeypatch.setattr(driver, "exit_record_path", lambda *args: path)
+    monkeypatch.setattr(
+        driver, "load_exit_record", lambda _: SimpleNamespace(outcome="PASS", run_id="session")
+    )
+    monkeypatch.setattr(driver, "preflight", lambda *args: None)
+    monkeypatch.setattr(driver, "load_recording_config", lambda _: SimpleNamespace(fps=30))
+    monkeypatch.setattr(storage.shutil, "disk_usage", lambda _: SimpleNamespace(free=1))
+
+    def unexpected_setup(*args):
+        pytest.fail("device configuration was reached after the space refusal")
+
+    monkeypatch.setattr(driver.RigConfig, "from_yaml", unexpected_setup)
+    result = driver.main(
+        [
+            "record",
+            "--session-dir",
+            str(tmp_path),
+            "--session-id",
+            "session",
+            "--supervising-human",
+            "Test",
+            "--repo-id",
+            "local/test",
+            "--dataset-root",
+            str(tmp_path / "dataset"),
+            "--task",
+            "fixture",
+            "--episodes",
+            "1",
+            "--episode-time-s",
+            "1",
+        ]
+    )
+    assert result == 2
+    assert "1 bytes available, 260046848 bytes required" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("current", [41, 50])
 def test_episode_refuses_rising_temperature_below_absolute_limit(driver, monkeypatch, current):
     now = BASELINE_S * NS_PER_S
