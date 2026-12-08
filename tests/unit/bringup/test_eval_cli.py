@@ -68,6 +68,21 @@ def grades(root, schedule, wins):
     return path
 
 
+def write_returned_slots(evidence):
+    """Paired launcher/attempt records in the pre-receipt format for grading unit tests."""
+    assignments = json.loads((evidence / eval_cli.SEALED).read_bytes())
+    (evidence / "logs").mkdir(exist_ok=True)
+    (evidence / eval_cli.ROLLOUTS).mkdir(exist_ok=True)
+    for slot in json.loads((evidence / "schedule.json").read_bytes()):
+        name = f"slot_{slot['order']:03d}"
+        common = dict(alias=slot["alias"], ic_id=slot["ic_id"], session_id="fixture", exit_code=0)
+        record = slot | common
+        record["checkpoint_sha256"] = assignments[slot["alias"]]["sha256"]
+        attempt = dict(common, slot=slot["order"], status="RETURNED")
+        (evidence / eval_cli.ROLLOUTS / f"{name}.json").write_text(json.dumps(record))
+        (evidence / "logs" / f"{name}.attempt.json").write_text(json.dumps(attempt))
+
+
 def test_stage_a_schedule_and_summary(root, capsys):
     ckpt = [{"path": "runs/a/checkpoints/last/pretrained_model", "sha256": "e" * 64}]
     evidence = root / "archive/stage-a-1"
@@ -86,6 +101,7 @@ def test_stage_a_schedule_and_summary(root, capsys):
     out = capsys.readouterr().out
     assert "runs/a" not in out and out.count("alias-a") == 30
     schedule = json.loads((evidence / "schedule.json").read_bytes())
+    write_returned_slots(evidence)
     g = grades(root, schedule, wins=set(range(27)))
     assert (
         eval_cli.main(
@@ -123,6 +139,7 @@ def test_aa_floor_is_recorded_not_judged(root, capsys):
     schedule = json.loads((evidence / "schedule.json").read_bytes())
     wins = {s["order"] for s in schedule if s["alias"] == "alias-a"}
     wins |= {s["order"] for s in schedule if s["alias"] == "alias-b"}
+    write_returned_slots(evidence)
     g = grades(root, schedule, wins=set(sorted(wins)[:-3]))
     capsys.readouterr()
     eval_cli.main(

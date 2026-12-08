@@ -172,12 +172,42 @@ def _check_role(raw, item):
         raise ValueError(f"execution artifact digest or size mismatch: {item['path']}")
 
 
-def _copy_group(evidence, slot, sessions, dest):
+def _slot_metadata(evidence, slot):
     metadata = {}
     for name, relative in _sources(slot).items():
         path = _fenced(evidence, relative)
         if path.exists():
             metadata[name] = path.read_bytes()
+    return metadata
+
+
+def require_gradeable_slot(evidence, slot, checkpoint):
+    """Bind the scheduled slot to the launcher's record and its returned attempt."""
+    order = slot["order"]
+    try:
+        metadata = _slot_metadata(evidence, order)
+        if "launcher.json" not in metadata or "attempt.json" not in metadata:
+            raise ValueError("launcher record or returned attempt missing")
+        attempt, launcher, _, _ = _identity(metadata, order)
+        if attempt.get("status") != "RETURNED" or not launcher:
+            raise ValueError("slot lacks a launcher record and returned attempt")
+        if (
+            type(attempt.get("exit_code")) is not int
+            or type(launcher.get("exit_code")) is not int
+            or launcher["exit_code"] != attempt["exit_code"]
+        ):
+            raise ValueError("launcher and attempt outcomes differ")
+        if (
+            any(launcher.get(key) != slot[key] for key in ("alias", "ic_id", "bundle"))
+            or launcher.get("checkpoint_sha256") != checkpoint
+        ):
+            raise ValueError("launcher identity differs from the scheduled assignment")
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        raise ValueError(f"slot {order:03d}: {error}") from error
+
+
+def _copy_group(evidence, slot, sessions, dest):
+    metadata = _slot_metadata(evidence, slot)
     attempt, _, session, pin = _identity(metadata, slot)
     dest.mkdir(parents=True, exist_ok=False)
     if pin:

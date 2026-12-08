@@ -45,6 +45,7 @@ from kedalion.bringup.evaluation import (
     stage_summary,
 )
 from kedalion.bringup.evidence import record_measurement, seal_measurement
+from kedalion.bringup.execution_bundle import require_gradeable_slot
 from kedalion.bringup.grade_seal import (
     UNBLINDING,
     GradeSealError,
@@ -355,10 +356,25 @@ def run_slot(args: argparse.Namespace, launch=_launch) -> int:
     return code
 
 
+def _require_gradeable_block(evidence: Path) -> None:
+    try:
+        plan = strict_json_loads((evidence / "plan.json").read_bytes())
+        slots = strict_json_loads((evidence / "schedule.json").read_bytes())
+        assignments = strict_json_loads((evidence / SEALED).read_bytes())
+        failures = schedule_failures(plan, assignments, slots)
+        if failures:
+            raise ValueError(", ".join(failures))
+        for slot in slots:
+            require_gradeable_slot(evidence, slot, assignments[slot["alias"]]["sha256"])
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        raise GradeSealError(str(error)) from error
+
+
 def seal_grader(args: argparse.Namespace) -> int:
     """F-06: one grader's own per-slot grades, sealed before unblinding (grade_seal)."""
     try:  # Run 8 N4: strict rows (no duplicate keys, NaN or Infinity); refused, not raised
         rows = parse_grade_rows(Path(args.grades).read_bytes())
+        _require_gradeable_block(Path(args.evidence_dir))
         path = seal_grades(Path(args.evidence_dir), args.grader_id, rows)
     except (OSError, GradeSealError) as error:
         print(f"NOT SEALED {error}")
@@ -418,6 +434,7 @@ def summarize(args: argparse.Namespace) -> int:
     try:
         content = Path(args.grades).read_bytes()
         grades = parse_grade_rows(content)
+        _require_gradeable_block(evidence)
         failures = unblinding_failures(evidence, grades)
     except (OSError, UnicodeDecodeError, GradeSealError) as error:
         failures = [str(error)]

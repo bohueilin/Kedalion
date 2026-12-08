@@ -22,6 +22,7 @@ from kedalion.bringup.grade_seal import (
 )
 from kedalion.bringup.grade_seal import main as verify_main
 from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
+from tests.unit.bringup.test_eval_cli import write_returned_slots
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -54,6 +55,7 @@ def evidence(tmp_path):
     )
     folder = tmp_path / "archive/stage-a-1"
     assert eval_cli.main(["schedule", "--plan", str(plan), "--evidence-dir", str(folder)]) == 0
+    write_returned_slots(folder)
     return folder
 
 
