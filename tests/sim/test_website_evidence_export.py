@@ -13,7 +13,7 @@ SPEC = importlib.util.spec_from_file_location("notebook", ROOT / "tools/export_w
 notebook = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(notebook)
 PROJECTION = ROOT / "docs/design/prototype/exhibit_evidence.json"
-DIGEST = "9fd36ee4780467f9b265f9b053406ed053dfbb17a3e68f58495a74b07f387916"
+DIGEST = "05d518967c6e7bffab586e29e9c13bc87b1d9f181a54bcc3ff2228b0e0a42877"
 
 
 def test_projection_lineage_and_private_field_exclusion():
@@ -51,3 +51,12 @@ def test_changed_input_bytes_never_reach_reducer(tmp_path, key):
     path.write_bytes(b"- altered B complete: result")
     with pytest.raises(ValueError, match="digest mismatch"):
         notebook.read_source(key, path)
+
+
+def test_recorder_and_shutdown_dates_have_distinct_sources():
+    doc = json.loads(PROJECTION.read_bytes())
+    assert doc["recorder_decision_date"] == "2026-12-08"
+    assert doc["correction_date"] == "2026-12-07"
+    assert doc["correction_source"]["sha256"] != notebook.PINS["recorder_report"][1]
+    page = (ROOT / "docs/design/exhibit/corrections.html").read_text()
+    assert re.search(r"recorder replacement did not qualify</h2>.*?2026-12-08", page)

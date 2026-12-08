@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -26,6 +27,10 @@ PINS = {
     "recorder": (
         "Registered recorder measurement",
         "9e45c561c56e66b818e2415e196e0d37b7e290eb13bd869e33024508ae97b934",
+    ),
+    "recorder_report": (
+        "Dated recorder decision",
+        "d62c54c51adbd44c50f5c2ba7faec66613a1b4132241613ab20da408509a36f3",
     ),
     "before": (
         "Interrupted-save regression before repair",
@@ -52,7 +57,7 @@ def read_source(key, path):
         (data,) = [line for line in data.splitlines() if b"B complete:" in line]
     if hashlib.sha256(data).hexdigest() != PINS[key][1]:
         raise ValueError(f"Source digest mismatch for {key}")
-    if key in {"ledger", "before", "after", "protocol"}:
+    if key in {"ledger", "before", "after", "protocol", "recorder_report"}:
         return data.decode()
     return json.loads(data)
 
@@ -192,7 +197,7 @@ def export(paths):
             "Host-only · component measurements",
             "The intended natural idle exposure was unavailable. These runs cannot "
             "establish a natural idle effect or select a replacement.",
-            ["recorder"],
+            ["recorder", "recorder_report"],
         )
     )
     if "test_interrupted_three_camera_save_preserves_indexed_prefix" not in source["before"]:
@@ -218,6 +223,9 @@ def export(paths):
     )
     return {
         "cards": cards,
+        "recorder_decision_date": datetime.strptime(
+            source["recorder_report"].splitlines()[0], "# Recorder decision · %B %d, %Y"
+        ).date().isoformat(),
         "correction_date": source["ledger"].split("T")[0].removeprefix("- "),
         "correction_source": {"label": PINS["ledger"][0], "sha256": PINS["ledger"][1]},
     }

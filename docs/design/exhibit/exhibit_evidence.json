@@ -81,6 +81,10 @@
         {
           "label": "Registered recorder measurement",
           "sha256": "9e45c561c56e66b818e2415e196e0d37b7e290eb13bd869e33024508ae97b934"
+        },
+        {
+          "label": "Dated recorder decision",
+          "sha256": "d62c54c51adbd44c50f5c2ba7faec66613a1b4132241613ab20da408509a36f3"
         }
       ]
     },
@@ -109,6 +113,7 @@
       ]
     }
   ],
+  "recorder_decision_date": "2026-12-08",
   "correction_date": "2026-12-07",
   "correction_source": {
     "label": "Dated build ledger entry",

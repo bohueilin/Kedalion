@@ -125,7 +125,7 @@ def build(destination, generate, study, queue, stages):
     from export_website_evidence import render_findings
 
     evidence_path = SITE / "exhibit_evidence.json"
-    if digest(evidence_path) != "9fd36ee4780467f9b265f9b053406ed053dfbb17a3e68f58495a74b07f387916":
+    if digest(evidence_path) != "05d518967c6e7bffab586e29e9c13bc87b1d9f181a54bcc3ff2228b0e0a42877":
         raise ValueError("Notebook projection digest differs")
     destination.mkdir(parents=True, exist_ok=True)
     inspect = destination / "inspect.html"
@@ -231,10 +231,16 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
     ledger = (
         section(
             "The recorder replacement did not qualify",
-            f'<p class="kicker">{escape(receipts["correction_date"])}</p>'
+            f'<p class="kicker">{escape(receipts["recorder_decision_date"])}</p>'
             + "<p>The registered clock and storage criteria left the recorder default unchanged. "
             + "The intended natural idle exposure was unavailable.</p>"
             + link("findings.html#source-recorder", "Inspect recorder evidence"),
+        )
+        + section(
+            "An interrupted save could leave an unindexed tail",
+            f'<p class="kicker">{escape(receipts["correction_date"])}</p>'
+            + "<p>Cleanup now preserves the indexed prefix.</p>"
+            + link("findings.html#source-shutdown", "Inspect interrupted-save evidence"),
         )
         + ledger
     )
