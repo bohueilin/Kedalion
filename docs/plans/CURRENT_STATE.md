@@ -34,6 +34,14 @@ expiry candidate tripped 25 of 25 nominal scenarios. The frozen-camera candidate
 25 of 25 visually static controls with changing commands. All are simulated candidates.
 The existing stop policy remains selected. [PARK](../protocols/screened-park-comparison.md) · [Stop reactions](../protocols/stop-reaction-comparison.md) · [Refill reserve](../protocols/chunk-refill-arithmetic.md)
 
+A separate ten-minute rollout bench retained 18,000 of 18,000 timed sidecar writes
+and flushes on the qualified retry. Its maximum was 3.737 ms. In the recorder study
+two writes in one stock attempt exceeded a nominal period, including a 630.143 ms
+write. The two paths and conditions answer different questions. Each of six heartbeat
+attempts crossed the registered external-load limit. Their observed gaps cannot set a
+quiet-host bound or justify changing the relay timeout.
+[Host timing protocol](../protocols/host-sidecar-heartbeat-windows.md)
+
 Owner Step 1 remains open. The next owner evidence is the archive identity, independent
 backup and verified restore. The offline exhibit gives the rig, findings, corrections and
 owner roadmap their own pages. Physical milestone cells await observations.
