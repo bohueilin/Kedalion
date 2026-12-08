@@ -355,3 +355,17 @@ def test_explicit_promotion_refuses_missing_chunk_turnaround(tmp_path, threshold
     result = _evaluate_content(tmp_path, _sourced_content(thresholds), thresholds, chunks=False)
     assert result.verdict is Gate2Verdict.NOT_PROVEN
     assert "chunk_turnaround.sample_size" in {f.id for f in result.findings}
+
+
+def test_integer_refill_reserve_and_fractional_turnaround_budget(thresholds):
+    from kedalion.bringup.config import Block1Config
+
+    block = Block1Config.from_yaml()
+    limit = thresholds.promotion.chunk_turnaround
+    assert block.policy_feed.n_action_steps == limit.n_action_steps == 25
+    assert block.chunk_inference.budget_factor == limit.budget_factor == 0.5
+    assert limit.fps == 30
+    refill_at = int(block.chunk_inference.budget_factor * block.policy_feed.n_action_steps)
+    assert refill_at == 12
+    assert refill_at / limit.fps == pytest.approx(0.4)
+    assert limit.budget_s - refill_at / limit.fps == pytest.approx(0.5 / limit.fps)

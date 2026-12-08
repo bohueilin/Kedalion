@@ -1,3 +1,5 @@
 # Chunk refill arithmetic
 
 Read the configured chunk size, rate and budget factor from the production feed and promotion configuration. Test the implied integer reserve against the fractional turnaround budget. Compare consistent pairs using ideal tick boundaries and identify scheduling uncertainty. This is an arithmetic study, with no changes to runtime or gate configuration.
+
+At 30 Hz the request threshold truncates 12.5 actions to 12. After the current tick, 12 queued actions cover 400 ms. The fractional turnaround budget admits up to 416.67 ms, a 16.67 ms gap against that reserve. Proposed review pair: request with 13 actions remaining and retain the existing 416.67 ms budget. The ideal 433.33 ms reserve leaves 16.67 ms for tick phase and delivery overhead. An alternative pair retains 12 actions and uses a 400 ms budget, leaving zero timing slack. Actual receipt, queue alignment, scheduler jitter and guard behavior require separate timed measurements before choosing a runtime change.
