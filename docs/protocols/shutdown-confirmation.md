@@ -38,9 +38,10 @@ motor write and close live cameras and the sidecar before closing the relay.
 
 On an unconfirmed exit, the drivers close the evidence sidecar, close the data Parquet
 writer and flush saved episode metadata. With LeRobot 0.6.1 this seals rows from earlier
-saves so a reader can reopen them. Pending episode frames stay out of the dataset, and
-pending video encodes remain incomplete. Files for an interrupted episode may remain in the
-capture directory. Each file close is attempted independently and cleanup errors attach to
+saves so a reader can reopen them. After an interrupted save, cleanup checks the metadata row boundary and removes
+only the unindexed tail of the final data shard. An unresolved recovery marker identifies the
+episode and its intended half-open row range and prevents training-view preparation. Video
+files can retain unindexed trailing frames. Indexed episode timestamps define the usable media. Each file close is attempted independently and cleanup errors attach to
 the session error.
 
 The recording adapter abandons queued scratch images and signals the native daemon threads.

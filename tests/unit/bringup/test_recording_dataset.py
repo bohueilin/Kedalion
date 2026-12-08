@@ -295,3 +295,99 @@ def test_file_cleanup_errors_preserve_independent_metadata_close():
     dataset.writer.flush_pending_videos.assert_not_called()
     dataset.save_episode.assert_not_called()
     dataset.finalize.assert_not_called()
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+@pytest.mark.parametrize("point", ["rows", "encode", "append"])
+def test_interrupted_three_camera_save_preserves_indexed_prefix(tmp_path, confirmed, point):
+    pytest.importorskip("lerobot.datasets")
+    import pyarrow.parquet as pq
+
+    from kedalion.bringup.training_view import _check_frames
+    from kedalion.lerobot_adapters.recording_dataset import close_saved_recording
+
+    cameras = [f"observation.images.{name}" for name in ("top", "left", "right")]
+    root = tmp_path / "capture"
+    dataset = create_recording_dataset(
+        "local/interruption",
+        10,
+        root=root,
+        features={
+            **{
+                camera: {"dtype": "video", "shape": (32, 32, 3), "names": ["h", "w", "c"]}
+                for camera in cameras
+            },
+            "action": {"dtype": "float32", "shape": (2,), "names": ["left", "right"]},
+        },
+        image_writer_threads=0,
+    )
+
+    def add_episode():
+        for i in range(5):
+            dataset.add_frame(
+                {
+                    **{cam: np.full((32, 32, 3), i, dtype=np.uint8) for cam in cameras},
+                    "task": "fixture",
+                    "action": np.array([i, i], dtype=np.float32),
+                }
+            )
+
+    add_episode()
+    dataset.save_episode(parallel_encoding=False)
+    add_episode()
+    method = {
+        "rows": "_save_episode_data",
+        "encode": "_encode_temporary_episode_video",
+        "append": "_save_episode_video",
+    }[point]
+    original = getattr(dataset.writer, method)
+
+    def interrupt(*args, **kwargs):
+        if point == "encode" and args[0] == cameras[1]:
+            raise KeyboardInterrupt(point)
+        result = original(*args, **kwargs)
+        if point == "rows" or (point == "append" and args[0] == cameras[2]):
+            raise KeyboardInterrupt(point)
+        return result
+
+    with patch.object(dataset.writer, method, interrupt), pytest.raises(KeyboardInterrupt):
+        dataset.save_episode(parallel_encoding=False)
+    if confirmed:
+        dataset.finalize()
+    else:
+        close_saved_recording(dataset)
+    (shard,) = (root / "data").rglob("*.parquet")
+    (meta,) = (root / "meta/episodes").rglob("*.parquet")
+    (episode,) = pq.read_table(meta).to_pylist()
+    assert episode["length"] == 5
+    _check_frames(root, {shard.relative_to(root): [(0, 0, episode["length"])]}, [0], {"action": 2})
+
+
+def test_interrupted_metadata_commit_keeps_marker_and_refuses_training(tmp_path):
+    pytest.importorskip("lerobot.datasets")
+    import json
+
+    from kedalion.bringup.training_view import _derive, _inventory
+
+    dataset = make_dataset(tmp_path / "capture")
+    dataset.add_frame(
+        {
+            "observation.images.wrist": np.zeros((8, 8, 3), dtype=np.uint8),
+            "action": np.array([0], dtype=np.float32),
+            "task": "fixture",
+        }
+    )
+    commit = dataset.meta.save_episode
+
+    def interrupt(*args):
+        commit(*args)
+        raise KeyboardInterrupt("metadata")
+
+    with patch.object(dataset.meta, "save_episode", interrupt), pytest.raises(KeyboardInterrupt):
+        dataset.save_episode()
+    with pytest.raises(ValueError, match="reached episode metadata"):
+        dataset.finalize()
+    marker = dataset.root / "meta/interrupted-save.json"
+    assert json.loads(marker.read_text()) == {"episode": 0, "row_start": 0, "row_stop": 1}
+    with pytest.raises(ValueError, match="unresolved interrupted save"):
+        _derive(dataset.root, _inventory(dataset.root), {}, {}, [])

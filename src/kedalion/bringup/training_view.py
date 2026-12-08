@@ -212,6 +212,8 @@ def _check_frames(root, by_shard, selected, widths):
 
 
 def _derive(root, files, info, original_stats, selected):
+    if "meta/interrupted-save.json" in files:
+        raise ValueError("dataset retains an unresolved interrupted save")
     if info.get("codebase_version") != "v3.0" or info.get("data_path") != DEFAULT_PATH:
         raise ValueError(
             "only original v3 datasets with the standard local data layout are supported"
