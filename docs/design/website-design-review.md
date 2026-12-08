@@ -160,3 +160,9 @@ Research beyond the original plan merits four collections. Each answers a differ
 ## Prompt for a local design review
 
 Open `docs/design/prototype/index.html` from the checkout, then read this brief and the hallway protocol. Walk the five-second coverage panel, the two cohorts, a missing observation and the open owner milestone. Write findings to a new local `KEDALION_WEBSITE_DESIGN_FEEDBACK_v2.md`. For each finding give the actual screen, displayed value or text, likely misunderstanding, severity, a proposed edit, and a reader task that could falsify the edit. Compare the static and interactive views. State which checks used a human participant. Keep review artifacts local. Physical authority and Track B remain outside the review.
+
+## Offline editorial edition
+
+The portable edition opens on Overview. Rig & task shows the original follower schematic and the empty physical milestones. How it works follows the supervisor and policy processes into an issued target. Findings links notebook entries to source cards. Corrections follows measured defects to changed behavior. Roadmap derives the owner rail from the numbered engineering ledger and names the outstanding observation for each step. Trust separates integrity, authenticity, authorization and deployment permission. Inspect retains Lab, Queue, Replay, Questions, Trace and Readiness.
+
+Build an edition in an empty directory with `python tools/build_website_prototype.py --exhibit-dir docs/design/exhibit`. Open its `index.html` directly. The edition includes its local inspection sources and a relative-path SHA-256 inventory. The original prototype remains available for independent regression checks. Human observations belong in the hallway protocol.

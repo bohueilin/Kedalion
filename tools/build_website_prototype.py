@@ -462,5 +462,11 @@ if __name__ == "__main__":
     parser.add_argument("--study", type=Path, default=SITE / "study.json")
     parser.add_argument("--output", type=Path, default=SITE / "index.html")
     parser.add_argument("--queue", type=Path, default=SITE / "queue.json")
+    parser.add_argument("--exhibit-dir", type=Path, help="Build the portable editorial edition")
     args = parser.parse_args()
-    generate(args.study, args.output, args.queue)
+    if args.exhibit_dir:
+        from build_editorial_exhibit import build
+
+        build(args.exhibit_dir, generate, args.study, args.queue, STAGES)
+    else:
+        generate(args.study, args.output, args.queue)

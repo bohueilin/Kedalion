@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+ content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>How it works · Kedalion</title><link rel="stylesheet" href="editorial.css">
+</head><body><a class="skip" href="#main">Skip to content</a><header><div class="bar">
+<a class="brand" href="index.html">Kedalion</a><nav aria-label="Exhibit"><a href="index.html">Overview</a><a href="rig.html">Rig &amp; task</a><a href="how.html" aria-current="page">How it works</a><a href="findings.html">Findings</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Trust</a><a href="inspect.html">Inspect</a></nav></div></header>
+<main id="main"><p class="kicker">How it works / Bimanual learning lab</p>
+<h1>Who gets to move the arms?</h1><p class="intro">The policy proposes a chunk of actions. A separate supervisor owns the follower ports and decides which command reaches the rig.</p><section><h2>One control tick</h2><p>At the designed 30 Hz actuation clock the supervisor reads observations, checks liveness, selects a target and records the issued command. Policy inference runs off this clock.</p><details class="source"><summary>Source card · Control architecture</summary><p>2026-11-03-manipulation-lab-design.md · reviewed document bytes</p><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></section><section><h2>Three distinct stop actions</h2><dl><dt>HOLD</dt><dd>Keep the current joint target with torque enabled.</dd>
+<dt>PARK_THEN_RELEASE</dt><dd>Move toward the recorded rest pose.
+Release requires a confirmed rest condition.</dd>
+<dt>CUT</dt><dd>The independent relay interrupts follower power.
+Its monitoring contact supplies separate evidence.</dd></dl></section><section><h2>Follow a stopped-camera result</h2><ol class="chain"><li>Inject a stopped camera on a fake rig.</li>
+<li>Read the timestamp the monitor used at the selected tick.</li>
+<li>Compare the proposed joint target with the target actually issued.</li>
+<li>Trace that row to the retained extract and its digest.</li></ol><a href="inspect.html#queue">Inspect the first held target <span aria-hidden="true">↗</span></a></section></main>
+<footer>Kedalion · Local exhibit · Sim-only evidence
+<a href="inspect.html#trace">Inspect a claim <span aria-hidden="true">↗</span></a></footer></body></html>

@@ -1,0 +1,188 @@
+{
+  "scope": "SIMULATION_ONLY_PAIRED_NATIVE_PIXELS",
+  "group": 27924,
+  "direction": -1,
+  "task": 1,
+  "rows": [
+    {
+      "family": "clean",
+      "media_frame_index": 34,
+      "pts": 17408,
+      "source_sha256": "67d1b85be999f1652cb03711f6ec32e091fd9ed9f4325c1b2164d6bdac35e045",
+      "decoded_sha256": "ac7849a328f0603ee35382bfac2bbb3d44752d7ed0d64125c8f89f7579ca5aff",
+      "source_decision": "follow",
+      "decoded_decision": "malformed",
+      "changed_pixels": 3070,
+      "max_delta": 3,
+      "levels": 5,
+      "decoded_zlib_base64": "eJzty0ENAAAIAzEP+BcAWfCIiH2AXP+NAIC9ur0veb/K+5l8/t0P4KcBV5zoew=="
+    },
+    {
+      "family": "notch",
+      "media_frame_index": 94,
+      "pts": 48128,
+      "source_sha256": "bab5c9d15e28586803adcb4f8b547c20a9512073f15500a8f23cec44035e08fc",
+      "decoded_sha256": "911e80b8bb9fd1d569f72faa083cc34d7d5959d20ad126fca9ee7f4ae2a18295",
+      "source_decision": "malformed",
+      "decoded_decision": "malformed",
+      "changed_pixels": 3071,
+      "max_delta": 3,
+      "levels": 5,
+      "decoded_zlib_base64": "eJztzEENAAAIw0AP+BcAYSIRsQeE9P5tBADcJZmD9vIqr0+3T3r6vR7ATwMPiOfh"
+    }
+  ],
+  "source_revision": "b3686a966635a6c7810e532a69af773cdf97414f",
+  "corpus_sha256": "c8cb076fe7195de305fcd78170acaeed9e7df2cd5f0ff863eb7940ab1ba1aac0",
+  "media_sha256": "e4d3e32619b1522008d9a26807d61e4e006361548e8ffde36b29184268304ed6",
+  "native_receipt_sha256": "40b0008aebdaf146a4b6e5da6404a3111b930e36648f243d15b6c6dc715c78f3",
+  "media_manifest_sha256": "69c2ad63cef69d175a030fed29cdb93fb2165a2fc09bf58d0f05f4fbd29b493c",
+  "score_report_sha256": "e2a4acbb56e4bf9a76ac4dd211512377ba8203fe59906d6345d8b0a373a08565",
+  "pixels_npz_sha256": "5a41ff9ddd90d1d6452c3189db0a8595ea4e65799b4a1a5b86d5bac70bd7f51d",
+  "clean_trajectory_mm_display": {
+    "source_guarded": "5.95",
+    "decoded_raw": "6.18",
+    "decoded_guarded": "19.57"
+  },
+  "notch_xy": [
+    36,
+    19
+  ],
+  "inset_crop_xywh": [
+    36,
+    17,
+    6,
+    6
+  ],
+  "legend_labels": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "difference_palette_rgb": [
+    [
+      243,
+      244,
+      241
+    ],
+    [
+      183,
+      189,
+      190
+    ],
+    [
+      104,
+      117,
+      122
+    ],
+    [
+      41,
+      55,
+      62
+    ]
+  ],
+  "difference_scale": "Absolute gray-level change, common 0\u20133 of 255.",
+  "pixel_rule": "The pixel rule forwards an interior two-tone glyph with identical cross-sections: one even-length, nonsquare solid bar for follow, or two equal bars with a single even gap in a nonsquare footprint for mirror.",
+  "layouts": {
+    "desktop": {
+      "file": "codec-card-example.png",
+      "panels": {
+        "clean": {
+          "source": [
+            77,
+            323,
+            4
+          ],
+          "decoded": [
+            442,
+            323,
+            4
+          ],
+          "delta": [
+            807,
+            323,
+            4
+          ]
+        },
+        "notch": {
+          "source": [
+            77,
+            667,
+            4
+          ],
+          "source_inset": [
+            133,
+            950,
+            24
+          ],
+          "decoded": [
+            442,
+            667,
+            4
+          ],
+          "decoded_inset": [
+            498,
+            950,
+            24
+          ],
+          "delta": [
+            807,
+            667,
+            4
+          ]
+        }
+      }
+    },
+    "mobile": {
+      "file": "codec-card-example-mobile.png",
+      "panels": {
+        "clean": {
+          "source": [
+            52,
+            451,
+            4
+          ],
+          "decoded": [
+            52,
+            742,
+            4
+          ],
+          "delta": [
+            52,
+            1033,
+            4
+          ]
+        },
+        "notch": {
+          "source": [
+            52,
+            1399,
+            4
+          ],
+          "source_inset": [
+            108,
+            1682,
+            24
+          ],
+          "decoded": [
+            52,
+            1884,
+            4
+          ],
+          "decoded_inset": [
+            108,
+            2167,
+            24
+          ],
+          "delta": [
+            52,
+            2369,
+            4
+          ]
+        }
+      }
+    }
+  },
+  "png_sha256": "3e8b008f6c62c5669d1474a22c35b01fec2084a552422d9ad4ebb3b22999adec",
+  "mobile_png_sha256": "5a366bdb1867b68a447cfab0d2f16793b3063b162d58d22beddfb714b0f848e4"
+}
