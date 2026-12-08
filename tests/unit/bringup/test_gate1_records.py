@@ -31,7 +31,7 @@ REPO = Path(__file__).resolve().parents[3]
 QA = EpisodeQAConfig.from_yaml(REPO / "configs/gates/episode_qa.yaml")
 DIGEST = "a" * 64
 FPS = 30
-STEP_NS = NS_PER_S // (FPS * 5)  # SidecarRobot reads the clock 5 times per tick: 1/30 s a tick
+STEP_NS = 500_000  # fake bus, camera and writer clock advance within each scheduled slot
 LOCK = {"Auto Exposure Mode": 1, "Absolute Exposure Time": 120, "Gain": 4}
 
 
@@ -86,8 +86,13 @@ def record_episode(
     step_clock.now += (BASELINE_S + 1) * NS_PER_S
     path = tmp_path / "episode_000000.jsonl"
     robot.open_sidecar(path, "record", 0)
+    robot.start_capture(FPS, fixed_grid=True)
+    origin = step_clock.now
     camera = fake_bimanual.cameras["wrist_left"]
     for k in range(ticks):
+        scheduled = origin + k * NS_PER_S // FPS
+        step_clock.now = scheduled
+        robot.set_capture_slot(k, scheduled, scheduled)
         fake_bimanual.positions["left_shoulder_pan.pos"] = float(min(k, 20))
         camera.latest_timestamp = step_clock.now / NS_PER_S
         camera.latest_frame = np.full((4, 4, 3), k, dtype=np.uint8)

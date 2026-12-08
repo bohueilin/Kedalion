@@ -87,7 +87,7 @@ def test_recording_driver_pins_config_at_session_start_and_admission_parses_thos
     before = (REPO / "configs/gates/episode_qa.yaml").read_bytes()
     path.write_bytes(before)
     snapshot = driver._gate1(tmp_path)
-    later = before.replace(b"gate1-v0.1.0", b"gate1-v0.2.0")
+    later = before.replace(b"gate1-v2.0.0", b"gate1-v2.1.0")
     assert later != before
     path.write_bytes(later)
     raw = tmp_path / "raw.jsonl"
@@ -101,7 +101,7 @@ def test_recording_driver_pins_config_at_session_start_and_admission_parses_thos
 
     assert admit_episode(raw, 0, None, None, snapshot, ledger, compare) == "HOLD"
     row = strict_json_loads(ledger.read_bytes())
-    assert observed == ["gate1-v0.1.0"]
+    assert observed == ["gate1-v2.0.0"]
     assert row["qa_config_sha256"] == sha256_hex(before)
     assert row["qa_config_binding"] == "PARSED_FROM_SESSION_SNAPSHOT"
 

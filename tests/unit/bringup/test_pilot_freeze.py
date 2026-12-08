@@ -19,9 +19,19 @@ from kedalion.gates.planted import clean_episode, plant_velocity_spike
 REPO = Path(__file__).resolve().parents[3]
 
 
+def timed_clean_episode():
+    ticks, meta = clean_episode()
+    for i, tick in enumerate(ticks):
+        scheduled = 100_000_000_000 + i * 1_000_000_000 // meta.fps
+        ticks[i] = tick.model_copy(
+            update={"slot_index": i, "scheduled_ns": scheduled, "tick_start_ns": scheduled}
+        )
+    return ticks, meta
+
+
 def episodes(n=10, spike_at=None):
     """G4's synthetic clean control n times (one copy with G4's planted velocity spike)."""
-    ticks, meta = clean_episode()
+    ticks, meta = timed_clean_episode()
     out = []
     for k in range(n):
         series = plant_velocity_spike(ticks, meta)[0] if k == spike_at else ticks
@@ -74,12 +84,12 @@ def test_measure_then_freeze_writes_the_thresholds_with_a_new_gate_version(root,
     assert path.name == f"{CRITERION}.json"
     entry = freeze_pilot(root, evidence, "R. Roe")
     cfg = EpisodeQAConfig.from_yaml(root / QA_CONFIG)
-    assert entry["version"] == ["gate1-v0.1.0", "gate1-v0.2.0"]
-    assert cfg.qa_gate_version == "gate1-v0.2.0"
+    assert entry["version"] == ["gate1-v2.0.0", "gate1-v2.1.0"]
+    assert cfg.qa_gate_version == "gate1-v2.1.0"
     filled = report["thresholds"]["leader_spike_p999_deg_per_tick"]
     assert cfg.leader_spike_p999_deg_per_tick == filled
     assert CRITERION in (root / QA_CONFIG).read_text(encoding="utf-8")  # cited in the comment
-    result = evaluate_episode(*clean_episode(), cfg)
+    result = evaluate_episode(*timed_clean_episode(), cfg)
     assert (result.verdict, [f.id for f in result.findings]) == ("PASS", ["motion.velocity_prior"])
     with pytest.raises(FreezeRefused, match="config is newer"):
         freeze_pilot(root, evidence, "R. Roe")
@@ -96,4 +106,4 @@ def test_freeze_refuses_without_the_record_or_with_changed_evidence(root, tmp_pa
     args = ["freeze", "--evidence-dir", str(evidence), "--frozen-by", "R. Roe", "--root", str(root)]
     assert main(args) == 2
     assert not (root / FREEZE_LOG).exists()
-    assert EpisodeQAConfig.from_yaml(root / QA_CONFIG).qa_gate_version == "gate1-v0.1.0"
+    assert EpisodeQAConfig.from_yaml(root / QA_CONFIG).qa_gate_version == "gate1-v2.0.0"

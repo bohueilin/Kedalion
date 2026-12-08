@@ -73,7 +73,7 @@ def report(*, root, session_dir, dataset_dir, pilot_evidence, inputs, sha256):
             raise ValueError("foreign session in pilot ledger")
         if row["verdict"] == "PASS":
             ever_pass.add(row["episode_index"])
-    archive, labels = _pilot(root, pilot_evidence, latest)
+    archive, labels, slot_timing = _pilot(root, pilot_evidence, latest)
     if archive.digest != spec["pilot_sha256sums"]:
         raise ValueError("Task 7.39 exit record differs from independent pilot pin")
     kept = sorted(i for i, label in labels.items() if label == "keep")
@@ -88,7 +88,14 @@ def report(*, root, session_dir, dataset_dir, pilot_evidence, inputs, sha256):
         raw = _checked(
             session_dir / "sidecar" / f"episode_{i:06d}.jsonl", latest[i]["sidecar_sha256"]
         )
-        joined = _review_join(archive, session_dir, session, i, _raw_rows(raw, i))
+        joined = _review_join(
+            archive,
+            session_dir,
+            session,
+            i,
+            _raw_rows(raw, i, reject_skips=slot_timing),
+            slot_timing=slot_timing,
+        )
         if labels[i] != "keep":
             continue
         pin = pins[str(i)]

@@ -10,7 +10,7 @@ from kedalion.gates.verdicts import Gate1Verdict
 from kedalion.lerobot_adapters.sidecar_robot import SidecarRobot
 
 REPO = Path(__file__).resolve().parents[3]
-QA = EpisodeQAConfig.from_yaml(REPO / "configs/gates/episode_qa.yaml")
+QA = EpisodeQAConfig.from_yaml(REPO / "configs/gates/episode_qa_v1.yaml")
 DIGEST = "a" * 64
 
 

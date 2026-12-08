@@ -3,8 +3,8 @@
 LeRobot stores timestamp = frame_index / fps and records no camera, bus or loop
 timing, so every episode carries a sidecar directory: meta.json (one EpisodeMeta) and
 ticks.jsonl (one SidecarTick per completed send_action). evaluate_episode is a pure
-function of those records and the frozen EpisodeQAConfig. All stamps are seconds on
-one monotonic host clock.
+function of those records and the frozen EpisodeQAConfig. The optional v2 slot stamps use integer
+nanoseconds on the monotonic host clock. Other timing fields declare units in their names.
 """
 
 from __future__ import annotations
@@ -124,6 +124,9 @@ class CameraTick(_Record):
 
 class SidecarTick(_Record):
     frame_index: NonNegativeInt
+    slot_index: NonNegativeInt | None = Field(default=None, exclude_if=lambda v: v is None)
+    scheduled_ns: NonNegativeInt | None = Field(default=None, exclude_if=lambda v: v is None)
+    tick_start_ns: NonNegativeInt | None = Field(default=None, exclude_if=lambda v: v is None)
     t_loop_start_s: float
     slot_overrun: bool
     buses: dict[str, BusRead] = Field(min_length=1)
@@ -209,12 +212,18 @@ def _parse[M: BaseModel](model: type[M], payload: bytes, where: str) -> M:
         raise SidecarError(f"{where}: {location}: {first['msg']}") from error
 
 
+class SlotTimingLimits(_Record):
+    span_tolerance_periods: PositiveFloat
+    median_tolerance_ns: PositiveInt
+
+
 class EpisodeQAConfig(BaseModel):
     """Frozen Gate 1 thresholds; the shipped YAML cites each Table 6 row."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, allow_inf_nan=False)
 
     qa_gate_version: str = Field(min_length=1)
+    slot_timing: SlotTimingLimits | None = Field(default=None, exclude_if=lambda v: v is None)
     camera_age_p99_factor: PositiveFloat
     camera_age_max_factor: PositiveFloat
     arrival_gap_max_factor: PositiveFloat
@@ -243,7 +252,9 @@ class EpisodeQAConfig(BaseModel):
     clamp_rate_max: Fraction
 
     @model_validator(mode="after")
-    def _band_is_ordered(self) -> EpisodeQAConfig:
+    def _validate_limits(self) -> EpisodeQAConfig:
+        if self.qa_gate_version.startswith("gate1-v2.") != (self.slot_timing is not None):
+            raise ValueError("slot_timing thresholds are required exclusively for Gate 1 v2")
         low, high = self.duration_band
         if not low < high:
             raise ValueError("duration_band must be [low, high] with low < high")
@@ -333,7 +344,9 @@ def evaluate_episode(
 ) -> Gate1Result:
     report = _Report()
     _structure(ticks, meta, report)
-    if not report.findings:
+    if not report.findings and cfg.slot_timing is not None:
+        _slot_timing_checks(ticks, meta.fps, cfg.slot_timing, report)
+    if not any(f.severity == CRITICAL for f in report.findings):
         for check in _CHECKS:
             check(ticks, meta, cfg, report)
     return Gate1Result(
@@ -345,6 +358,64 @@ def evaluate_episode(
         episode_index=meta.episode_index,
         session_id=meta.session_id,
     )
+
+
+def _slot_timing_checks(
+    ticks: Sequence[SidecarTick], fps: int, limits: SlotTimingLimits, report: _Report
+) -> None:
+    ns_per_second = 1_000_000_000
+    origin = ticks[0].scheduled_ns
+    starts = []
+    for index, tick in enumerate(ticks):
+        if (
+            origin is None
+            or tick.slot_index is None
+            or tick.scheduled_ns is None
+            or tick.tick_start_ns is None
+        ):
+            report.add(
+                "sidecar.slot_timing_missing", CRITICAL, f"missing clock evidence at row {index}"
+            )
+            return
+        if tick.slot_index != index:
+            report.add(
+                "sidecar.slot_identity", CRITICAL, f"row {index} carries slot {tick.slot_index}"
+            )
+            return
+        # Compare the whole offset on the rational grid. Per-period rounding accumulates.
+        if abs((tick.scheduled_ns - origin) * fps - index * ns_per_second) > fps:
+            report.add(
+                "sidecar.slot_schedule", CRITICAL, f"slot {index} differs from the nominal grid"
+            )
+            return
+        if starts and tick.tick_start_ns <= starts[-1]:
+            report.add(
+                "sidecar.tick_start_order", CRITICAL, f"non-increasing tick start at row {index}"
+            )
+            return
+        starts.append(tick.tick_start_ns)
+    median = statistics.median(b - a for a, b in itertools.pairwise(starts))
+    span = starts[-1] - starts[0]
+    span_error_scaled = span * fps - (len(starts) - 1) * ns_per_second
+    report.metrics |= {
+        "loop_span_s": span / ns_per_second,
+        "loop_span_error_s": span_error_scaled / (fps * ns_per_second),
+        "loop_period_median_s": median / ns_per_second,
+    }
+    if abs(span_error_scaled) > limits.span_tolerance_periods * ns_per_second:
+        report.add(
+            "loop.span",
+            ERROR,
+            f"first-to-last span error {report.metrics['loop_span_error_s']:.6f} s exceeds "
+            f"the ±{limits.span_tolerance_periods:g}-period tolerance",
+        )
+    if abs(median * fps - ns_per_second) > limits.median_tolerance_ns * fps:
+        report.add(
+            "loop.period_median",
+            ERROR,
+            f"median tick period {median / 1e6:.6f} ms differs from nominal "
+            f"{1000 / fps:.6f} ms by more than {limits.median_tolerance_ns / 1e6:g} ms",
+        )
 
 
 def _structure(ticks: Sequence[SidecarTick], meta: EpisodeMeta, report: _Report) -> None:

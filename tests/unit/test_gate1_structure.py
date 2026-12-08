@@ -8,7 +8,7 @@ from kedalion.gates.episode_qa import EpisodeQAConfig, evaluate_episode
 from kedalion.gates.planted import CAMERA, clean_episode
 from kedalion.gates.verdicts import Gate1Verdict
 
-CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa.yaml"
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa_v1.yaml"
 
 
 def _replace(ticks, index, **update):

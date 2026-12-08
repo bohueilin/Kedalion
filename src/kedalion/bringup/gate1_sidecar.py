@@ -54,7 +54,7 @@ def read_raw_ticks(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
 
 
-def captured_rows(raw_rows, episode_index=None):
+def captured_rows(raw_rows, episode_index=None, *, reject_skips=False):
     """Project frame rows while checking the shape and identity of intervening skips."""
     frames = []
     for row in raw_rows:
@@ -70,6 +70,8 @@ def captured_rows(raw_rows, episode_index=None):
                 or (episode_index is not None and identity != episode_index)
             ):
                 raise ValueError("capture skip has an invalid slot, schedule or episode identity")
+            if reject_skips:
+                raise ValueError(f"skipped capture slot {row['slot_index']}")
         else:
             frames.append(row)
         if episode_index is None and isinstance(row, Mapping):
@@ -81,9 +83,11 @@ def _complete(
     raw_ticks: Sequence[Mapping[str, Any]],
     episode_index: int | None = None,
     recorded_frames: int | None = None,
+    *,
+    reject_skips: bool = False,
 ) -> Sequence[Mapping[str, Any]]:
     """Verify writer keys before projection; the saved dataset length can also bind the tail."""
-    raw_ticks = captured_rows(raw_ticks, episode_index)
+    raw_ticks = captured_rows(raw_ticks, episode_index, reject_skips=reject_skips)
     if not raw_ticks:
         raise ValueError("no ticks")
     if recorded_frames is not None and (
@@ -182,12 +186,16 @@ def _returned_frames(raw: Mapping[str, Any], cameras: Sequence[str]) -> dict[str
 
 
 def gate1_ticks(
-    raw_ticks: Sequence[Mapping[str, Any]], fps: int, cameras: Sequence[str]
+    raw_ticks: Sequence[Mapping[str, Any]],
+    fps: int,
+    cameras: Sequence[str],
+    *,
+    slot_timing: bool = False,
 ) -> list[SidecarTick]:
     """One converted row per validated record-phase tick; retain the writer's ordinal."""
     ticks: list[SidecarTick] = []
     last_seq: dict[str, int] = {}
-    rows = _complete(raw_ticks)
+    rows = _complete(raw_ticks, reject_skips=slot_timing)
     current = any("poll_cadence_ticks" in raw for raw in rows)
     cadence = None
     for index, raw in enumerate(rows):
@@ -220,6 +228,9 @@ def gate1_ticks(
         ticks.append(
             SidecarTick(
                 frame_index=raw["tick"],
+                slot_index=raw.get("slot_index") if slot_timing else None,
+                scheduled_ns=raw.get("scheduled_ns") if slot_timing else None,
+                tick_start_ns=raw.get("tick_start_ns") if slot_timing else None,
                 t_loop_start_s=raw["t_cam_snapshot"] / NS_PER_S,
                 slot_overrun=raw["t_send_end"] - raw["t_loop_start"] > NS_PER_S / fps,
                 buses=_bus_reads(raw),
@@ -292,7 +303,12 @@ def gate1_episode(
     try:
         if type(meta_fields.get("episode_index")) is not int or meta_fields["episode_index"] < 0:
             raise ValueError("saved episode metadata requires a nonnegative integer episode_index")
-        ticks = gate1_ticks(raw_ticks, meta_fields["fps"], sorted(meta_fields["camera_fps"]))
+        ticks = gate1_ticks(
+            raw_ticks,
+            meta_fields["fps"],
+            sorted(meta_fields["camera_fps"]),
+            slot_timing=cfg.slot_timing is not None,
+        )
         meta = episode_meta(raw_ticks, **meta_fields)
     # JSON objects may contain missing fields, wrong shapes or nonrepresentable numbers.
     # Limit this classification to conversion; writing/evaluating the projection is separate.

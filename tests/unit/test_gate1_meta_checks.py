@@ -12,7 +12,7 @@ from kedalion.gates.episode_qa import (
 from kedalion.gates.planted import CAMERA, TASK, clean_episode
 from kedalion.gates.verdicts import Gate1Verdict
 
-CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa.yaml"
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa_v1.yaml"
 
 
 def _frozen(**update) -> EpisodeQAConfig:

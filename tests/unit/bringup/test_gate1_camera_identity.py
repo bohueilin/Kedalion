@@ -8,6 +8,7 @@ from kedalion.bringup.gate1_sidecar import NS_PER_S, gate1_episode, gate1_ticks
 from kedalion.gates.episode_qa import evaluate_episode_dir, load_sidecar, sidecar_line
 from kedalion.gates.verdicts import Gate1Verdict
 from tests.unit.bringup.test_gate1_records import FPS, QA, gate1, record_episode, session_records
+from tests.unit.bringup.test_gate1_sidecar import QA as LEGACY_QA
 
 CAM = "wrist_left"
 
@@ -146,7 +147,9 @@ def test_review_join_accepts_only_the_exact_historical_or_current_projection(
 
     raw, fields = returned_episode(tmp_path, fake_bimanual, step_clock, ["matched"] * 60)
     local = tmp_path / "gate1/episode_000000"
-    assert gate1(raw, fields, local).verdict is Gate1Verdict.PASS
+    cfg = LEGACY_QA if change == "historical" else QA
+    result = gate1_episode(raw, local, cfg, **fields)
+    assert result.admitted
     archive = {}
     rows = [json.loads(line) for line in (local / "ticks.jsonl").read_bytes().splitlines()]
     if change != "current":
@@ -159,19 +162,19 @@ def test_review_join_accepts_only_the_exact_historical_or_current_projection(
     (local / "ticks.jsonl").write_bytes(archive["episode_000000.ticks.jsonl"])
     args = (SimpleNamespace(read=archive.__getitem__), tmp_path, fields["session_id"], 0, raw)
     if change in ("historical", "current"):
-        report = _review_join(*args)
+        report = _review_join(*args, slot_timing=cfg.slot_timing is not None)
         assert report["pilot_returned_frame_evidence"] == (
             "unavailable_in_archived_projection"
             if change == "historical"
             else "recorded_in_projection"
         )
-        saved = evaluate_episode_dir(local, QA)
+        saved = evaluate_episode_dir(local, cfg)
         assert saved.metrics[f"camera_identity_matched_ticks.{CAM}"] == (
             0 if change == "historical" else 60
         )
     else:
         with pytest.raises(ValueError, match="conversion differs"):
-            _review_join(*args)
+            _review_join(*args, slot_timing=cfg.slot_timing is not None)
 
 
 @pytest.mark.parametrize("damage", ["read_end", "arrival", "hash", "unmatched_with_age"])

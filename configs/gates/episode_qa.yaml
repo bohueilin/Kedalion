@@ -1,6 +1,11 @@
 # Gate 1 (episode QA) thresholds. Each top-level value cites its appendix row or is TBD-measure.
 # Labels of the underlying numbers are in appendix Table 6. T_cam = 1 / camera fps.
-qa_gate_version: "gate1-v0.1.0"  # Table 6 gate governance: version recorded per episode
+qa_gate_version: "gate1-v2.0.0"  # Table 6 gate governance: version recorded per episode
+# Approved slot timing bounds for kept episodes, based on retained 30 Hz sim-only recorder cells.
+# Across eight grid cells: absolute span error <= 0.477 ms; median period error <= 0.235 ms.
+slot_timing:  # Table 6 loop timing, Gate 1 v2
+  span_tolerance_periods: 1.0  # first to last start versus (N - 1) / fps, either direction
+  median_tolerance_ns: 1000000  # within 1 ms of the nominal period, either direction
 camera_age_p99_factor: 1.2  # Table 6 camera age: p99 <= 1.2 x T_cam
 camera_age_max_factor: 2.0  # Table 6 camera age: max <= 2 x T_cam
 arrival_gap_max_factor: 2.0  # Table 6 camera arrival gap: no gap > 2 x T_cam

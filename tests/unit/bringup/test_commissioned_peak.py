@@ -11,8 +11,8 @@ from kedalion.bringup.freeze import FREEZE_LOG, RULES, FreezeRefused
 from kedalion.evidence.bundle import write_manifest, write_sha256sums
 from kedalion.exit_criteria import exit_record_path, load_exit_record, sha256sums_digest
 from kedalion.gates.episode_qa import EpisodeQAConfig, evaluate_episode, fill_pilot_thresholds
-from kedalion.gates.planted import clean_episode
 from kedalion.safety.config import load_yaml
+from tests.unit.bringup.test_pilot_freeze import timed_clean_episode
 
 REPO = Path(__file__).resolve().parents[3]
 QA_CONFIG = "configs/gates/episode_qa.yaml"
@@ -137,7 +137,9 @@ def test_measure_freeze_binds_sidecars_versions_config_and_applies_margin_once(r
     assert cfg.follower_commissioned_peak_deg_s == pytest.approx(26.0989010989011)
     assert entry["version"] == [before.qa_gate_version, cfg.qa_gate_version]
     assert before.qa_gate_version != cfg.qa_gate_version
-    result = evaluate_episode(*clean_episode(), fill_pilot_thresholds(cfg, [clean_episode()]))
+    result = evaluate_episode(
+        *timed_clean_episode(), fill_pilot_thresholds(cfg, [timed_clean_episode()])
+    )
     assert result.metrics["velocity_limit_deg_s"] == report["threshold_deg_s"]
     assert "motion.velocity_prior" not in {f.id for f in result.findings}
     assert (root / FREEZE_LOG).is_file()

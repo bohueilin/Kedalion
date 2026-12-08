@@ -84,8 +84,10 @@ def _card(root, session, card_dir):
     return archive, session_id, latest, cells, meta.get("episode_cells")
 
 
-def _raw_rows(data, index):
-    rows = captured_rows([strict_json_loads(line) for line in data.splitlines()], index)
+def _raw_rows(data, index, *, reject_skips=False):
+    rows = captured_rows(
+        [strict_json_loads(line) for line in data.splitlines()], index, reject_skips=reject_skips
+    )
     if not rows or any(
         not isinstance(row, dict)
         or row.get("phase") != "record"
@@ -103,7 +105,7 @@ def _raw_rows(data, index):
 
 def _pilot(root, directory, saved):
     if directory is None:
-        return None, {}
+        return None, {}, False
     archive = _Sealed(root, directory, pilot_freeze.CRITERION)
     labels = strict_json_loads(archive.read("review.json"))
     report = strict_json_loads(archive.read("pilot.json"))
@@ -132,10 +134,10 @@ def _pilot(root, directory, saved):
         or report["kept"] != sorted(i for i, label in indexed.items() if label == "keep")
     ):
         raise ValueError("pilot review, sealed report and saved episode identities disagree")
-    return archive, indexed
+    return archive, indexed, report["qa_gate_version"].startswith("gate1-v2.")
 
 
-def _review_join(pilot, session, session_id, index, raw):
+def _review_join(pilot, session, session_id, index, raw, *, slot_timing):
     stem = f"episode_{index:06d}"
     meta_bytes = pilot.read(f"{stem}.meta.json")
     ticks_bytes = pilot.read(f"{stem}.ticks.jsonl")
@@ -147,13 +149,13 @@ def _review_join(pilot, session, session_id, index, raw):
     ):
         raise ValueError(f"pilot episode {index} interval differs from the raw sidecar")
     local = session / "gate1" / stem
-    converted = gate1_ticks(raw, meta.fps, sorted(meta.cameras))
+    converted = gate1_ticks(raw, meta.fps, sorted(meta.cameras), slot_timing=slot_timing)
     current = b"".join(sidecar_line(tick) for tick in converted)
     matches = current == ticks_bytes
     identity_recorded = matches and any(
         cam.returned_frame is not None for tick in converted for cam in tick.cameras.values()
     )
-    if not matches:
+    if not matches and not slot_timing:
         # The earlier converter ignored every camera identity flag. Only this one
         # whole-episode projection is a historical format; never erase a selective subset.
         previous = b"".join(
@@ -263,7 +265,7 @@ def _assign(path, session_id, metadata_digest, cells, discarded):
 
 def collection_report(root, session, card_evidence, *, pilot_evidence=None, discard_cells=None):
     card, session_id, latest, known_cells, definition = _card(root, session, card_evidence)
-    pilot, labels = _pilot(root, pilot_evidence, latest)
+    pilot, labels, slot_timing = _pilot(root, pilot_evidence, latest)
     metadata_digest = card.files["session_metadata.json"]
     recorded_cells = known_cells.get("per_cell")
     episodes = []
@@ -274,7 +276,7 @@ def collection_report(root, session, card_evidence, *, pilot_evidence=None, disc
             raise ValueError(
                 f"episode {index}: sidecar digest missing or differs from latest ledger row"
             )
-        raw = _raw_rows(data, index)
+        raw = _raw_rows(data, index, reject_skips=slot_timing and index in labels)
         entry = {
             "episode_index": index,
             "sidecar_sha256": digest,
@@ -283,7 +285,9 @@ def collection_report(root, session, card_evidence, *, pilot_evidence=None, disc
             "review_label": labels.get(index),
         }
         if index in labels:
-            entry.update(_review_join(pilot, session, session_id, index, raw))
+            entry.update(
+                _review_join(pilot, session, session_id, index, raw, slot_timing=slot_timing)
+            )
         episodes.append(entry)
     discarded = _discarded(session / "sidecar/discarded")
     saved_digests = {row["sidecar_sha256"] for row in episodes}

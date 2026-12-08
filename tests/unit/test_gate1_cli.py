@@ -8,7 +8,7 @@ from kedalion.evidence.canonical import canonical_json_bytes, sha256_hex
 from kedalion.gates.episode_qa import EpisodeQAConfig, evaluate_episode_dir, gate_record
 from kedalion.gates.planted import write_fixture_set
 
-CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa.yaml"
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "gates" / "episode_qa_v1.yaml"
 
 
 def test_qa_admits_the_clean_control_and_quarantines_a_planted_defect(tmp_path, capsys):
