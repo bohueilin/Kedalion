@@ -155,6 +155,30 @@ class OfflinePrototype(unittest.TestCase):
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 360)
             page.close()
 
+    def test_each_inspect_scope_and_first_result_fit_first_phone_screen(self):
+        results = {
+            "lab": ".coverage-pair",
+            "queue": ".queue-outcomes",
+            "replay": "#card-description",
+            "questions": ".coverage-pair",
+            "trace": ".source-cards article dd",
+            "readiness": ".ladder li",
+        }
+        for javascript in (True, False):
+            for view, result in results.items():
+                with self.subTest(javascript=javascript, view=view):
+                    page = self.page(width=375, javascript=javascript)
+                    page.goto((ROOT / "docs/design/exhibit/inspect.html").as_uri() + "#" + view)
+                    if javascript:
+                        page.wait_for_selector("html[data-integrity=verified]")
+                    for selector in (".result-scope", result):
+                        box = page.locator(f"#{view} {selector}").first.bounding_box()
+                        self.assertIsNotNone(box, selector)
+                        self.assertGreater(box["height"], 0, selector)
+                        self.assertGreaterEqual(box["y"], 0, selector)
+                        self.assertLessEqual(box["y"] + box["height"], 850, selector)
+                    page.close()
+
     def test_corrupt_plate_identifies_the_failing_asset(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp)
