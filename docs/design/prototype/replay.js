@@ -207,7 +207,7 @@
       const cohort=study.cohorts[selected.cohort], c=cohort.conditions[selected.family], slot=c.policies.guarded[selected.tick];
       $("spoken").textContent="Start "+cohort.start+", slot "+selected.tick+". "+
         (slot.proposed ? "Proposed "+vector(slot.proposed)+" degrees." : "No model proposal.")+
-        " Issued "+vector(slot.issued)+" degrees. Executed "+vector(slot.executed)+
+        " Issued "+vector(slot.issued)+" degrees. Simulated executed after limits "+vector(slot.executed)+
         " degrees. Gated receiver displacement "+distance(slot.receiver)+" millimeters. Tracking error "+distance(slot.gap)+" millimeters.";
     });
   }

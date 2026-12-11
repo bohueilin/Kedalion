@@ -32,3 +32,27 @@ def test_portable_edition(tmp_path):
     for route in ("index", "rig", "how", "findings", "corrections", "roadmap", "trust", "inspect"):
         assert Path(route + ".html") in outputs[0]
     assert (tmp_path / "first/roadmap.html").read_text().count('class="owner-step"') == 44
+
+
+def test_evidence_scope_and_source_availability(tmp_path):
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools/build_website_prototype.py"),
+            "--exhibit-dir",
+            str(tmp_path),
+        ],
+        check=True,
+    )
+    inspect = (tmp_path / "inspect.html").read_text()
+    for section in ("lab", "queue", "replay", "questions", "trace", "readiness"):
+        opening = inspect.split(f'<section id="{section}"', 1)[1].split("</h1>", 1)[1]
+        assert opening.lstrip().startswith('<p class="result-scope">'), section
+    assert "task-signed teacher increment" in inspect
+    assert "Simulated executed after limits" in inspect
+    findings = (tmp_path / "findings.html").read_text()
+    assert "Five of 27" in findings and "24 inherited" in findings
+    assert "Retained locally" in findings and 'href="exhibit_evidence.json"' in findings
+    assert sorted(x.name for x in (tmp_path / "sources").iterdir()) == sorted(
+        x.name for x in (ROOT / "docs/design/exhibit/sources").iterdir()
+    )

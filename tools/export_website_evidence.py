@@ -258,8 +258,20 @@ def render_findings(data):
     for item in data["cards"]:
         parts.append(f'<article id="source-{escape(item["id"])}"><h3>{escape(item["title"])}</h3>')
         for source in item["sources"]:
+            label = source["label"]
+            if label == PINS["protocol"][0]:
+                kind = "protocol"
+            elif label in (PINS["before"][0], PINS["after"][0]):
+                kind = "test log"
+            elif label == PINS["recorder_retained"][0]:
+                kind = "derived inventory"
+            else:
+                kind = "report"
             parts.append(
-                f"<p>{escape(source['label'])} · SHA-256 <code>{source['sha256']}</code></p>"
+                f"<p>{escape(source['label'])} · Retained locally. SHA-256 of "
+                f"original {kind} bytes "
+                f"<code>{source['sha256']}</code>. "
+                '<a href="exhibit_evidence.json">Included notebook extract (separate bytes)</a></p>'
             )
         parts.append("</article>")
     return "".join(parts) + "</section>"

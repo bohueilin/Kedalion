@@ -68,7 +68,7 @@ def test_static_fallback_and_scopes_are_complete():
         "Pixel",
         "Proposed",
         "Issued",
-        "Executed after limits",
+        "Simulated executed after limits",
         "The 32 starting groups are reused across families",
         "Conditional work — not started",
         "Single-lab evidence from one supervised SO-ARM101 bench or its simulation, "

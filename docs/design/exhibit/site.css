@@ -245,3 +245,5 @@ footer div { display:flex; flex-wrap:wrap; gap:1rem; } footer p { max-width:100c
   #lab .coverage-panel { margin-top:.22rem; }
   #lab .coverage-pair { margin-block:.45rem; }
 }
+
+#lab .result-scope { margin:.45rem 0 .3rem; font-size:.92rem; line-height:1.32; }

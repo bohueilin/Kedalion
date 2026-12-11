@@ -29,7 +29,8 @@ ordinary-clock fallback retry expired before dispatch. The episode buffer reache
 One time-constraint attempt ran under natural idle level 128 with 3,596/3,600 starts, was
 interrupted before scoring and is absent from the selected cells. Other work shared the Mac,
 with unrelated process trees at or above 580 CPU percentage points at one or both boundaries
-of 8/12 selected cells.
+of 8/12 selected cells after rounding to whole points (7/12 unrounded). The last
+stock cell read 531.4 and 579.7 points. The 580-point cut was chosen after inspection.
 [Registered comparison](../protocols/recorder-controlled-repeat.md)
 
 Gate 1 v2 now checks consecutive slot identity, median period within 1 ms and first-to-last

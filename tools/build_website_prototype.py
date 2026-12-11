@@ -138,9 +138,9 @@ def tick_rows(condition, tick):
         ("Pixel input extent", "pixels"),
         ("Proposed", "°"),
         ("Issued", "°"),
-        ("Executed after limits", "°"),
+        ("Simulated executed after limits", "°"),
         ("Clipped", "flag"),
-        ("First-action joint MAE", "°"),
+        ("Slot 1 joint MAE", "°"),
         ("Displacement (XYZ)", "mm"),
         ("Tracking error (XYZ)", "mm"),
     ]

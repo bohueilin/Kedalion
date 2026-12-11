@@ -1,6 +1,6 @@
 <section id="queue" data-view aria-labelledby="queue-title">
 <p class="eyebrow">Production action queue · simulation only</p>
-<h1 id="queue-title">What moves after the camera stops?</h1>
+<h1 id="queue-title">What moves after the camera stops?</h1><p class="result-scope">Fake-device simulation · moving policy stub and simulated ticks.</p>
 <p class="lede">A handover needs current observations, but the controller can already have joint targets queued. This experiment follows one of those targets from the policy’s proposal to the command the guard issues.</p>
 <p class="scope">Kedalion’s production PolicyFeed, ChunkQueue, GuardedRobot and LivenessMonitor run against fake devices. A moving policy stub supplies the targets. No robot ran. A tick is one simulated control period.</p>
 <p id="queue-failure" class="failure" role="alert" hidden>The queue extract could not be verified. See the retained results and protocol below.</p>

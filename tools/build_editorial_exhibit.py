@@ -75,10 +75,18 @@ def link(route, label):
     return f'<a href="{route}">{escape(label)} <span aria-hidden="true">↗</span></a>'
 
 
-def source(label, path):
+def source(label, path, included_sources):
+    source_digest = digest(path)
+    included = included_sources.get(source_digest)
+    availability = (
+        f'<a href="sources/{escape(included)}">Included document bytes</a>'
+        if included
+        else "Retained locally; document bytes omitted from this edition"
+    )
     return (
         f'<details class="source"><summary>Source card · {escape(label)}</summary>'
-        f"<p>{escape(path.name)} · reviewed document bytes</p><code>{digest(path)}</code></details>"
+        f"<p>{escape(path.name)} · {availability}. SHA-256 of the full "
+        f"document</p><code>{source_digest}</code></details>"
     )
 
 
@@ -102,7 +110,7 @@ def page(route, title, intro, body):
 {link("inspect.html#trace", "Inspect a claim")}</footer></body></html>"""
 
 
-def owner_rail():
+def owner_rail(included_sources):
     steps = re.findall(r"^(\d+)\. \*\*(.+?)\.\*\*", LEDGER.read_text(), re.M)
     if [int(n) for n, _ in steps] != list(range(1, len(OBSERVATIONS) + 1)):
         raise ValueError("Owner procedure numbers or observation count changed")
@@ -113,7 +121,7 @@ def owner_rail():
         for (i, label), observation in zip(steps, OBSERVATIONS, strict=True)
     )
     return f'<h2>{len(steps)} owner steps</h2><ol class="rail">{rows}</ol>' + source(
-        "Owner procedures", LEDGER
+        "Owner procedures", LEDGER, included_sources
     )
 
 
@@ -135,11 +143,13 @@ def build(destination, generate, study, queue, stages):
     # The portable edition includes the precise local sources referenced by Inspect.
     assets = destination / "sources"
     assets.mkdir(exist_ok=True)
+    included_sources = {}
     for href in sorted(set(re.findall(r'href="(\.\./[^"]+)"', legacy))):
         path = (SITE / href).resolve()
         path.relative_to(ROOT)
         filename = path.name + ".txt" if path.suffix in {".py", ".md"} else path.name
         shutil.copyfile(path, assets / filename)
+        included_sources[digest(assets / filename)] = filename
         legacy = legacy.replace(f'href="{href}"', f'href="sources/{filename}"')
     inspect.write_text(
         legacy.replace(
@@ -163,6 +173,8 @@ def build(destination, generate, study, queue, stages):
     entry = (
         '<div class="status"><b>Evidence rung · Sim-only</b><b>Nothing powered yet</b>'
         f"<b>Owner Step {step} · Open</b></div>"
+        "<p>Close Step 1 with a named archive, independent backup, completed "
+        "backup log and verified restore.</p>"
     )
     routes = (
         '<div class="routes">'
@@ -183,23 +195,32 @@ def build(destination, generate, study, queue, stages):
     stop_actions = """<dl><dt>HOLD</dt><dd>Keep the current joint target with torque enabled.</dd>
 <dt>PARK_THEN_RELEASE</dt><dd>Move toward the recorded rest pose.
 Release requires a confirmed rest condition.</dd>
-<dt>CUT</dt><dd>The independent relay interrupts follower power.
+<dt>CUT</dt><dd>The planned independent relay would interrupt follower power.
 Its monitoring contact supplies separate evidence.</dd></dl>"""
     chain = """<ol class="chain"><li>Inject a stopped camera on a fake rig.</li>
 <li>Read the timestamp the monitor used at the selected tick.</li>
 <li>Compare the proposed joint target with the target actually issued.</li>
 <li>Trace that row to the retained extract and its digest.</li></ol>"""
-    dates = dict(
-        (name, date)
-        for date, name in re.findall(r"^## (December \d+) · (.+)$", state.read_text(), re.M)
-    )
+    dates = {
+        name: f"2026-12-{int(day):02d}"
+        for day, name in re.findall(r"^## December (\d+) · (.+)$", state.read_text(), re.M)
+    }
 
     def correction(key, title, text, path):
         return section(
-            title, f'<p class="kicker">{dates[key]}</p><p>{text}</p>' + source(title, path)
+            title,
+            f'<p class="kicker">Original entry · {dates[key]}</p><p>{text}</p>'
+            + source(title, path, included_sources),
         )
 
     ledger = correction(
+        "controlled recorder and interruption follow-up",
+        "Recorder pacing needed separate clock and storage checks",
+        "A tighter control clock still left late image writes. The follow-up "
+        "separated timing from storage and kept interrupted captures visible.",
+        ROOT / "docs/protocols/recorder-controlled-repeat.md",
+    )
+    ledger += correction(
         "production queue and fault evidence",
         "A stopped camera reached HOLD a tick late",
         "The old monitor used the previous observation. The revised path reads "
@@ -211,16 +232,9 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
         "native timing and startup cleanup",
         "Shutdown could lose the original failure",
         "Cleanup now preserves the failed read alongside a failed release "
-        "confirmation. The supervisor state, register readback and observed "
+        "confirmation. The supervisor state, register readback and fake-device "
         "relay cut have separate records.",
         shutdown,
-    )
-    ledger += correction(
-        "controlled recorder and interruption follow-up",
-        "Recorder pacing needed separate clock and storage checks",
-        "A tighter control clock still left late image writes. The follow-up "
-        "separated timing from storage and kept interrupted captures visible.",
-        ROOT / "docs/protocols/recorder-controlled-repeat.md",
     )
     trust = section(
         "The evidence ladder",
@@ -232,6 +246,8 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
         section(
             "The recorder replacement did not qualify",
             f'<p class="kicker">{escape(receipts["recorder_decision_date"])}</p>'
+            + "<p>Original decision; the 2026-12-10 status correction "
+            "distinguishes the interrupted attempt from the selected cells.</p>"
             + "<p>The recorder default is unchanged because the registered positive control "
             + "is missing: neither stock control ran under natural idle. The clock and storage "
             + "criteria did not decide the default.</p>"
@@ -246,9 +262,20 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
         + ledger
     )
     states = re.findall(r"^\| ([a-z_]+) \| (.+?) \|$", readme.read_text(), re.M)
+    notes = {
+        "gate_verdict": "The gate reports whether its stated test passed.",
+        "evidence_integrity": "The verifier checks whether the supplied records agree.",
+        "authenticity": "A local digest check leaves authorship unverified.",
+        "authorization": "A human issues permission for a single supervised session.",
+        "deployment_permission": "This evidence grants no deployment permission.",
+        "scope": "Read each result within its stated simulation or supervised-lab setting.",
+        "authoritative_status": "No authoritative standing has been assigned.",
+    }
     trust += section(
         "What a bundle can establish",
-        "<dl>" + "".join(f"<dt>{escape(k)}</dt><dd>{escape(v)}</dd>" for k, v in states) + "</dl>",
+        "<dl>"
+        + "".join(f"<dt>{escape(k)}</dt><dd>{escape(v)}<br>{notes[k]}</dd>" for k, v in states)
+        + "</dl>",
     )
     trust += section(
         "How this exhibit is built",
@@ -257,33 +284,38 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
         "source. Inspect checks its embedded data locally before drawing "
         "interactive curves. A matching digest establishes local consistency. "
         "Authorship and physical session permission require separate "
-        "evidence.</p>" + source("Trust states", readme),
+        "evidence.</p>" + source("Trust states", readme, included_sources),
     )
     pages = {
         "index": (
             "Can two arms learn a handover?",
-            "Kedalion is a tabletop lab studying how two robot arms can learn "
+            "The planned tabletop lab will use four arms in two leader–follower "
+            "pairs. The study asks whether the two followers can learn "
             "to pass and dock a lightweight portafilter replica from human "
             "demonstrations.",
             entry
             + '<div class="feature">'
             + diagram
             + f"<blockquote>{escape(motto)}</blockquote></div>"
+            + "<p>In generated-data simulation, 12/12 checkpoints trailed holding "
+            "still on all 16 enrolled starts. The placement model found "
+            "isolated dock candidates. Every inherited "
+            "handover terminal violated the modeled cage. Physical handover remains untested.</p>"
             + routes
-            + source("Project scope and motto", readme)
-            + source("Owner status", state),
+            + source("Project scope and motto", readme, included_sources)
+            + source("Owner status", state, included_sources),
         ),
         "rig": (
             "From one hand to the other",
-            "A person guides two leader arms. The planned follower pair "
-            "reproduces the demonstration on a supervised tabletop.",
+            "In the planned rig, a person will guide two leader arms. The follower pair will "
+            "reproduce the demonstration on a supervised tabletop.",
             diagram
             + section(
                 "Planned rig",
                 f"<p>{escape(arm_model)} leader–follower pairs share a tabletop. "
                 "Each leader captures the demonstrator’s motion. The donor follower carries "
                 "the replica to the receiver, which seats and rotates it at the marked dock.</p>"
-                + source("Planned bench design", DESIGN),
+                + source("Planned bench design", DESIGN, included_sources),
             )
             + section(
                 "The physical task",
@@ -291,7 +323,9 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
                 + goals
                 + "</ol><p>All milestones must occur in the same timed attempt. "
                 "The marked dock gives the grader a visible reference.</p>"
-                + source("Task rubric", ROOT / "docs/protocols/task1-milestones.md"),
+                + source(
+                    "Task rubric", ROOT / "docs/protocols/task1-milestones.md", included_sources
+                ),
             )
             + section(
                 "What the camera studies stand in for",
@@ -312,7 +346,7 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
                 f"<p>At the designed {clock} actuation clock the supervisor "
                 "reads observations, checks liveness, selects a target and "
                 "records the issued command. Policy inference runs off this "
-                "clock.</p>" + source("Control architecture", DESIGN),
+                "clock.</p>" + source("Control architecture", DESIGN, included_sources),
             )
             + section("Three distinct stop actions", stop_actions)
             + section(
@@ -324,7 +358,22 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             "What changed when we tested it?",
             "These notebook entries retain the comparison, the unit of "
             "observation and the boundary of each finding.",
-            render_findings(receipts),
+            render_findings(receipts)
+            + section(
+                "Placement in the deterministic model",
+                "<p>Five of 27 discrete dock centers passed geometry and 120 g load checks. "
+                "All 24 inherited handover terminals violated the modeled cage. "
+                "All five dock centers were in the lowest sampled plane. The "
+                "finite solver used a vertical tool and turn proxy; these "
+                "counts describe the sampled grid and branches. The study did "
+                "not "
+                "test a connecting route, physical seating or real actuator margin.</p>"
+                + source(
+                    "Placement study",
+                    ROOT / "docs/protocols/task1-placement-study.md",
+                    included_sources,
+                ),
+            ),
         ),
         "corrections": (
             "Where the lab changed course",
@@ -336,13 +385,14 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             "What would move the lab forward?",
             "The first open decision belongs to the owner. Each pending step "
             "names the observation its evidence cell still needs.",
-            owner_rail(),
+            owner_rail(included_sources),
         ),
         "trust": (
             "What does the evidence establish?",
             "The lab has simulation and software evidence. No powered session "
             "has produced a result, and deployment permission remains NONE.",
-            trust,
+            trust
+            + section("Reader status", "<p>2026-12-11 · Reader comprehension: not observed.</p>"),
         ),
     }
     for route, args in pages.items():
