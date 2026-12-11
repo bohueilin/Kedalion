@@ -32,6 +32,7 @@ from kedalion.bringup.eval_bundle import (
     ROLLOUTS,
     next_rollout_sidecar,
     rig_calibration_hash,
+    rollout_fault,
     rollout_record,
     utc_now,
     write_rollout_record,
@@ -475,7 +476,22 @@ def summarize(args: argparse.Namespace) -> int:
         grades = parse_grade_rows(content)
         _require_gradeable_block(evidence)
         failures = unblinding_failures(evidence, grades)
-    except (OSError, UnicodeDecodeError, GradeSealError) as error:
+        outcomes = []
+        for grade in grades:
+            record = strict_json_loads(
+                (evidence / ROLLOUTS / f"slot_{grade['order']:03d}.json").read_bytes()
+            )
+            outcomes.append(
+                Outcome(
+                    grade["order"],
+                    grade["alias"],
+                    grade["success"],
+                    grade["intervened"],
+                    rollout_fault(record, grade),
+                    grade["timed_out"],
+                )
+            )
+    except (OSError, ValueError, KeyError, TypeError, GradeSealError) as error:
         failures = [str(error)]
     if failures:
         return _refuse(failures)
@@ -494,10 +510,6 @@ def summarize(args: argparse.Namespace) -> int:
         return _refuse(report.failures)
     cfg = Block1Config.from_yaml(root / "configs/bringup/block1.yaml").stage_a
     plan = json.loads((evidence / "plan.json").read_bytes())
-    outcomes = [
-        Outcome(g["order"], g["alias"], g["success"], g["intervened"], g["fault"], g["timed_out"])
-        for g in grades
-    ]
     sealed = json.loads((evidence / SEALED).read_bytes())
     summaries = {
         alias: stage_summary([o for o in outcomes if o.alias == alias], plan["n_per_alias"])

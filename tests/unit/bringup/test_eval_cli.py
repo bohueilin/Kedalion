@@ -78,6 +78,7 @@ def write_returned_slots(evidence):
         common = dict(alias=slot["alias"], ic_id=slot["ic_id"], session_id="fixture", exit_code=0)
         record = slot | common
         record["checkpoint_sha256"] = assignments[slot["alias"]]["sha256"]
+        record["hold_flags"] = []
         attempt = dict(common, slot=slot["order"], status="RETURNED")
         (evidence / eval_cli.ROLLOUTS / f"{name}.json").write_text(json.dumps(record))
         (evidence / "logs" / f"{name}.attempt.json").write_text(json.dumps(attempt))
@@ -156,6 +157,119 @@ def test_aa_floor_is_recorded_not_judged(root, capsys):
         ]
     )
     assert "RECORDED exit/block1-07-aa-floor.json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("criterion,n", [("block1-08-stage-a-id", 30), ("block1-07-aa-floor", 20)])
+@pytest.mark.parametrize("exit_code,hold_flags", [(0, ["HOLD_READ_FAIL"]), (1, [])])
+def test_summary_excludes_launcher_faults_for_every_criterion(
+    root, capsys, criterion, n, exit_code, hold_flags
+):
+    checkpoint = {"path": "runs/a/pretrained_model", "sha256": "e" * 64}
+    checkpoints = [checkpoint] * (2 if criterion == "block1-07-aa-floor" else 1)
+    evidence = root / "archive/launcher-fault"
+    assert (
+        eval_cli.main(
+            [
+                "schedule",
+                "--plan",
+                str(plan(root, criterion, checkpoints, n)),
+                "--evidence-dir",
+                str(evidence),
+            ]
+        )
+        == 0
+    )
+    schedule = json.loads((evidence / "schedule.json").read_bytes())
+    write_returned_slots(evidence)
+    slot = next(s for s in schedule if s["alias"] == "alias-a")
+    name = f"slot_{slot['order']:03d}"
+    launcher = evidence / eval_cli.ROLLOUTS / f"{name}.json"
+    record = json.loads(launcher.read_bytes())
+    launcher.write_text(json.dumps(record | {"exit_code": exit_code, "hold_flags": hold_flags}))
+    attempt = evidence / "logs" / f"{name}.attempt.json"
+    attempt.write_text(json.dumps(json.loads(attempt.read_bytes()) | {"exit_code": exit_code}))
+    grade_file = grades(root, schedule, wins={s["order"] for s in schedule})
+    original_grades = [json.loads(line) for line in grade_file.read_text().splitlines()]
+    capsys.readouterr()
+    assert (
+        eval_cli.main(
+            [
+                "summarize",
+                "--evidence-dir",
+                str(evidence),
+                "--grades",
+                str(grade_file),
+                "--run-id",
+                "launcher-fault",
+                "--root",
+                str(root),
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    archive = evidence.parent / "launcher-fault-sealed"
+    summaries = json.loads((archive / "summary.json").read_bytes())
+    assert (summaries["alias-a"]["k"], summaries["alias-a"]["fault_terminated"]) == (n - 1, 1)
+    assert f"alias-a: {n - 1}/{n}" in output
+    assert json.loads((archive / "grades.json").read_bytes()) == original_grades
+    if criterion == "block1-07-aa-floor":
+        assert (summaries["alias-b"]["k"], summaries["alias-b"]["fault_terminated"]) == (20, 0)
+        exit_record = json.loads((root / "exit" / f"{criterion}.json").read_bytes())
+        assert exit_record["measured_value"] == pytest.approx(0.05)
+        assert exit_record["outcome"] == "RECORDED"
+
+
+@pytest.mark.parametrize("damage", ["hold_flags", "exit_code", "unreadable"])
+@pytest.mark.parametrize("grade_fault", [False, True])
+def test_summary_refuses_incomplete_launcher_before_unblinding(root, capsys, damage, grade_fault):
+    checkpoint = {"path": "runs/a/pretrained_model", "sha256": "e" * 64}
+    evidence = root / "archive/incomplete-launcher"
+    assert (
+        eval_cli.main(
+            [
+                "schedule",
+                "--plan",
+                str(plan(root, "block1-08-stage-a-id", [checkpoint], 30)),
+                "--evidence-dir",
+                str(evidence),
+            ]
+        )
+        == 0
+    )
+    schedule = json.loads((evidence / "schedule.json").read_bytes())
+    write_returned_slots(evidence)
+    launcher = evidence / eval_cli.ROLLOUTS / "slot_000.json"
+    if damage == "unreadable":
+        launcher.write_text("{")
+    else:
+        record = json.loads(launcher.read_bytes())
+        del record[damage]
+        launcher.write_text(json.dumps(record))
+    grade_file = grades(root, schedule, wins=set(range(27)))
+    rows = [json.loads(line) for line in grade_file.read_text().splitlines()]
+    rows[0]["fault"] = grade_fault
+    grade_file.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    capsys.readouterr()
+    assert (
+        eval_cli.main(
+            [
+                "summarize",
+                "--evidence-dir",
+                str(evidence),
+                "--grades",
+                str(grade_file),
+                "--run-id",
+                "incomplete-launcher",
+                "--root",
+                str(root),
+            ]
+        )
+        == 2
+    )
+    assert capsys.readouterr().out.startswith("NOT UNBLINDED ")
+    assert {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
 
 
 def test_run_refuses_until_armed(root, capsys):

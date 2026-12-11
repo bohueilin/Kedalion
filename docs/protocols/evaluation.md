@@ -157,6 +157,8 @@ jog and the out-of-cage chunk trials (plan Task 7.47).
    e.g. `alias-a: 27/30 (Wilson 95 % 0.744-0.965), ID, checkpoint <digest>` and writes
    `block1-07-aa-floor` (A/A, recorded) or `block1-08-stage-a-id` (PASS when k >= 21, the
    Table 7e Stage C entry rule).
+   In either block, a success counts only without intervention, timeout or a fault reported
+   by the grade, a nonzero launcher exit code or nonempty launcher `hold_flags`.
 5. After Stage A is graded, write the EVAL_ROLLOUT bundle from both blocks:
    `uv run python -m kedalion.bringup.eval_bundle --session-id <run-id> --spec
    experiments/<spec>.json --evidence-dir $ARCHIVE/eval/<run-id> --grades grades.jsonl

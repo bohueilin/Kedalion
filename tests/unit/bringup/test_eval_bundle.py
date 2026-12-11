@@ -305,6 +305,85 @@ def test_clean_27_of_30_run_gives_a_proven_post_session_bundle(root):
     assert "27/30 ID rollouts" in decision["claim"]
 
 
+def test_d03_summary_matches_bundle_for_ten_launcher_faults_graded_success(root, capsys):
+    """Fake-device slots: ten launcher faults remove ten of the grader's 27 successes."""
+    from kedalion.bringup.eval_bundle import main as bundle_main
+
+    session = root / "sessions/sess-1"
+    checkpoint = {"path": CKPT_PATH, "sha256": CKPT}
+    aa, aa_slots = schedule(root, "aa-1", [checkpoint, checkpoint], 20)
+    run_all(root, aa, aa_slots, session)
+    aa_wins = {s["order"] for s in aa_slots if s["alias"] == "alias-a"}
+    aa_wins = set(sorted(aa_wins)[:16]) | set(
+        [s["order"] for s in aa_slots if s["alias"] == "alias-b"][:15]
+    )
+    aa_grades = grades(root, "aa-1", aa_slots, aa_wins)
+    stage, slots = schedule(root, "stage-a-1", [checkpoint], 30)
+
+    def faulted(command, log):
+        fake_rollout(session, flags=["HOLD_READ_FAIL"])(command, log)
+        return 1
+
+    for slot in slots:
+        fault = slot["order"] < 10
+        launch = faulted if fault else fake_rollout(session)
+        assert eval_cli.run_slot(slot_args(root, stage, slot["order"], session), launch) == int(
+            fault
+        )
+    grade_file = grades(root, "stage-a-1", slots, set(range(27)))
+    original_grades = grade_file.read_bytes()
+    args = ["--evidence-dir", str(stage), "--grades", str(grade_file)]
+    assert eval_cli.main(["seal-grades", *args, "--grader-id", "g1"]) == 0
+    original_seal = (stage / "grades/g1.json").read_bytes()
+    capsys.readouterr()
+    assert eval_cli.main(["summarize", *args, "--run-id", "d03", "--root", str(root)]) == 0
+    summary_output = capsys.readouterr().out
+    archive = stage.parent / "stage-a-1-sealed"
+    summary = json.loads((archive / "summary.json").read_bytes())["alias-a"]
+    exit_record = json.loads((root / "exit/block1-08-stage-a-id.json").read_bytes())
+    spec = frozen_spec(root, [s["ic_id"] for s in slots])
+    bundle = root / "bundle-d03"
+    assert (
+        bundle_main(
+            [
+                "--session-id",
+                "stage-a-1",
+                "--spec",
+                str(spec),
+                *args,
+                "--aa-evidence-dir",
+                str(aa),
+                "--aa-grades",
+                str(aa_grades),
+                "--bundle-dir",
+                str(bundle),
+                "--root",
+                str(root),
+            ]
+        )
+        == 1
+    )
+    verdict = json.loads((bundle / "verdict.json").read_bytes())
+    stats = verdict["measurements"]["conditions"]["ID"]
+    assert verdict["verdict"] == "NOT_PROVEN"
+    assert {key: stats[key] for key in ("k", "n", "fault_terminated")} == {
+        "k": 17,
+        "n": 30,
+        "fault_terminated": 10,
+    }
+    assert "alias-a: 17/30" in summary_output
+    assert summary_output.strip().endswith("FAIL exit/block1-08-stage-a-id.json")
+    assert {key: summary[key] for key in ("k", "n", "fault_terminated")} == {
+        key: stats[key] for key in ("k", "n", "fault_terminated")
+    }
+    assert (exit_record["measured_value"], exit_record["outcome"]) == (17.0, "FAIL")
+    assert grade_file.read_bytes() == original_grades
+    assert (stage / "grades/g1.json").read_bytes() == original_seal
+    assert json.loads((archive / "grades.json").read_bytes()) == [
+        json.loads(line) for line in original_grades.splitlines()
+    ]
+
+
 @pytest.mark.parametrize("block", ["evidence_dir", "aa_evidence_dir"])
 @pytest.mark.parametrize(
     "field,value",

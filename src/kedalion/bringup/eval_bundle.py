@@ -456,8 +456,10 @@ def _joined(evidence_dir: Path, grades_path: Path) -> list[tuple[dict, dict, dic
     return joined
 
 
-def _fault(record: Mapping[str, Any], grade: Mapping[str, Any]) -> bool:
-    return bool(grade["fault"] or record["exit_code"] != 0 or record["hold_flags"])
+def rollout_fault(record: Mapping[str, Any], grade: Mapping[str, Any]) -> bool:
+    """Combine grader and launcher faults, requiring both launcher fields even on a fault."""
+    exit_code, hold_flags = record["exit_code"], record["hold_flags"]
+    return bool(grade["fault"] or exit_code != 0 or hold_flags)
 
 
 def rollout_rows(
@@ -486,7 +488,7 @@ def rollout_rows(
                 "duration_s": float(grade["duration_s"]),
                 "success": grade["success"],
                 "hard_intervention": grade["intervened"],
-                "fault_terminated": _fault(record, grade),
+                "fault_terminated": rollout_fault(record, grade),
                 "max_motor_temp_c": float(record["max_motor_temp_c"]),
                 "calibration_hash": record["calibration_hash"],
                 **{key: record[key] for key in ("clamp_rate", "clamped", "soft_clamp_warnings")},
@@ -510,7 +512,7 @@ def aa_rows(evidence_dir: Path, grades_path: Path) -> list[dict[str, Any]]:
             "started_at_utc": record["started_at_utc"],
             "success": bool(
                 grade["success"]
-                and not (grade["intervened"] or grade["timed_out"] or _fault(record, grade))
+                and not (grade["intervened"] or grade["timed_out"] or rollout_fault(record, grade))
             ),
         }
         for slot, record, grade in _joined(evidence_dir, grades_path)
