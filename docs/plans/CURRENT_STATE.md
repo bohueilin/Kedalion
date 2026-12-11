@@ -2,6 +2,19 @@
 
 Kedalion asks whether a policy trained from demonstrations can hand over and dock a lightweight object on a particular supervised bench, and whether a second analyst can reconstruct the conclusion. It uses two SO-ARM101 leader–follower pairs, ACT action chunks, a Mac mini M4 Pro and LeRobot 0.6.1. An operator collects demonstrations, reviewers admit episodes, a frozen rule selects the checkpoint, and the planned blinded grading procedure scores recorded slots against the preregistered rubric. The first comparison is a same-checkpoint A/A pilot followed by Stage A. [Design §§3.5–3.10](2026-11-03-manipulation-lab-design.md)
 
+## December 10 · closing corrections and software freeze
+
+Evaluation summaries now combine grader faults, launcher exit codes and HOLD flags before
+unblinding, including the A/A block; incomplete launcher records are refused without writing
+the unblinding record, and original grades remain unchanged. The recorder record and exhibit
+now include the interrupted natural-idle attempt and shared-host exposure, while the placement
+and refill notes distinguish inherited terminals and isolated replies from broader claims.
+Discretionary software is frozen after this increment. Reopen only for a reproduced
+evidence-integrity or evidence-loss defect, or a specific owner decision naming the blocked
+item; any new study needs a registered scope and the owner's authorization before execution.
+Stock remains selected, and Owner Step 1 and every physical authorization remain the owner's.
+[Evaluation](../protocols/evaluation.md) · [Refill arithmetic](../protocols/chunk-refill-arithmetic.md)
+
 ## December 8 · decision after the native recorder study
 
 Stock remains the default recorder. Four of four time-constraint cells in the registered
@@ -13,6 +26,10 @@ two genuinely idle stock episodes. A level-0 stock run ended in LIVENESS_HOLD an
 ordinary-clock fallback retry expired before dispatch. The episode buffer reached about
 10.2 GiB process high water and the longest selected time-constraint post-loop close took
 116.41 seconds. These are fixed episodes on one host with blocking fake devices.
+One time-constraint attempt ran under natural idle level 128 with 3,596/3,600 starts, was
+interrupted before scoring and is absent from the selected cells. Other work shared the Mac,
+with unrelated process trees at or above 580 CPU percentage points at one or both boundaries
+of 8/12 selected cells.
 [Registered comparison](../protocols/recorder-controlled-repeat.md)
 
 Gate 1 v2 now checks consecutive slot identity, median period within 1 ms and first-to-last
@@ -22,9 +39,12 @@ sidecar first, and failed native metadata finalization suppresses a destructor r
 [Admission evidence](../protocols/gate1-admission-ledger.md) · [Shutdown evidence](../protocols/shutdown-confirmation.md) · [Grading custody](../protocols/slot-execution-custody.md)
 
 The placement screen found acceptable dock branches at 5 of 27 model locations under the
-120 g load model. None of 24 handover layouts cleared the cage, so a full-task placement
-recommendation remains open. Twelve frozen RGB ACT checkpoints reproduced their original
-FIFO errors on the 16 held-out starts. Four-head replay averaged 20.529 mm versus 19.805
+120 g load model. The handover has not been searched: all 24 terminals inherited from the
+November gauge study fail the simulated cage screen, with limiting classes of 17
+gripper-to-gripper, 3 inter-arm, 3 table-to-link and 1 table-to-jaw clearances; the gripper
+class uses the 40 mm inter-arm fallback because its real minimum is unmeasured. A full-task
+placement recommendation remains open. Twelve frozen RGB ACT checkpoints reproduced their
+original FIFO errors on the 16 held-out starts. Four-head replay averaged 20.529 mm versus 19.805
 mm for a stationary receiver and 4.320 mm for the geometry teacher. The decoder has four
 heads. Longer distinct-head comparisons require a different model.
 [Placement](../protocols/task1-placement-study.md) · [Frozen queue study](../protocols/frozen-queue-autopsy.md)

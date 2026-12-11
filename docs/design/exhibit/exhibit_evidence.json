@@ -73,10 +73,10 @@
       "title": "The stock recorder missed starts in fallback runs",
       "question": "Which timing and storage checks passed in the measured recorder matrix?",
       "method": "Count started versus planned slots on the stock recorder; check the absolute-clock candidate separately.",
-      "result": "Stock fallback runs started 3292/3600, 3490/3600 slots. The time-constrained candidate passed both component checks in 4/4 qualified runs. Eligible replacements: 0/2.",
+      "result": "Stock forced-tier-2 runs started 3292/3600, 3490/3600 slots. The time-constraint candidate passed both component checks in 4/4 qualified runs (2 level-0 and 2 forced-tier runs). Runtime errors ended 2/12 selected cells. Eligible replacements: 0/2. The candidate's natural-idle attempt (1/15 attempts) started 3,596/3,600 slots; it was interrupted before scoring and excluded from the selected cells.",
       "interval": "Exact run counts; the repeated host blocks do not support a population interval.",
-      "scope": "Host-only · component measurements",
-      "limit": "The intended natural idle exposure was unavailable. These runs cannot establish a natural idle effect or select a replacement.",
+      "scope": "Fake-device recorder · shared Mac",
+      "limit": "Other work shared the Mac. Neither stock control ran under natural idle; the registered positive control is missing. These runs cannot isolate a natural-idle effect or select a replacement.",
       "sources": [
         {
           "label": "Registered recorder measurement",
@@ -84,7 +84,11 @@
         },
         {
           "label": "Dated recorder decision",
-          "sha256": "d62c54c51adbd44c50f5c2ba7faec66613a1b4132241613ab20da408509a36f3"
+          "sha256": "3121077215cbf4488630083562dc4e8ec76bda3fb50c1df845ab752b761a17f9"
+        },
+        {
+          "label": "Retained recorder attempts and shared-host exposure",
+          "sha256": "328d1d749556fc3779cf034bf0c512ec7af6b4260709e74d6f61eb111f87c8af"
         }
       ]
     },

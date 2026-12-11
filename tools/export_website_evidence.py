@@ -30,7 +30,11 @@ PINS = {
     ),
     "recorder_report": (
         "Dated recorder decision",
-        "d62c54c51adbd44c50f5c2ba7faec66613a1b4132241613ab20da408509a36f3",
+        "3121077215cbf4488630083562dc4e8ec76bda3fb50c1df845ab752b761a17f9",
+    ),
+    "recorder_retained": (
+        "Retained recorder attempts and shared-host exposure",
+        "328d1d749556fc3779cf034bf0c512ec7af6b4260709e74d6f61eb111f87c8af",
     ),
     "before": (
         "Interrupted-save regression before repair",
@@ -175,10 +179,16 @@ def export(paths):
         and c["case"]["arm"] == "stock"
     ]
     candidates = [
-        c["outcome"]
-        for c in rec["cells"]
-        if c["qualified"] and c["case"]["arm"] == "absolute-time-constraint"
+        c for c in rec["cells"] if c["qualified"] and c["case"]["arm"] == "absolute-time-constraint"
     ]
+    passed = [c for c in candidates if c["outcome"]["clock_pass"] and c["outcome"]["storage_pass"]]
+    level0 = sum(c["case"]["exposure"] == "level0" for c in passed)
+    forced = sum(c["case"]["exposure"] == "tier2_fallback" for c in passed)
+    errors = sum(c["exit"] != 0 for c in rec["cells"])
+    retained = source["recorder_retained"]
+    natural_attempts = [a for a in retained["attempts"] if a["natural_idle_at_boundaries"]]
+    (natural,) = natural_attempts
+    captured = natural["capture_receipt"]
     coverage = ", ".join(f"{o['started']}/{o['planned']}" for o in fallback)
     cards.append(
         card(
@@ -187,17 +197,20 @@ def export(paths):
             "Which timing and storage checks passed in the measured recorder matrix?",
             "Count started versus planned slots on the stock recorder; check the "
             "absolute-clock candidate separately.",
-            f"Stock fallback runs started {coverage} slots. The time-constrained "
-            "candidate passed both "
-            "component checks in "
-            f"{sum(o['clock_pass'] and o['storage_pass'] for o in candidates)}/{len(candidates)} "
-            "qualified runs. Eligible replacements: "
-            f"{sum(rec['eligible'].values())}/{len(rec['eligible'])}.",
+            f"Stock forced-tier-2 runs started {coverage} slots. The time-constraint "
+            f"candidate passed both component checks in {len(passed)}/{len(candidates)} "
+            f"qualified runs ({level0} level-0 and {forced} forced-tier runs). Runtime errors "
+            f"ended {errors}/{len(rec['cells'])} selected cells. Eligible replacements: "
+            f"{sum(rec['eligible'].values())}/{len(rec['eligible'])}. The candidate's "
+            f"natural-idle attempt ({len(natural_attempts)}/{retained['attempt_count']} attempts) "
+            f"started {captured['captured_slots']:,}/{captured['planned_slots']:,} slots; "
+            "it was interrupted before scoring and excluded from the selected cells.",
             "Exact run counts; the repeated host blocks do not support a population interval.",
-            "Host-only · component measurements",
-            "The intended natural idle exposure was unavailable. These runs cannot "
-            "establish a natural idle effect or select a replacement.",
-            ["recorder", "recorder_report"],
+            "Fake-device recorder · shared Mac",
+            "Other work shared the Mac. Neither stock control ran under natural idle; "
+            "the registered positive control is missing. These runs cannot isolate "
+            "a natural-idle effect or select a replacement.",
+            ["recorder", "recorder_report", "recorder_retained"],
         )
     )
     if "test_interrupted_three_camera_save_preserves_indexed_prefix" not in source["before"]:
