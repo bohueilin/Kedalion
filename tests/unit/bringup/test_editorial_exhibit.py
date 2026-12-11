@@ -29,6 +29,12 @@ def test_portable_edition(tmp_path):
             }
         )
     assert outputs[0] == outputs[1]
+    committed = ROOT / "docs/design/exhibit"
+    assert outputs[0] == {
+        p.relative_to(committed): hashlib.sha256(p.read_bytes()).digest()
+        for p in committed.rglob("*")
+        if p.is_file()
+    }
     for route in ("index", "rig", "how", "findings", "corrections", "roadmap", "trust", "inspect"):
         assert Path(route + ".html") in outputs[0]
     assert (tmp_path / "first/roadmap.html").read_text().count('class="owner-step"') == 44
