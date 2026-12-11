@@ -94,3 +94,17 @@ def test_placement_claims_follow_repository_source(tmp_path, monkeypatch, before
     monkeypatch.setattr(Path, "read_text", changed_source)
     build(tmp_path, generate, SITE / "study.json", SITE / "queue.json", STAGES)
     assert after in (tmp_path / "findings.html").read_text()
+
+
+def test_findings_keep_scope_and_authority_qualifiers():
+    exhibit = ROOT / "docs/design/exhibit"
+    findings = (exhibit / "findings.html").read_text()
+    assert "Sim-only placement in the deterministic model" in findings
+    overview = (exhibit / "index.html").read_text()
+    assert "across the enrolled queue and response settings" in overview
+    trust = (exhibit / "trust.html").read_text()
+    assert "No permission has been issued." in trust
+    rig = (exhibit / "rig.html").read_text().split("Planned rig</h2>", 1)[1].split("</p>", 1)[0]
+    assert all(word in rig for word in ("will share", "will capture", "will carry", "will seat"))
+    inspect = (exhibit / "inspect.html").read_text()
+    assert "With current timestamps" in inspect

@@ -273,7 +273,8 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
         "gate_verdict": "The gate reports whether its stated test passed.",
         "evidence_integrity": "The verifier checks whether the supplied records agree.",
         "authenticity": "A local digest check leaves authorship unverified.",
-        "authorization": "A human issues permission for a single supervised session.",
+        "authorization": "A human issues permission for a single supervised session. "
+        "No permission has been issued.",
         "deployment_permission": "This evidence grants no deployment permission.",
         "scope": "Read each result within its stated simulation or supervised-lab setting.",
         "authoritative_status": "No authoritative standing has been assigned.",
@@ -318,9 +319,9 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             diagram
             + section(
                 "Planned rig",
-                f"<p>{escape(arm_model)} leader–follower pairs share a tabletop. "
-                "Each leader captures the demonstrator’s motion. The donor follower carries "
-                "the replica to the receiver, which seats and rotates it at the marked dock.</p>"
+                f"<p>{escape(arm_model)} leader–follower pairs will share a tabletop. "
+                "Each leader will capture the demonstrator’s motion. The donor follower will carry "
+                "the replica to the receiver, which will seat and rotate it at the marked dock.</p>"
                 + source("Planned bench design", DESIGN, included_sources),
             )
             + section(
@@ -366,7 +367,7 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             "observation and the boundary of each finding.",
             render_findings(receipts)
             + section(
-                "Placement in the deterministic model",
+                "Sim-only placement in the deterministic model",
                 f"<p>{escape(dock_result)} {escape(terminal_result)} The "
                 "finite solver used a vertical tool and turn proxy; these "
                 "counts describe the sampled grid and branches. The study did "
