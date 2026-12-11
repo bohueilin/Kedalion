@@ -1,9 +1,13 @@
 """The portable editorial edition can be rebuilt outside the checkout."""
 
 import hashlib
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -57,8 +61,36 @@ def test_evidence_scope_and_source_availability(tmp_path):
     assert "task-signed teacher increment" in inspect
     assert "Simulated executed after limits" in inspect
     findings = (tmp_path / "findings.html").read_text()
-    assert "Five of 27" in findings and "24 inherited" in findings
+    placement = (ROOT / "docs/protocols/task1-placement-study.md").read_text()
+    result = placement.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
+    assert result in findings
+    terminal = re.search(r"All \d+ cooperative handover terminals.*?\.", placement)[0]
+    assert terminal in findings
+    receipts = json.loads((ROOT / "docs/design/prototype/exhibit_evidence.json").read_text())
+    act = next(card for card in receipts["cards"] if card["id"] == "act")
+    assert act["result"] in (tmp_path / "index.html").read_text()
     assert "Retained locally" in findings and 'href="exhibit_evidence.json"' in findings
     assert sorted(x.name for x in (tmp_path / "sources").iterdir()) == sorted(
         x.name for x in (ROOT / "docs/design/exhibit/sources").iterdir()
     )
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("Five of 27", "Four of 26"), ("120 g load", "119 g load"), ("All 24", "All 23")],
+)
+def test_placement_claims_follow_repository_source(tmp_path, monkeypatch, before, after):
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    from build_editorial_exhibit import build
+    from build_website_prototype import SITE, STAGES, generate
+
+    source = ROOT / "docs/protocols/task1-placement-study.md"
+    read_text = Path.read_text
+
+    def changed_source(path, *args, **kwargs):
+        text = read_text(path, *args, **kwargs)
+        return text.replace(before, after) if path == source else text
+
+    monkeypatch.setattr(Path, "read_text", changed_source)
+    build(tmp_path, generate, SITE / "study.json", SITE / "queue.json", STAGES)
+    assert after in (tmp_path / "findings.html").read_text()

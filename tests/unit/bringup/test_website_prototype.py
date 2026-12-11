@@ -189,3 +189,67 @@ def test_queue_view_exposes_comparison_and_labeled_stop_without_scripting():
     assert 'href="#queue"' in page.split('<section id="lab"', 1)[1].split("</section>", 1)[0]
     data = re.search(r'<script id="queue-data" type="application/json">(.+?)</script>', page, re.S)
     assert data and data[1].encode() == (SITE / "queue.json").read_bytes()
+
+
+def test_numeric_findings_match_repository_inputs():
+    page = (SITE / "index.html").read_text()
+    data = json.loads((SITE / "study.json").read_text())
+    panels = re.findall(r'<article class="coverage-panel">(.+?)</article>', page, re.S)
+    for panel in panels:
+        for value in data["clean_costs_mm"].values():
+            assert f"{value:.2f} mm" in panel
+        rows = {r["family"]: r for r in data["cohorts"]["B"]["acceptance"]}
+        clean, style = rows["clean"], rows["style"]
+        assert f"{clean['forwarded']} / {clean['presentations']}" in panel
+        assert f"{clean['any_forwarded_starts']} / {clean['starts']}" in panel
+        malformed = [rows[k] for k in ("scramble", "notch", "off_axis", "multitone")]
+        total = sum(r["presentations"] for r in malformed)
+        held = sum(r["presentations"] - r["forwarded"] for r in malformed)
+        assert f"{held} / {total}" in panel
+        assert f"{style['forwarded']}/{style['presentations']}" in panel
+        assert f"{style['any_forwarded_starts']}/{style['starts']}" in panel
+    questions = page.split('<section id="questions"', 1)[1].split("</section>", 1)[0]
+    mean, (lo, hi) = data["paired"]["mean"], data["paired"]["interval"]
+    assert f"{mean:.2f} mm" in questions
+    assert f"{lo:.2f}–{hi:.2f} mm" in questions
+    assert f"{len(data['paired']['values'])} paired starts" in questions
+    for cohort in data["cohorts"].values():
+        assert f"Start {cohort['start']}" in page
+        for row in cohort["acceptance"]:
+            assert f"{row['forwarded']}/{row['presentations']}" in questions
+            assert f"{row['any_forwarded_starts']}/{row['starts']}" in questions
+            for key in ("raw_mm", "guarded_mm"):
+                assert f"{row[key]:.2f}" in questions
+            for key in ("presentation_wilson95", "any_start_wilson95"):
+                lo, hi = row[key]
+                assert f"{100 * lo:.1f}–{100 * hi:.1f}%" in questions
+    for report, pattern in (
+        ("codec-card", r"increased by ([\d.]+) mm.*?interval ([\d.]+–[\d.]+) mm"),
+        ("card-abstention", r"by \*\*([\d.]+) mm\*\*.*?interval \*\*([\d.]+–[\d.]+) mm"),
+    ):
+        source = (ROOT / f"docs/protocols/{report}-results.md").read_text()
+        delta, interval = re.search(pattern, source).groups()
+        assert f"+{delta} mm" in page and f"{interval} mm" in page
+
+
+def test_pixel_and_replay_numbers_match_repository_inputs():
+    page = (SITE / "index.html").read_text()
+    data = json.loads((SITE / "study.json").read_text())
+    receipt = json.loads((SITE.parent / "figures/codec-card-example.json").read_text())
+    protocol = json.loads((ROOT / "docs/protocols/codec-card-study.json").read_text())
+    video = protocol["video"]
+    condition = data["cohorts"]["A"]["conditions"]["scramble"]
+    pixels = condition["pixels"]
+    assert f"{pixels['width']} × {pixels['height']}" in page
+    assert f"Rows {video['crop_rows'][0]}–{video['crop_rows'][1] - 1}" in page
+    assert f"{video['width']} × {video['height']} RGB" in page
+    assert f"{video['fps']} fps" in page
+    assert f"start {receipt['group']}" in page
+    for row in receipt["rows"]:
+        assert f"{row['changed_pixels']:,} / {pixels['width'] * pixels['height']:,}" in page
+        assert f"{row['max_delta']} / 255" in page
+    for value in receipt["clean_trajectory_mm_display"].values():
+        assert f"{value} mm" in page
+    slots = len(condition["policies"]["raw"])
+    assert f"all {slots} slots" in page
+    assert f'max="{slots - 1}"' in page

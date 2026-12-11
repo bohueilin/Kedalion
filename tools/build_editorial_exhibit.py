@@ -169,6 +169,13 @@ def build(destination, generate, study, queue, stages):
     gate = ROOT / "docs/protocols/feed-fault-bench.md"
     shutdown = ROOT / "docs/protocols/shutdown-confirmation.md"
     receipts = json.loads((SITE / "exhibit_evidence.json").read_text())
+    act_result = next(card["result"] for card in receipts["cards"] if card["id"] == "act")
+    placement = ROOT / "docs/protocols/task1-placement-study.md"
+    placement_text = placement.read_text()
+    dock_result = placement_text.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
+    terminal_result = re.search(
+        r"All \d+ cooperative handover terminals.*?\.", placement_text
+    )[0]
     step = re.search(r"Owner Step (\d+) remains open", state.read_text())[1]
     entry = (
         '<div class="status"><b>Evidence rung · Sim-only</b><b>Nothing powered yet</b>'
@@ -297,8 +304,7 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             + '<div class="feature">'
             + diagram
             + f"<blockquote>{escape(motto)}</blockquote></div>"
-            + "<p>In generated-data simulation, 12/12 checkpoints trailed holding "
-            "still on all 16 enrolled starts. The placement model found "
+            + f"<p>In generated-data simulation, {escape(act_result)} The placement model found "
             "isolated dock candidates. Every inherited "
             "handover terminal violated the modeled cage. Physical handover remains untested.</p>"
             + routes
@@ -361,16 +367,14 @@ Its monitoring contact supplies separate evidence.</dd></dl>"""
             render_findings(receipts)
             + section(
                 "Placement in the deterministic model",
-                "<p>Five of 27 discrete dock centers passed geometry and 120 g load checks. "
-                "All 24 inherited handover terminals violated the modeled cage. "
-                "All five dock centers were in the lowest sampled plane. The "
+                f"<p>{escape(dock_result)} {escape(terminal_result)} The "
                 "finite solver used a vertical tool and turn proxy; these "
                 "counts describe the sampled grid and branches. The study did "
                 "not "
                 "test a connecting route, physical seating or real actuator margin.</p>"
                 + source(
                     "Placement study",
-                    ROOT / "docs/protocols/task1-placement-study.md",
+                    placement,
                     included_sources,
                 ),
             ),
