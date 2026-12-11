@@ -173,9 +173,7 @@ def build(destination, generate, study, queue, stages):
     placement = ROOT / "docs/protocols/task1-placement-study.md"
     placement_text = placement.read_text()
     dock_result = placement_text.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
-    terminal_result = re.search(
-        r"All \d+ cooperative handover terminals.*?\.", placement_text
-    )[0]
+    terminal_result = re.search(r"All \d+ cooperative handover terminals.*?\.", placement_text)[0]
     step = re.search(r"Owner Step (\d+) remains open", state.read_text())[1]
     entry = (
         '<div class="status"><b>Evidence rung · Sim-only</b><b>Nothing powered yet</b>'
