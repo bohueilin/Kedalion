@@ -151,6 +151,7 @@ footer div { display:flex; flex-wrap:wrap; gap:1rem; } footer p { max-width:100c
   .costs b { font-size:1.04rem; }
   .desktop-plots { display:none; } .mobile-plot { display:block; }
   .card-frame { width:130px; }
+  #replay .selectors { margin-block:.75rem; gap:.65rem; }
   .table-wrap table { font-size:.78rem; }
   #tick-table { table-layout:fixed; } #tick-table th:first-child {width:27%;}
   #tick-table th:nth-child(2) {width:12%;}
@@ -229,6 +230,7 @@ footer div { display:flex; flex-wrap:wrap; gap:1rem; } footer p { max-width:100c
 #queue dl { overflow-wrap:anywhere; }
 #queue dd { margin:0 0 .45rem; }
 @media(max-width:639px) {
+  .queue-result { margin-block:.75rem; }
   .queue-outcomes { grid-template-columns:1fr; }
   .queue-outcomes div { display:flex; gap:1rem; align-items:baseline; justify-content:space-between; }
   .queue-ticks table { min-width:31rem; }
