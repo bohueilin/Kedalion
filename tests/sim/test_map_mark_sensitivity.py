@@ -52,9 +52,10 @@ def test_pinned_fk_jaw_only_mark_changes_moving_tips_and_preserves_other_points(
     for key in ("capture_posture_sha256", "audit_posture_sha256", "measured_xyz_sha256"):
         assert raw[key] == c[key]
     assert jaw["study"]["model"]["map_truth"] == control["model"]["map_truth"]
-    assert (
-        raw["fit_max_mm"] == c["fit_max_mm"] and raw["validation_max_mm"] == c["validation_max_mm"]
-    )
+    # These are two independent numerical fits; like the audit below, they may differ at roundoff.
+    roundoff_mm = 4 * 1000 * math.ulp(1.0)
+    assert abs(raw["fit_max_mm"] - c["fit_max_mm"]) <= roundoff_mm
+    assert abs(raw["validation_max_mm"] - c["validation_max_mm"]) <= roundoff_mm
     for name, error in raw["audit_max_mm"].items():
         if name.startswith("moving_jaw"):
             assert error > 0.1  # planted model effect in mm, not an acceptance criterion
