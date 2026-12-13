@@ -94,12 +94,12 @@
     },
     {
       "id": "shutdown",
-      "title": "An interrupted save now preserves the indexed prefix",
+      "title": "After the repair, an interrupted save kept the indexed rows in every tested case",
       "question": "Can a reader reopen already indexed data after a later save is interrupted?",
-      "method": "Interrupt native recording at save boundaries and reopen indexed rows with the dataset reader.",
-      "result": "Before repair, interrupted-save regression cases failed. After repair, cleanup checks the metadata boundary, removes the unindexed data tail and retains a recovery marker when unresolved. The native suite passed.",
+      "method": "Interrupt recording at three save points in a software test, then reopen the indexed rows with the dataset reader.",
+      "result": "Before the repair, 6 of 6 interrupted-save cases failed. After it, cleanup checks the metadata boundary, removes the unindexed data tail and keeps a recovery marker when unresolved. All 21 checks in the after-repair run passed.",
       "interval": "Deterministic regression checks; no physical outcome or population interval.",
-      "scope": "Software-only · native dataset cleanup",
+      "scope": "Software regression test · dataset cleanup on the host",
       "limit": "Register confirmation and independent physical cut observation remain separate requirements.",
       "sources": [
         {
@@ -107,7 +107,7 @@
           "sha256": "2af3f5c7168da313fe7bae850997ed60dad6860a3b5b83829e973b81cef3234c"
         },
         {
-          "label": "Native recorder suite after repair",
+          "label": "Recorder dataset checks after repair · 21 passed",
           "sha256": "ad2dc55cc7ae30e5f511b592e2a2432932bd15860d57b136de15f367f758f116"
         },
         {

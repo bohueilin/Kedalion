@@ -5,7 +5,8 @@
   const $ = (id) => document.getElementById(id);
   const doc = document.documentElement;
   const dataNode = $("study-data");
-  const selected = { cohort: "A", family: "scramble", tick: 1 };
+  const inspect = doc.hasAttribute("data-inspect");
+  const selected = { cohort: "A", family: "scramble", tick: inspect ? 0 : 1 };
   let study;
   const views = new Set(["lab", "queue", "replay", "questions", "trace", "readiness"]);
 
@@ -26,16 +27,27 @@
     heading.tabIndex = -1;
     heading.focus({preventScroll: true});
   }
-  document.querySelector(".skip").addEventListener("click", event => {
-    event.preventDefault();
-    focusHeading();
-    document.querySelector("[data-view].active h1").scrollIntoView();
-  });
-  window.addEventListener("hashchange", () => { route(); focusHeading(); });
-  route();
+  // Inspect is one continuous document. Only the original prototype switches views.
+  if (!inspect) {
+    document.querySelector(".skip").addEventListener("click", event => {
+      event.preventDefault();
+      focusHeading();
+      document.querySelector("[data-view].active h1").scrollIntoView();
+    });
+    window.addEventListener("hashchange", () => { route(); focusHeading(); });
+    route();
+  }
 
-  const encoder = new TextEncoder();
+  function reveal(kind, matched) {
+    if (!inspect) return;
+    document.querySelectorAll(`[data-status="${kind}"]`).forEach(node => {
+      node.textContent = matched ? "Trace digest matched" : "Trace unavailable";
+    });
+    document.querySelectorAll(`[data-show="${kind}"]`).forEach(node => node.hidden = !matched);
+  }
+
   async function digest(bytes) {
+    if (!window.crypto?.subtle?.digest) throw new Error("This browser could not check the trace.");
     const result = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(result), b => b.toString(16).padStart(2, "0")).join("");
   }
@@ -49,6 +61,8 @@
   }
 
   function fail(reason) {
+    reveal("study", false);
+    if (inspect) $("card-description").replaceChildren();
     $("failure-reason").textContent = reason;
     doc.dataset.integrity = "failed";
     $("trace-failure").hidden = false;
@@ -141,7 +155,8 @@
       const target=project(raw[selected.tick].donor);
       for (const key of keys) {
         const rows=condition.policies[key], last=project(rows[selected.tick].receiver);
-        const color=key==="raw" ? "#924611" : "#285a78";
+        const color = inspect ? (key === "raw" ? "#415951" : "#183332")
+                              : (key === "raw" ? "#924611" : "#285a78");
         plot.append(poly(rows,"receiver",color,key === "raw" ? "none" : "10 4"));
         plot.append(svg("line",{x1:last[0],y1:last[1],x2:target[0],y2:target[1],stroke:color,
           "stroke-width":1.8,"stroke-dasharray":"2 3"}));
@@ -165,13 +180,24 @@
     rows.replaceChildren(...condition.policies.raw.map((raw,i) => {
       const other=condition.policies.guarded[i], tr=element("tr");
       const tick=element("th",String(i)); tick.scope="row"; tr.append(tick);
-      for (const v of [raw.donor,raw.receiver,other.receiver,raw.gap,other.gap]) tr.append(element("td",vector(v.slice(0,2))));
+      for (const v of [raw.donor,raw.receiver,other.receiver,raw.gap,other.gap]) {
+        const cell = element("td",vector(v.slice(0,2)));
+        if (inspect) cell.dataset.label = $("coordinates").querySelector("thead tr").cells[tr.cells.length].textContent;
+        tr.append(cell);
+      }
       return tr;
     }));
     const label = selected.cohort === "A" ? "Cohort A · Lossless" : "Cohort B · AV1 codec";
-    $("cohort-badge").textContent = label + " · Start " + study.cohorts[selected.cohort].start + " · 1 of 32 starts";
+    $("cohort-badge").replaceChildren(label + " · Start " + study.cohorts[selected.cohort].start + " · ",
+      element("span","1 of 32 starts"));
     $("spoken").textContent="";
     render();
+  }
+
+  function decision(slot) {
+    const proposal = slot.proposed ? "Proposed "+vector(slot.proposed)+" degrees." : "No model proposal.";
+    return proposal + (slot.issued ? " Issued "+vector(slot.issued)+" degrees."
+                                   : " The record does not say whether a goal was issued.");
   }
 
   function render() {
@@ -184,6 +210,12 @@
     $("tick-table").querySelectorAll("tbody tr").forEach((row,i) => {
       row.cells[2].textContent=raw[i]; row.cells[3].textContent=guard[i];
     });
+    if (inspect) {
+      $("tick-summary").textContent = decision(condition.policies.guarded[selected.tick]);
+      $("coordinates").querySelector("tr[aria-current]")?.removeAttribute("aria-current");
+      $("coordinates").querySelector("tbody").rows[selected.tick].setAttribute("aria-current","true");
+      $("slot").setAttribute("aria-valuetext", $("tick-heading").textContent);
+    }
     chart(condition);
   }
 
@@ -201,45 +233,63 @@
     document.querySelectorAll("[data-open]").forEach(link=>link.addEventListener("click",()=>{
       selected.cohort=link.dataset.open;
       selected.family=selected.cohort==="A" ? "scramble" : "clean";
-      selected.tick=1; $("cohort").value=selected.cohort; $("family").value=selected.family; changeFamily();
+      selected.tick=inspect ? 0 : 1; $("cohort").value=selected.cohort; $("family").value=selected.family; changeFamily();
     }));
+    if (inspect) {
+      const announce = () => $("spoken").textContent = $("tick-heading").textContent+". "+$("tick-summary").textContent;
+      for (const id of ["slot","cohort","family"]) $(id).addEventListener("change", announce);
+      for (const id of ["next","prev"]) $(id).addEventListener("click", announce);
+    }
     $("read-tick").addEventListener("click",()=>{
       const cohort=study.cohorts[selected.cohort], c=cohort.conditions[selected.family], slot=c.policies.guarded[selected.tick];
       $("spoken").textContent="Start "+cohort.start+", slot "+selected.tick+". "+
-        (slot.proposed ? "Proposed "+vector(slot.proposed)+" degrees." : "No model proposal.")+
-        " Issued "+vector(slot.issued)+" degrees. Simulated executed after limits "+vector(slot.executed)+
+        decision(slot)+" Simulated executed after limits "+vector(slot.executed)+
         " degrees. Gated receiver displacement "+distance(slot.receiver)+" millimeters. Tracking error "+distance(slot.gap)+" millimeters.";
     });
   }
 
   async function start() {
     try {
+      if (!window.TextEncoder) throw new Error("This browser could not check the trace.");
       const raw=dataNode.textContent;
       const plate=$("codec-plate");
       const [actual]=await Promise.all([
-        digest(encoder.encode(raw)),verifyRaster(plate.querySelector("source"),"srcset","Mobile figure"),
+        digest(new TextEncoder().encode(raw)),verifyRaster(plate.querySelector("source"),"srcset","Mobile figure"),
         verifyRaster(plate.querySelector("img"),"src","Desktop figure")
       ]);
-      if (actual!==doc.dataset.studySha) throw new Error("Study extract digest mismatch.");
+      if (actual!==doc.dataset.studySha) {
+        // Distinguish malformed input for the reader. Never use it to populate a view.
+        if (inspect) JSON.parse(raw);
+        throw new Error(inspect
+          ? "The trace does not match its recorded digest. Its values and controls are hidden."
+          : "Study extract digest mismatch.");
+      }
       study=JSON.parse(raw);
-      controls(); changeFamily();
+      changeFamily(); controls();
       doc.dataset.integrity="verified";
+      reveal("study", true);
     } catch (error) {
-      fail(error.message || "The local evidence could not be read.");
+      fail(error instanceof SyntaxError || error instanceof TypeError
+        ? "The trace could not be read." : error.message || "The local evidence could not be read.");
     }
   }
   async function verifyQueue() {
     try {
-      const actual = await digest(encoder.encode($("queue-data").textContent));
+      const actual = await digest(new TextEncoder().encode($("queue-data").textContent));
       if (actual !== doc.dataset.queueSha) throw new Error("Queue digest mismatch");
       doc.dataset.queueIntegrity = "verified";
+      reveal("queue", true);
     } catch {
       doc.dataset.queueIntegrity = "failed";
+      reveal("queue", false);
       $("queue-finding").hidden = true;
       $("queue-evidence").hidden = true;
       $("queue-failure").hidden = false;
     }
   }
-  verifyQueue();
-  start();
+  const initial = location.hash.slice(1);
+  Promise.all([verifyQueue(), start()]).then(() => {
+    // A file URL may jump before asynchronous verification expands earlier sections.
+    if (inspect && views.has(initial) && location.hash === "#" + initial) $(initial).scrollIntoView();
+  });
 })();

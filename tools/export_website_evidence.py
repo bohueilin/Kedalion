@@ -41,7 +41,7 @@ PINS = {
         "2af3f5c7168da313fe7bae850997ed60dad6860a3b5b83829e973b81cef3234c",
     ),
     "after": (
-        "Native recorder suite after repair",
+        "Recorder dataset checks after repair · 21 passed",
         "ad2dc55cc7ae30e5f511b592e2a2432932bd15860d57b136de15f367f758f116",
     ),
     "protocol": (
@@ -220,15 +220,15 @@ def export(paths):
     cards.append(
         card(
             "shutdown",
-            "An interrupted save now preserves the indexed prefix",
+            "After the repair, an interrupted save kept the indexed rows in every tested case",
             "Can a reader reopen already indexed data after a later save is interrupted?",
-            "Interrupt native recording at save boundaries and reopen indexed rows "
-            "with the dataset reader.",
-            "Before repair, interrupted-save regression cases failed. After repair, "
-            "cleanup checks the metadata boundary, removes the unindexed data tail "
-            "and retains a recovery marker when unresolved. The native suite passed.",
+            "Interrupt recording at three save points in a software test, then reopen the "
+            "indexed rows with the dataset reader.",
+            "Before the repair, 6 of 6 interrupted-save cases failed. After it, cleanup checks "
+            "the metadata boundary, removes the unindexed data tail and keeps a recovery marker "
+            "when unresolved. All 21 checks in the after-repair run passed.",
             "Deterministic regression checks; no physical outcome or population interval.",
-            "Software-only · native dataset cleanup",
+            "Software regression test · dataset cleanup on the host",
             "Register confirmation and independent physical cut observation remain "
             "separate requirements.",
             ["before", "after", "protocol"],

@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 from html import escape
 from pathlib import Path
 
@@ -42,12 +43,16 @@ def checked(path, digest):
     return value
 
 
-def table(headers, rows, caption=""):
+def table(headers, rows, caption="", *, stacked=False):
     title = f"<caption>{escape(caption)}</caption>" if caption else ""
     head = "".join(f"<th scope='col'>{escape(str(cell))}</th>" for cell in headers)
+    labels = [f' data-label="{escape(h)}"' if stacked else "" for h in headers[1:]]
     body = []
     for first, *cells in rows:
-        content = "".join(f"<td>{escape(str(cell))}</td>" for cell in cells)
+        content = "".join(
+            f"<td{label}>{escape(str(cell))}</td>"
+            for label, cell in zip(labels, cells, strict=True)
+        )
         body.append(f"<tr><th scope='row'>{escape(str(first))}</th>{content}</tr>")
     return f"<table>{title}<thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
@@ -144,6 +149,12 @@ def tick_rows(condition, tick):
         ("Displacement (XYZ)", "mm"),
         ("Tracking error (XYZ)", "mm"),
     ]
+    if tick is None:
+        return "".join(
+            f"<tr><th scope='row'>{label}</th><td>{unit}</td>"
+            '<td data-label="Ungated"></td><td data-label="Gated"></td></tr>'
+            for label, unit in labels
+        )
     return "".join(
         f"<tr><th scope='row'>{label}</th><td>{unit}</td><td>{a}</td><td>{b}</td></tr>"
         for (label, unit), a, b in zip(labels, values("raw"), values("guarded"), strict=True)
@@ -151,6 +162,10 @@ def tick_rows(condition, tick):
 
 
 def coords(condition):
+    headers = ["Slot", "Donor XY", "Ungated XY", "Gated XY", "Ungated gap XY", "Gated gap XY"]
+    caption = "Site offsets and target gaps · XY in millimeters"
+    if condition is None:
+        return table(headers, [], caption)
     rows = []
     for tick, (raw, guard) in enumerate(
         zip(*[condition["policies"][k] for k in ("raw", "guarded")], strict=True)
@@ -165,11 +180,7 @@ def coords(condition):
                 fmt(guard["gap"][:2]),
             ]
         )
-    return table(
-        ["Slot", "Donor XY", "Ungated XY", "Gated XY", "Ungated gap XY", "Gated gap XY"],
-        rows,
-        "Site offsets and target gaps · XY in millimeters",
-    )
+    return table(headers, rows, caption)
 
 
 def plots(condition, tick):
@@ -252,7 +263,7 @@ def queue_range(bounds):
     return str(low) if low == high else f"{low}–{high}"
 
 
-def queue_section(queue):
+def queue_values(queue, *, stacked=False):
     by_condition, selected = queue["conditions"], queue["selected"]
     comparison = []
     for key, label in QUEUE_LABELS.items():
@@ -307,9 +318,12 @@ def queue_section(queue):
             ["Condition", "Stopped / cases", "First stop (ticks)", "Changed target (ticks)"],
             comparison,
             f"{queue['case_count']} cases · {queue['tick_count']:,} simulated ticks",
+            stacked=stacked,
         ),
         "QUEUE_TICKS": table(
-            ["Tick", "Age (ms)", "Monitor", "Proposed (°)", "Issued (°)", "Write"], ticks
+            ["Tick", "Age (ms)", "Monitor", "Proposed (°)", "Issued (°)", "Write"],
+            ticks,
+            stacked=stacked,
         ),
         "QUEUE_PARENTS": table(["Selected tick", "Source tick / horizon"], parents),
         "QUEUE_ONSET": str(selected["onset_tick"]),
@@ -320,15 +334,67 @@ def queue_section(queue):
         + "".join(f"<dt>{k} · SHA-256</dt><dd><code>{v}</code></dd>" for k, v in digests.items())
         + "</dl>",
     }
-    html = (SITE / "queue.html.in").read_text()
+    return values
+
+
+def substitute(html, values):
     for key, value in values.items():
         html = html.replace(f"@{key}@", value)
     return html
 
 
-def generate(study, output, queue=SITE / "queue.json"):
+def inspect_edition(page, values):
+    """Keep the shared frame and supply only Inspect's existing local script exception."""
+    from build_editorial_exhibit import cell, hash_view, ladder
+
+    values["LADDER"] = ladder()
+    values["RESULTS"] = "".join(cell(stage) for stage in STAGES)
+
+    values["COVERAGE"] = values["COVERAGE"].replace("h2>", "h3>")
+    values["QUEUE_HASH"] = hash_view(QUEUE_DIGEST)
+    values["STUDY_HASH"] = hash_view(STUDY_DIGEST)
+    for key in ("SOURCES", "QUEUE_DIGESTS"):
+        values[key] = re.sub(r"<code>([a-f0-9]{64})</code>", lambda m: hash_view(m[1]), values[key])
+
+    # Apply nonbreaking spaces to human-readable fragments before inserting pinned bytes.
+    def keep_units(text):
+        return re.sub(
+            r"\b\d[\d,.]*(?: [/×] \d[\d,]*| (?:mm|fps)\b)",
+            lambda m: m[0].replace(" ", "\u00a0"),
+            text,
+        )
+
+    for key in ("RULE", "COVERAGE", "QUEUE_COMPARISON", "QUEUE_PARENTS"):
+        values[key] = keep_units(values[key])
+    body = substitute(keep_units((SITE / "inspect.html.in").read_text()), values)
+    frame = page(body)
+    if frame.count("default-src 'none'") != 1:
+        raise ValueError("Expected the default-deny editorial policy")
+    return (
+        frame.replace(
+            "<html ",
+            f'<html data-inspect data-integrity="pending" data-study-sha="{STUDY_DIGEST}" '
+            f'data-queue-sha="{QUEUE_DIGEST}" ',
+            1,
+        )
+        .replace(
+            "default-src 'none'",
+            "default-src 'none'; script-src 'self'; img-src 'self' data:; "
+            "connect-src 'none'; font-src 'none'; object-src 'none'",
+            1,
+        )
+        .replace(
+            "</head>",
+            '<link rel="stylesheet" href="site.css"><script src="replay.js" defer></script></head>',
+            1,
+        )
+    )
+
+
+def generate(study, output, queue=SITE / "queue.json", *, inspect_page=None):
     queue_raw = checked(queue, QUEUE_DIGEST)
     queue_data = json.loads(queue_raw)
+    inspect = inspect_page is not None
     raw = checked(study, STUDY_DIGEST)
     if b"<" in raw:
         raise ValueError("Active markup in synthetic extract")
@@ -348,8 +414,10 @@ def generate(study, output, queue=SITE / "queue.json"):
         f'<path d="M{mid:.2f} 7v10M{start_ci:.2f} 9v6M{end_ci:.2f} 9v6"/></g>'
         '<text x="435" y="16" fill="#17282d" font-size="12">mean + paired 95% interval</text>'
     )
+    # Inspect reserves room above and below the data for larger mobile labels.
+    strip_box = "0 -48 710 160" if inspect else "0 0 710 88"
     strip = (
-        '<svg viewBox="0 0 710 88" role="img" aria-label="Thirty-two independent '
+        f'<svg viewBox="{strip_box}" role="img" aria-label="Thirty-two independent '
         'start-level clean tracking improvements">'
         '<path d="M25 60H675" stroke="#667b76"/>'
         + "".join(svg)
@@ -396,13 +464,28 @@ def generate(study, output, queue=SITE / "queue.json"):
                 ],
                 rows,
                 "Cohort " + name + " · 128 presentations per family / 32 starts",
+                stacked=inspect,
             )
             + "</div>"
         )
+        source = (SITE / "source-card.html.in").read_text()
+        if inspect:
+            title = (
+                "Clean tracking, one difference per start."
+                if a
+                else "After AV1, the gate held clean and malformed cards."
+            )
+            source = source.replace("<article>", f"<article><h3>{title}</h3>")
+            source = source.replace("h2>", "b>").replace("<details>", '<details class="source">')
+            source = source.replace("<p>Frozen weights ", "<div>Frozen weights ").replace(
+                "each family.</p>", "each family.</div>"
+            )
+            if not a:
+                source = source.replace(
+                    "</article>", '<a href="findings.html#codec">Read the finding</a></article>'
+                )
         sources.append(
-            (SITE / "source-card.html.in")
-            .read_text()
-            .format(
+            source.format(
                 cohort_name=name,
                 start=cohort["start"],
                 report=report,
@@ -416,7 +499,7 @@ def generate(study, output, queue=SITE / "queue.json"):
         "BEFORE_HOLD": queue_range(queue_data["baseline"]["stopped_delay"]),
         "AFTER_HOLD": queue_range(queue_data["conditions"]["camera_stopped"]["ticks_to_hold"]),
         "ABSENT_MOVES": "zero" if absent_moves == "0" else absent_moves,
-        "QUEUE_SECTION": queue_section(queue_data),
+        **queue_values(queue_data, stacked=inspect),
         "QUEUE_JSON": queue_raw.decode(),
         "SCOPE": SCOPE,
         "RULE": RULE,
@@ -432,17 +515,23 @@ def generate(study, output, queue=SITE / "queue.json"):
             f'<option value="{k}"' + (" selected" if k == "scramble" else "") + f">{v}</option>"
             for k, v in NAMES.items()
         ),
-        "CARD": card_svg(initial["pixels"]),
-        "CARD_LABELS": card_labels(initial),
-        "TICK": tick_rows(initial, 1),
-        "COORDS": coords(initial),
-        "PLOTS": plots(initial, 1),
+        "TICK": tick_rows(initial, None if inspect else 1),
+        "COORDS": coords(None if inspect else initial),
         "STRIP": strip,
         "PAIRED_TABLE": paired,
         "ACCEPTANCE": "".join(acceptance),
         "SOURCES": "".join(sources),
         "STUDY": raw.decode(),
     }
+    if inspect:
+        output.write_text(inspect_edition(inspect_page, values))
+        return
+    values.update(
+        QUEUE_SECTION=substitute((SITE / "queue.html.in").read_text(), values),
+        CARD=card_svg(initial["pixels"]),
+        CARD_LABELS=card_labels(initial),
+        PLOTS=plots(initial, 1),
+    )
     html = (
         (SITE / "page.html.in")
         .read_text()
@@ -452,9 +541,7 @@ def generate(study, output, queue=SITE / "queue.json"):
             f'data-queue-sha="{QUEUE_DIGEST}"',
         )
     )
-    for key, value in values.items():
-        html = html.replace(f"@{key}@", value)
-    output.write_text(html)
+    output.write_text(substitute(html, values))
 
 
 if __name__ == "__main__":

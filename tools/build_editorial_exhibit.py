@@ -7,20 +7,36 @@ import shutil
 from html import escape
 from pathlib import Path
 
+from exhibit_copy import (
+    CORRECTIONS,
+    DECISIONS,
+    KEY,
+    MODES,
+    NOTES,
+    OPENINGS,
+    PRINCIPLES,
+    STOPS,
+    TRUST,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "docs/design/prototype"
 DESIGN = ROOT / "docs/plans/2026-11-03-manipulation-lab-design.md"
 LEDGER = ROOT / "docs/plans/IMPLEMENTATION_NOTES.md"
-ROUTES = {
-    "index": "Overview",
-    "rig": "Rig & task",
-    "how": "How it works",
-    "findings": "Findings",
-    "corrections": "Corrections",
-    "roadmap": "Roadmap",
-    "trust": "Trust",
-    "inspect": "Inspect",
-}
+
+STATE = ROOT / "docs/plans/CURRENT_STATE.md"
+README = ROOT / "README.md"
+PROTOCOL = ROOT / "docs/protocols"
+ROUTES = dict(
+    index="Home",
+    findings="Findings",
+    rig="Bench",
+    how="Control",
+    corrections="Corrections",
+    roadmap="Roadmap",
+    trust="Evidence",
+    inspect="Inspect",
+)
 OBSERVATIONS = """Named archive, independent backup, completed backup log and verified restore.
 Recorded environment lock check with its exit status.
 Recorded host permissions and camera-only prerequisite checks.
@@ -72,334 +88,725 @@ def digest(path):
 
 
 def link(route, label):
-    return f'<a href="{route}">{escape(label)} <span aria-hidden="true">↗</span></a>'
+    return f'<a href="{route}">{escape(label)}</a>'
 
 
-def source(label, path, included_sources):
-    source_digest = digest(path)
-    included = included_sources.get(source_digest)
-    availability = (
-        f'<a href="sources/{escape(included)}">Included document bytes</a>'
-        if included
-        else "Retained locally; document bytes omitted from this edition"
+def frame(route):
+    def current(key):
+        return ' aria-current="page"' if key == route else ""
+
+    if (
+        "Evidence-ladder rung: sim-only; no powered hardware run yet" not in README.read_text()
+        or "Owner Step 1 remains open" not in STATE.read_text()
+    ):
+        raise ValueError("Reconcile project status before building")
+    links = "".join(
+        f'<a href="{key}.html"{current(key)}>{name}</a>'
+        for key, name in ROUTES.items()
+        if key not in ("index", "inspect")
+    )
+    inspect = f'href="inspect.html"{current("inspect")}>Inspect</a>'
+    return (
+        '<a class="skip" href="#main">Skip to content</a>\n'
+        '<header><div class="band"><div class="wrap" role="group" '
+        'aria-label="Project status">\n'
+        "<span>Rung · Sim-only</span><i></i><span>No arm powered</span><i></i>\n"
+        '<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and '
+        'restore">Step 1 open<b> · Backup and restore</b></a>\n'
+        '</div></div><div class="wrap mast">\n'
+        '<a class="brand" href="index.html" aria-label="Kedalion '
+        f'home"{current("index")}>\n'
+        '<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" '
+        'stroke="currentColor"\n'
+        ' stroke-width="3.2" stroke-linecap="square"><path d="M2 18h5V8h6M7 '
+        '18v10h6M34 18h-5V8h-6M29 18v10h-6"/></svg>Kedalion</a>\n'
+        f'<nav class="desktop" aria-label="Exhibit">{links}<a {inspect}</nav>\n'
+        f'<a class="mobile" {inspect}\n'
+        '<details class="menu"><summary>Menu</summary><nav '
+        f'aria-label="Exhibit">{links}</nav></details>\n'
+        "</div></header>"
+    )
+
+
+def page(route, body):
+    question, deck = OPENINGS[route]
+    home = route == "index"
+    if home:
+        question = question.replace(
+            " learn a handover?", " <span>learn <em>a handover?</em></span>"
+        )
+    myth = "<p>In Greek myth, Kedalion guided Orion toward the sunrise.</p>" if home else ""
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+        '<meta http-equiv="Content-Security-Policy"\n'
+        " content=\"default-src 'none'; style-src 'self'; base-uri 'none'; "
+        "form-action 'none'\">\n"
+        f'<title>{ROUTES[route]} · Kedalion</title><link rel="stylesheet" '
+        'href="editorial.css">\n'
+        f"</head><body>{frame(route)}\n"
+        '<main id="main" tabindex="-1"><div '
+        f'class="opening{" home" if home else ""}">\n'
+        f'<h1>{question}</h1><p class="deck">{deck}</p></div>{body}</main>\n'
+        "<footer><p>Kedalion · Local exhibit · No physical result · Simulation, "
+        "fake-device, host-measured and software-test evidence</p>\n"
+        '<nav aria-label="References"><a href="trust.html#check">How to check the '
+        "evidence</a>\n"
+        '<a href="SHA256SUMS">Build inventory</a><a '
+        'href="corrections.html#lab-log">Lab log</a>\n'
+        f'<a href="trust.html#credits">Credits</a></nav>{myth}</footer></body>'
+        "</html>"
+    )
+
+
+def hash_view(value):
+    if not re.fullmatch("[a-f0-9]{64}", value):
+        raise ValueError("Expected a complete SHA-256 digest")
+    return (
+        f'<span class="label">{value[:12]}…{value[-4:]}</span>'
+        '<details class="hash"><summary><span class="show">Show full digest</span>'
+        f'<span class="hide">Hide full digest</span></summary><code>{value}</code></details>'
+    )
+
+
+def record(label, value, kind="original document", href=None):
+    access = (
+        link(
+            href,
+            "Included extract · separate bytes" if kind == "extract" else "Included document bytes",
+        )
+        if href
+        else "Retained locally"
     )
     return (
-        f'<details class="source"><summary>Source card · {escape(label)}</summary>'
-        f"<p>{escape(path.name)} · {availability}. SHA-256 of the full "
-        f"document</p><code>{source_digest}</code></details>"
+        f'<div class="record"><b>{escape(label)}</b><p>{access}</p>'
+        f"<p>SHA-256 · {kind}</p>{hash_view(value)}</div>"
     )
 
 
-def page(route, title, intro, body):
-    nav = "".join(
-        f'<a href="{key}.html"'
-        + (' aria-current="page"' if key == route else "")
-        + f">{escape(name)}</a>"
-        for key, name in ROUTES.items()
+def source(body, key=""):
+    anchor = f' id="source-{key}"' if key else ""
+    return f'<details class="source"{anchor}><summary>Source and method</summary>{body}</details>'
+
+
+def document(title, path):
+    return record(title, digest(path))
+
+
+def cell(label):
+    return f"""<li class="cell"><h3>{label}</h3><span class="blank"></span>
+<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
+<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li>"""
+
+
+def ladder():
+    names = (
+        "Simulation only",
+        "Simulation with domain randomization",
+        "Simulation validated against real data",
+        "Validated on the supervised bench",
     )
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy"
- content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>{escape(ROUTES[route])} · Kedalion</title><link rel="stylesheet" href="editorial.css">
-</head><body><a class="skip" href="#main">Skip to content</a><header><div class="bar">
-<a class="brand" href="index.html">Kedalion</a><nav aria-label="Exhibit">{nav}</nav></div></header>
-<main id="main"><p class="kicker">{escape(ROUTES[route])} / Bimanual learning lab</p>
-<h1>{escape(title)}</h1><p class="intro">{escape(intro)}</p>{body}</main>
-<footer>Kedalion · Local exhibit · Sim-only evidence
-{link("inspect.html#trace", "Inspect a claim")}</footer></body></html>"""
+    return (
+        '<ol class="ladder" id="ladder">'
+        + "".join(
+            f"<li>{name} <span>{'Not established' if i else 'Current'}</span></li>"
+            for i, name in enumerate(names)
+        )
+        + "</ol>"
+    )
 
 
-def owner_rail(included_sources):
+def definitions(items):
+    return (
+        '<dl class="definition">'
+        + "".join(f"<div><dt>{name}</dt><dd>{text}</dd></div>" for name, text in items)
+        + "</dl>"
+    )
+
+
+def fork():
+    return """<figure><figcaption class="label">Design schematic</figcaption>
+<div class="fork"><b class="raw">Model proposal</b>
+<div class="check"><b>Supervisor</b>Virtual cage, joint limits and step limits</div>
+<div class="branch"><span><b></b>Issued goal</span><span>or</span>
+<span><b class="bar"></b>Proposal withheld</span></div></div>
+<figcaption>Design intent · exercised on fake devices</figcaption></figure>"""
+
+
+def card_source(item, unit):
+    key = item["id"]
+    method = f"<h3>What was compared?</h3><p>{escape(item['question'])}</p>"
+    method += f"<h3>How was it tested?</h3><p>{escape(item['method'])}</p>"
+    method += f"<p>{unit}</p>"
+    if key != "shutdown":
+        method += f"<p>{escape(item['result'])}</p>"
+    if key == "act":
+        method += f"<p>{measurements(escape(item['interval']))}</p>"
+    if key == "shutdown":
+        method += "<p>The retained after-repair log does not record the command.</p>"
+    for ref in item["sources"]:
+        kind = "original report"
+        if key == "shutdown":
+            kind = "original protocol" if "protocol" in ref["label"] else "original test log"
+        if key == "recorder" and "Retained recorder" in ref["label"]:
+            kind = "original inventory"
+        method += record(ref["label"], ref["sha256"], kind)
+    name = "exhibit_evidence.json"
+    return source(method + record("Notebook evidence", digest(SITE / name), "extract", name), key)
+
+
+def measurements(text):
+    """Keep measured units and counted groups together, including at narrow widths."""
+    return re.sub(
+        r"\b[\d,]+(?:\.\d+)? (?:of [\d,]+|× \d+|mm|ms|Hz|g)\b",
+        r'<span class="quantity">\g<0></span>',
+        text,
+    )
+
+
+def finding(cards, key, home=False):
+    item = cards[key]
+    data = item["result"]
+    interval = item["interval"]
+    title = item["title"]
+    limit = item["limit"]
+    destination = ""
+    if key == "act":
+        kind = "Sim-only · Image tracking · Learning on generated data"
+        title = "Holding still beat every image policy tested."
+        count, total, starts = re.findall(r"\d+", data)
+        result = (
+            f'<span class="count">{count} of {total}</span> frozen checkpoints tracked less '
+            f"closely than a stationary receiver on each of the same {starts} starts."
+        )
+        limit = "The same starts were reused across conditions. No grasp was tested."
+        error, level, lo, hi = re.findall(r"\d+(?:\.\d+)?", interval)
+        interval = (
+            f"For one checkpoint, mean excess error was {error} mm. The paired {level}% "
+            f"bootstrap interval was {lo}–{hi} mm."
+        )
+        interval += ' <span class="muted">Full response, configured queue.</span>'
+        unit = "The stationary comparison uses frozen RGB ACT policies."
+        destination = "Read the tracking comparison"
+    elif key == "codec":
+        kind = "Sim-only · AV1 and one crop"
+        title = "A clean image could fail after compression."
+        groups, total, presentations = re.findall(r"\d+", data)
+        result = (
+            f"After AV1 encoding and decoding, the lossless check rejected clean cards in "
+            f"{groups} of {total} start groups, covering {presentations} presentations."
+        )
+        limit = "Other codecs, crops, cameras and classifiers need separate evidence."
+        unit = "Sim-only · Learning on generated data"
+        destination = "Read the image check"
+    elif key == "faults":
+        kind = "Fake devices · Software fixture · Fixed fault matrix"
+        title = "A frozen picture could still look current."
+        a, b, c, d = re.findall(r"\d+", data)
+        result = (
+            f"Absent frames triggered HOLD in {a} of {b} cases. Frozen picture content "
+            f"triggered HOLD in {c} of {d} cases."
+        )
+        interval = "Exact counts for these cases."
+        limit = (
+            "HOLD keeps the current target with torque on. A fresh signal can carry an old "
+            "picture. Physical stopping distance was not measured."
+        )
+        unit = "Software fixture · Fixed fault matrix"
+        destination = "Compare the two faults"
+    elif key == "recorder":
+        kind = "Fake devices · Shared Mac"
+        first, second, qualified = re.findall(r"(\d+)/(\d+)", data)[:3]
+
+        def counts(pair):
+            return " of ".join(f"{int(n):,}" for n in pair)
+
+        result = (
+            f"On a shared Mac, forced fallback runs started {counts(first)} and {counts(second)} "
+            f"slots. A candidate met both checks in {counts(qualified)} qualified runs."
+        )
+        limit = "The registered positive control was missing. The stock recorder stayed in place."
+        unit = item["limit"]
+    else:
+        kind = item["scope"]
+        result = data
+        unit = "Interrupted-save cases before repair and checks after repair."
+    info = f'<p class="kind">{kind}</p><h2>{escape(title)}</h2>'
+    observation = f'<p class="result">{measurements(result)}</p>'
+    bounds = f'<p class="limit">{escape(limit)}</p><p class="interval">{measurements(interval)}</p>'
+    details = card_source(item, unit)
+    if key == "act":
+        content = info + f'<div class="lead">{observation}<div>{bounds}</div>{details}</div>'
+    else:
+        content = (
+            f'<div class="compact"><div>{info}</div><div>{observation}{bounds}{details}</div></div>'
+        )
+    if home:
+        content += link(f"findings.html#{key}", destination)
+    elif key == "faults":
+        content += link("corrections.html#camera", "Read the stopped-camera correction")
+    elif key == "codec":
+        content += link(
+            "inspect.html#replay",
+            "Replay an image-check decision · Sim-only · Learning on generated data",
+        )
+    return f'<article class="entry" id="{key}">{content}</article>'
+
+
+def home_page(cards, changes):
+    from exhibit_plate import plate
+
+    observations = "".join(finding(cards, key, True) for key in ("act", "codec", "faults"))
+    scope_notes = source(document("Project scope", README) + document("Owner status", STATE))
+    return plate() + (
+        "\n"
+        f'<section class="block"><h2>What the tests showed</h2>{observations}\n'
+        '<a href="findings.html">All findings</a></section>\n'
+        '<section class="block"><div class="split"><h2>What exists today</h2>\n'
+        "<p>A moving policy stub supplies the targets on fake devices. In "
+        "simulation, the image study compares original and decoded cards on the "
+        "same starts.</p></div></section>\n"
+        '<section class="block"><ul '
+        f'class="goals">{cell("Physical handover")}</ul>\n'
+        "<p>There is no admitted demonstration dataset, no checkpoint trained on "
+        "demonstrations and no physical evaluation outcome.</p>\n"
+        '<a href="rig.html#milestones">See the task criteria</a></section>\n'
+        '<section class="block split"><div class="stack"><h2>Who can issue a '
+        "motor goal?</h2>\n"
+        "<p>A model proposes an action. The supervisor checks it against the "
+        "virtual cage, joint limits and step limits. Only the supervisor can "
+        "issue a goal.</p>\n"
+        '<p>A human authorizes a session separately.</p><div class="actions">\n'
+        '<a href="inspect.html#queue">Follow a stopped-camera decision · Fake '
+        "devices</a>\n"
+        f'<a href="how.html">How control works</a></div></div>{fork()}</section>\n'
+        '<section class="block pair"><h2>Could another analyst reconstruct the '
+        f"result?</h2>{ladder()}\n"
+        "<div><p>Start with a claim, check what was counted, then compare the "
+        "stored evidence with the recorded digest. A match does not identify the "
+        "author or grant permission.</p>\n"
+        '<div class="actions"><a href="inspect.html#trace">Trace a claim · '
+        "Digests of local reports</a>\n"
+        '<a href="trust.html#ladder">What the evidence establishes</a></div></div>'
+        "</section>\n"
+        f'<section class="block"><h2>What changed</h2>{changes}<a '
+        'href="corrections.html#lab-log">Lab log</a></section>\n'
+        '<section class="block split"><h2>What has to happen next?</h2><div>\n'
+        "<p>Step 1 is open. The owner needs to name the archive and an "
+        "independent backup destination, complete and log the backup, then verify "
+        "a restore.</p>\n"
+        '<a href="roadmap.html#step-1">See the roadmap</a>\n'
+        f"{scope_notes}</div></section>"
+    )
+
+
+def geometry(card):
+    starts, teacher, held, low, high = re.findall(r"\d+(?:\.\d+)?", card["result"])
+
+    def lane(name, value, shape):
+        return (
+            f'<tr><th scope="row">{name}</th>\n'
+            '<td class="lane" aria-hidden="true"><svg><line x1="0" x2="100%" y1="8" '
+            'y2="8" stroke="var(--guide)"/>\n'
+            f'{shape}</svg></td><td class="value">{value} mm</td></tr>'
+        )
+
+    def x(v):
+        return f"{100 * float(v) / float(high):.6f}%"
+
+    dot = f'<circle cx="{x(teacher)}" cy="8" r="5" fill="currentColor"/>'
+    square = (
+        f'<rect x="{x(held)}" y="3" width="10" height="10" fill="var(--paper)" '
+        'stroke="currentColor" stroke-width="2" transform="translate(-5)"/>'
+    )
+    bracket = (
+        f'<g stroke="currentColor" stroke-width="2"><line x1="{x(low)}" x2="100%" '
+        'y1="8" y2="8"/>\n'
+        f'<line x1="{x(low)}" x2="{x(low)}" y1="2" y2="14"/>\n'
+        '<line x1="100%" x2="100%" y1="2" y2="14"/></g>'
+    )
+    rows = lane("Teacher with known geometry", teacher, dot)
+    rows += lane("Stationary receiver", held, square)
+    rows += lane("Learned image policies", f"{low}–{high}", bracket)
+    return (
+        '<article class="entry stack" id="geometry">\n'
+        '<p class="kind">Sim-only · Free-space motion</p><h2>The geometry teacher '
+        "tracked more closely.</h2>\n"
+        "<p>Full kinematic response · Broad residual ACT policies</p>\n"
+        f'<table class="geometry"><caption>Mean tracking error over {starts} '
+        "starts. Lower is closer.</caption>\n"
+        f"<tbody>{rows}</tbody></table>\n"
+        "<p>The bracket shows the range of mean errors across training seeds.</p>\n"
+        f'<p class="interval">{measurements(card["interval"])}</p>\n'
+        '<p class="limit">The teacher used known model geometry. Contact and '
+        "handover were outside this test.</p>\n"
+        f"{card_source(card, 'Sim-only · Free-space motion')}</article>"
+    )
+
+
+def extra_findings():
+    placement = PROTOCOL / "task1-placement-study.md"
+    text = placement.read_text()
+    dock = text.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
+    terminal = re.search(r"All \d+ cooperative handover terminals.*?\.", text)[0]
+    count, positions, mass = re.search(
+        r"(\w+) of (\d+) discrete dock centers .*? (\d+) g load", dock
+    ).groups()
+    passed = {"Five": "5", "Four": "4"}.get(count, count)
+    n = re.search(r"All (\d+)", terminal)[1]
+    limits = "No route, seating or real actuator margin was tested."
+    load = f"{mass} g load"
+    quoted = escape(dock).replace(load, f'<span class="quantity">{load}</span>')
+    method = (
+        f"<h3>What was compared?</h3><p>{quoted} {escape(terminal)}</p>"
+        "<h3>How was it tested?</h3><p>The finite solver used a vertical tool and turn proxy.</p>"
+    )
+    timing = STATE.read_text().split("## December 1 · native timing and startup cleanup", 1)[1]
+    images, chunks, budget = re.search(
+        (
+            r"three generated (\d+ × \d+) images.\s+All (\d+) requested chunks "
+            r"returned within the ([\d.]+) ms"
+        ),
+        timing,
+    ).groups()
+    details = (
+        "<h3>What was compared?</h3><p>Requested chunks and the turnaround budget.</p>"
+        "<h3>How was it tested?</h3><p>The untrained ACT fixture ran on the host. "
+        "These are exact counts for this workload.</p>"
+    )
+    host_source = source(
+        details + document("December 1 · native timing and startup cleanup", STATE), "host"
+    )
+    return (
+        '<article class="entry stack" id="placement">\n'
+        '<p class="kind">Sim-only · Deterministic simulation</p><h2>Sim-only '
+        "placement in the deterministic model</h2>\n"
+        f'<p>In a deterministic simulation, <span class="quantity">{passed} of '
+        f"{positions}</span> dock positions passed geometry and <span "
+        f'class="quantity">{mass} g</span> load checks. All {n} inherited handover '
+        "endpoints violated the modeled cage. The handover itself has not been "
+        "searched.</p>\n"
+        f'<p class="limit">{limits}</p><p class="interval">Exact counts for the '
+        "sampled model grid and inherited endpoints.</p>\n"
+        f"{source(method + document('Placement study', placement), 'placement')}</article>\n"
+        '<article class="entry stack" id="host"><p class="kind">Measured on the '
+        "host</p>\n"
+        "<h2>Action chunk timing</h2>\n"
+        f"<p>On the M4 Pro on 1 December, all {chunks} requested action chunks "
+        f'returned within the <span class="quantity">{budget} ms</span> budget, '
+        "using an untrained fixture and three generated <span "
+        f'class="quantity">{images}</span> images.</p>\n'
+        "<p>The operating system was updated later and the measurement has not "
+        "been repeated.</p>\n"
+        '<p class="limit">Camera, serial and physical timing remain '
+        "unmeasured.</p>\n"
+        f"{host_source}</article>"
+    )
+
+
+def findings(cards):
+    return (
+        finding(cards, "act")
+        + geometry(cards["geometry"])
+        + "".join(finding(cards, k) for k in ("codec", "faults", "recorder", "shutdown"))
+        + extra_findings()
+    )
+
+
+def readers():
+    return """<section class="block"><h2>Reader status</h2>
+<p>No human reader has tested this website.</p><p>Reader sessions · not observed</p></section>"""
+
+
+def changes(receipts, home=False):
+    dates = {
+        title: f"2026-{month}-{int(day):02d}"
+        for name, day, title in re.findall(
+            r"^## (December|November) (\d+) (?:· )?(.+)$", STATE.read_text(), re.M
+        )
+        for month in ["12" if name == "December" else "11"]
+    }
+    log_dates = [dates[title] for title in NOTES]
+    dated = dict(
+        zip(
+            CORRECTIONS,
+            [log_dates[0], receipts["correction_date"], log_dates[2], log_dates[4], log_dates[5]],
+            strict=True,
+        )
+    )
+    documents = {
+        "recorder": ("Recorder decision and status correction", STATE),
+        "shutdown": ("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"),
+        "pacing": ("Controlled recorder comparison", PROTOCOL / "recorder-controlled-repeat.md"),
+        "camera": ("Feed fault comparison", PROTOCOL / "feed-fault-bench.md"),
+        "cleanup": ("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"),
+    }
+    targets = {
+        "recorder": "recorder",
+        "shutdown": "shutdown",
+        "pacing": "recorder",
+        "camera": "faults",
+        "cleanup": "shutdown",
+    }
+    entries = []
+    keys = sorted(dated, key=lambda k: (-int(dated[k].replace("-", "")), k))
+    for key in keys[:2] if home else keys:
+        title, kind, before, change, limit = CORRECTIONS[key]
+        tag = "h3" if home else "h2"
+        observation = link(f"findings.html#{targets[key]}", "Read the finding")
+        original = ""
+        if key == "recorder":
+            date = receipts["recorder_decision_date"]
+            original = f"<p>Original decision · <time>{date}</time></p>"
+        if home:
+            evidence = link(f"corrections.html#{key}", "Read the correction")
+        else:
+            evidence = observation + source(
+                document(*documents[key]) + document("Dated working notes", STATE)
+                if key != "recorder"
+                else document(*documents[key])
+            )
+        entries.append(f"""<article class="note" id="{key}">
+<time datetime="{dated[key]}">{dated[key]}</time><div><{tag}>{title}</{tag}>{original}
+<p class="kind">{kind}</p><p><b>Before</b> · {before}</p><p><b>Change</b> · {change}</p>
+<div><b>Evidence</b> · {evidence}</div><p class="limit">Still open · {limit}</p></div></article>""")
+    if home:
+        return "".join(entries)
+    notes = []
+    for date, summary in zip(log_dates, NOTES.values(), strict=True):
+        month = "December" if date[5:7] == "12" else "November"
+        notes.append(
+            f'<article class="note"><time datetime="{date}">{int(date[-2:])} '
+            f"{month}</time>\n"
+            f"<div><b>Working note</b><p>{summary}</p></div></article>"
+        )
+    return (
+        "".join(entries) + '<section class="block" id="lab-log"><h2>Lab log</h2>'
+        "<p>Only linked evidence supports a finding.</p>"
+        + "".join(notes)
+        + source(document("Dated working notes", STATE))
+        + "</section>"
+        + readers()
+    )
+
+
+def bench():
+    from exhibit_plate import plate
+
+    key = "".join(
+        f"<li><b>{i}</b><div>{name}<span>{detail}</span></div></li>"
+        for i, (name, detail) in enumerate(KEY, 1)
+    )
+    stages = (
+        "Grasp the replica",
+        "Pass it to the receiver",
+        "Seat it within ±15° of the mark",
+        "Turn it past the mark",
+    )
+    goals = "".join(cell(name) for name in stages)
+    model = re.search(r"two (SO-ARM\d+) leader-follower pairs", README.read_text())[1]
+    design = DESIGN.read_text()
+    servos = re.search(r"six (STS\d+) per arm", design)[1]
+    reach = re.search(r"Reach \| (\d+ mm) shoulder-lift axis", design)[1]
+    bench_source = source(
+        document("Project description", README) + document("Planned bench design", DESIGN)
+    )
+    return plate(True) + (
+        "\n"
+        f'<ol class="key">{key}</ol>\n'
+        '<section class="block" id="milestones"><h2>The physical task</h2>\n'
+        "<p>A portafilter is the handled basket of an espresso machine.</p>\n"
+        "<p>Planned replica mass · at most 120 g</p>\n"
+        "<p>All milestones must occur in the same timed attempt.</p>\n"
+        f'<ol class="goals">{goals}</ol>\n'
+        f"{source(document('Task rubric', PROTOCOL / 'task1-milestones.md'))}</section>\n"
+        '<section class="block"><h2>Planned rig</h2>\n'
+        f"<p>{model} leader–follower pairs will share a tabletop. Each leader will "
+        "capture the demonstrator’s motion. The donor follower will carry the "
+        "replica to the receiver, which will seat and rotate it at the marked "
+        "dock.</p>\n"
+        "<table><caption>What is planned for the bench?</caption>\n"
+        '<thead><tr><th scope="col">Design intent · From documentation or the '
+        'model</th><th scope="col">Source</th></tr></thead>\n'
+        f'<tbody><tr><th scope="row">Two {model} leader–follower pairs</th>'
+        "<td>Project description</td></tr>\n"
+        f'<tr><th scope="row">Six {servos} servos per arm</th><td>Bench design · '
+        "Arm</td></tr>\n"
+        f'<tr><th scope="row">{reach} from the shoulder-lift axis to the gripper '
+        "frame · Model upper bound</th><td>Bench design · Reach</td></tr>\n"
+        f'<tr><th scope="row">{clock()} · Soft real-time</th><td>Control '
+        "architecture</td></tr></tbody></table>\n"
+        '<p class="limit">No dimensions have been measured on a built arm.</p>\n'
+        f"{bench_source}\n"
+        '<a href="how.html">Who controls the followers?</a></section>'
+    )
+
+
+def clock():
+    return re.search(r"(\d+ Hz) actuation clock", DESIGN.read_text())[1]
+
+
+def control():
+    stop_source = source(document("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"))
+    return (
+        '<section class="block split"><div class="stack"><h2>Model proposal or '
+        "issued goal?</h2>\n"
+        f"<p>A human authorizes a session separately.</p></div>{fork()}</section>\n"
+        '<section class="block split"><h2>Who '
+        f"decides?</h2>{definitions(PRINCIPLES)}</section>\n"
+        '<section class="block split"><h2>One control tick</h2><div>\n'
+        "<p>The planned control loop is soft real-time.</p>\n"
+        f'<p>At the designed <span class="quantity">{clock()}</span> actuation '
+        "clock the supervisor reads observations, checks liveness, selects a "
+        "target and records the issued command. Policy inference runs off this "
+        "clock.</p>\n"
+        f"{source(document('Control architecture', DESIGN))}</div></section>\n"
+        '<section class="block split"><div class="stack"><h2>Three modes</h2>\n'
+        "<p>ACT, short for Action Chunking with Transformers, predicts a short "
+        "sequence of actions at a time. The plan is to train it on human "
+        f"demonstrations using LeRobot.</p></div>{definitions(MODES)}</section>\n"
+        '<section class="block split"><div class="stack"><h2>Three distinct stop '
+        "actions</h2>\n"
+        '<p class="kind">Design intent</p><p>The watchdog can only reduce what '
+        "the system may do.</p></div>\n"
+        f"<div>{definitions(STOPS)}{stop_source}</div></section>\n"
+        '<section class="block"><h2>Session authorization</h2><p>A person '
+        "authorizes one session for one task and checkpoint.</p>\n"
+        '<div class="actions"><a href="rig.html">See the planned bench</a>\n'
+        '<a href="inspect.html#queue">Follow a stopped-camera decision · Fake '
+        "devices</a></div></section>"
+    )
+
+
+def roadmap():
     steps = re.findall(r"^(\d+)\. \*\*(.+?)\.\*\*", LEDGER.read_text(), re.M)
     if [int(n) for n, _ in steps] != list(range(1, len(OBSERVATIONS) + 1)):
         raise ValueError("Owner procedure numbers or observation count changed")
-    rows = "".join(
-        f'<li class="owner-step"><div><b>{escape(label.split(" — ")[0])}</b>'
-        f"<small>{'Open' if i == '1' else 'Pending'} · No result recorded</small></div>"
-        f"<p>{escape(observation)}</p></li>"
-        for (i, label), observation in zip(steps, OBSERVATIONS, strict=True)
+    rows = []
+    for (i, label), observation in zip(steps, OBSERVATIONS, strict=True):
+        state = "Open" if i == "1" else "Pending"
+        extra = ""
+        if i == "1":
+            extra = (
+                "<ul><li>Name the archive.</li><li>Name an independent backup "
+                "destination.</li>\n"
+                "<li>Complete and log the backup.</li><li>Verify a restore.</li></ul>"
+            )
+        elif i == "41":
+            extra = "<p>Promotion here is the verdict issued before any evaluation rollout.</p>"
+        title = escape(label.split(" — ")[0])
+        target = ' id="step-1"' if i == "1" else ""
+        step = "Step 1 · Open" if i == "1" else f"Step {i}"
+        rows.append(f"""<li class="owner-step"><span class="label">{step}</span>
+<div><h3{target}>{title}</h3><small>{state} · No result recorded</small></div>
+<p class="kind">Observation needed</p><p>{escape(observation)}</p>{extra}</li>""")
+    groups = (
+        ("Environment", 2, 3),
+        ("Cameras and electronics", 4, 10),
+        ("First power and Week 0", 11, 14),
+        ("Calibration and limits", 15, 25),
+        ("Fault commissioning", 26, 29),
+        ("Pilot and dataset", 30, 37),
+        ("Training and evaluation", 38, 44),
     )
-    return f'<h2>{len(steps)} owner steps</h2><ol class="rail">{rows}</ol>' + source(
-        "Owner procedures", LEDGER, included_sources
+    more = ""
+    for name, a, b in groups:
+        slug = name.lower().replace(" ", "-")
+        more += f"""<details class="group" id="{slug}"><summary>{name} · {a}–{b}</summary>
+<ol class="steps" start="{a}">{"".join(rows[a - 1 : b])}</ol></details>"""
+    return (
+        f'<section class="block"><h2>{len(steps)} owner steps</h2>\n'
+        f'<ol class="steps">{rows[0]}</ol><p>First power requires separate '
+        "authorization.</p>\n"
+        f'{more}<details class="source"><summary>Source and method</summary>\n'
+        "<p>IMPLEMENTATION_NOTES.md · Retained locally; document bytes omitted "
+        "from this edition. SHA-256 of the full document</p>\n"
+        f"<code>{digest(LEDGER)}</code></details></section>"
     )
 
 
-def section(title, content):
-    return f"<section><h2>{escape(title)}</h2>{content}</section>"
+def evidence():
+    fields = dict(re.findall(r"^\| ([a-z_]+) \| (.+?) \|$", README.read_text(), re.M))
+    if fields.keys() != TRUST.keys():
+        raise ValueError("Trust vocabulary changed")
+    rows = ""
+    for key, (question, meaning) in TRUST.items():
+        values = fields[key].split(" (")[0]
+        rows += (
+            f'<tr><th scope="row">{question}</th><td><code>{key}</code></td><td>'
+            f"<code>{escape(values)}</code></td><td>{meaning}</td></tr>"
+        )
+    promotion_source = source(
+        document("Promotion and post-session checks", ROOT / "configs/gates/promotion.yaml")
+    )
+    return (
+        f'<section class="block pair"><h2>The evidence ladder</h2>{ladder()}\n'
+        "<div><p>Deployment permission · NONE</p><p>A match does not identify the "
+        "author or grant permission.</p></div></section>\n"
+        '<section class="block split"><h2>Who can authorize a session?</h2>'
+        f"<div>{definitions(DECISIONS)}\n"
+        f"{promotion_source}</div></section>\n"
+        '<section class="block"><h2>What a bundle can establish</h2>\n'
+        "<p>These fields describe the vocabulary. A verdict cannot authorize a "
+        "session.</p>\n"
+        '<table class="fields"><caption>What the fields mean</caption><thead><tr>'
+        '<th scope="col">Question</th>\n'
+        '<th scope="col">Field</th><th scope="col">Allowed values</th><th '
+        'scope="col">Interpretation</th></tr></thead>\n'
+        f"<tbody>{rows}</tbody>"
+        f"</table>{source(document('Trust states', README))}</section>\n"
+        '<section class="block split" id="check"><h2>How to check the '
+        "evidence</h2><div>\n"
+        "<p>To check an included file, compute its SHA-256 digest and compare all "
+        "64 characters with its entry in the build inventory.</p>\n"
+        "<p>The offline builder packages registered evidence, original schematics "
+        "and the existing replay. Each evidence card names its source. Inspect "
+        "checks its embedded data locally before drawing interactive curves.</p>\n"
+        '<div class="actions"><a href="SHA256SUMS">Build inventory</a>\n'
+        '<a href="inspect.html#trace">Trace a claim · Digests of local reports</a>'
+        "</div></div></section>\n"
+        f'{readers()}<section class="block" id="credits"><h2>Credits</h2>\n'
+        "<p>The design draws on ALOHA and ACT, UMI and Diffusion Policy, LeRobot, "
+        "the SO-ARM100/101 design and MuJoCo Menagerie models.</p>\n"
+        f"{source(document('Project lineage', DESIGN))}</section>"
+    )
 
 
 def build(destination, generate, study, queue, stages):
-    from export_website_evidence import render_findings
-
     evidence_path = SITE / "exhibit_evidence.json"
-    if digest(evidence_path) != "5c330b932b24723d4f92878355b1ffb4b44d66ca0878d0191d75fd36278a4c4a":
+    if digest(evidence_path) != "2339833b02a703d5e376f7837a24da64da7d2890405cd6dce9f9c25fa57ba652":
         raise ValueError("Notebook projection digest differs")
+    receipts = json.loads(evidence_path.read_text())
+    cards = {item["id"]: item for item in receipts["cards"]}
     destination.mkdir(parents=True, exist_ok=True)
     inspect = destination / "inspect.html"
-    generate(study, inspect, queue)
-    legacy = inspect.read_text()
-    diagram = re.search(r'<figure class="schematic">.*?</figure>', legacy, re.S)[0]
-    # The portable edition includes the precise local sources referenced by Inspect.
+    generate(study, inspect, queue, inspect_page=lambda body: page("inspect", body))
+    body = inspect.read_text()
     assets = destination / "sources"
     assets.mkdir(exist_ok=True)
-    included_sources = {}
-    for href in sorted(set(re.findall(r'href="(\.\./[^"]+)"', legacy))):
+    for href in sorted(set(re.findall(r'href="(\.\./[^"]+)"', body))):
         path = (SITE / href).resolve()
         path.relative_to(ROOT)
         filename = path.name + ".txt" if path.suffix in {".py", ".md"} else path.name
         shutil.copyfile(path, assets / filename)
-        included_sources[digest(assets / filename)] = filename
-        legacy = legacy.replace(f'href="{href}"', f'href="sources/{filename}"')
-    inspect.write_text(
-        legacy.replace(
-            '<nav aria-label="Primary">',
-            '<nav aria-label="Primary"><a href="index.html">Overview</a>',
-        )
-    )
-    for name in ("editorial.css", "replay.js", "site.css", "exhibit_evidence.json"):
+        body = body.replace(f'href="{href}"', f'href="sources/{filename}"')
+    inspect.write_text(body)
+    for name in ("editorial.css", "replay.js", "exhibit_evidence.json"):
         shutil.copyfile(SITE / name, destination / name)
+    shutil.copyfile(SITE / "inspect.css", destination / "site.css")
     shutil.copyfile(study, destination / "study.json")
     shutil.copyfile(queue, destination / "queue.json")
-    readme = ROOT / "README.md"
-    motto = re.search(r"^\*\*(Model proposes\..*?)\*\*$", readme.read_text(), re.M)[1]
-    arm_model = re.search(r"two (SO-ARM\d+) leader-follower pairs", readme.read_text())[1]
-    clock = re.search(r"(\d+ Hz) actuation clock", DESIGN.read_text())[1]
-    state = ROOT / "docs/plans/CURRENT_STATE.md"
-    gate = ROOT / "docs/protocols/feed-fault-bench.md"
-    shutdown = ROOT / "docs/protocols/shutdown-confirmation.md"
-    receipts = json.loads((SITE / "exhibit_evidence.json").read_text())
-    act_result = next(card["result"] for card in receipts["cards"] if card["id"] == "act")
-    placement = ROOT / "docs/protocols/task1-placement-study.md"
-    placement_text = placement.read_text()
-    dock_result = placement_text.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
-    terminal_result = re.search(r"All \d+ cooperative handover terminals.*?\.", placement_text)[0]
-    step = re.search(r"Owner Step (\d+) remains open", state.read_text())[1]
-    entry = (
-        '<div class="status"><b>Evidence rung · Sim-only</b><b>Nothing powered yet</b>'
-        f"<b>Owner Step {step} · Open</b></div>"
-        "<p>Close Step 1 with a named archive, independent backup, completed "
-        "backup log and verified restore.</p>"
-    )
-    routes = (
-        '<div class="routes">'
-        + "".join(
-            link(target + ".html", label)
-            for target, label in (
-                ("rig", "What are the arms learning?"),
-                ("how", "How does a result earn trust?"),
-                ("findings", "What has the lab learned?"),
-            )
-        )
-        + "</div>"
-    )
-    goals = "".join(
-        f"<li><b>{escape(stage)}</b><small>No physical result recorded</small></li>"
-        for stage in stages
-    )
-    stop_actions = """<dl><dt>HOLD</dt><dd>Keep the current joint target with torque enabled.</dd>
-<dt>PARK_THEN_RELEASE</dt><dd>Move toward the recorded rest pose.
-Release requires a confirmed rest condition.</dd>
-<dt>CUT</dt><dd>The planned independent relay would interrupt follower power.
-Its monitoring contact supplies separate evidence.</dd></dl>"""
-    chain = """<ol class="chain"><li>Inject a stopped camera on a fake rig.</li>
-<li>Read the timestamp the monitor used at the selected tick.</li>
-<li>Compare the proposed joint target with the target actually issued.</li>
-<li>Trace that row to the retained extract and its digest.</li></ol>"""
-    dates = {
-        name: f"2026-12-{int(day):02d}"
-        for day, name in re.findall(r"^## December (\d+) · (.+)$", state.read_text(), re.M)
-    }
-
-    def correction(key, title, text, path):
-        return section(
-            title,
-            f'<p class="kicker">Original entry · {dates[key]}</p><p>{text}</p>'
-            + source(title, path, included_sources),
-        )
-
-    ledger = correction(
-        "controlled recorder and interruption follow-up",
-        "Recorder pacing needed separate clock and storage checks",
-        "A tighter control clock still left late image writes. The follow-up "
-        "separated timing from storage and kept interrupted captures visible.",
-        ROOT / "docs/protocols/recorder-controlled-repeat.md",
-    )
-    ledger += correction(
-        "production queue and fault evidence",
-        "A stopped camera reached HOLD a tick late",
-        "The old monitor used the previous observation. The revised path reads "
-        "the pending camera timestamps. The paired fault matrix retains both "
-        "versions.",
-        gate,
-    )
-    ledger += correction(
-        "native timing and startup cleanup",
-        "Shutdown could lose the original failure",
-        "Cleanup now preserves the failed read alongside a failed release "
-        "confirmation. The supervisor state, register readback and fake-device "
-        "relay cut have separate records.",
-        shutdown,
-    )
-    trust = section(
-        "The evidence ladder",
-        "<ol><li>Simulation only · current</li><li>Domain randomization · "
-        "pending</li><li>Simulation validated against real data · "
-        "pending</li><li>Supervised bench validation · pending</li></ol>",
-    )
-    ledger = (
-        section(
-            "The recorder replacement did not qualify",
-            f'<p class="kicker">{escape(receipts["recorder_decision_date"])}</p>'
-            + "<p>Original decision; the 2026-12-10 status correction "
-            "distinguishes the interrupted attempt from the selected cells.</p>"
-            + "<p>The recorder default is unchanged because the registered positive control "
-            + "is missing: neither stock control ran under natural idle. The clock and storage "
-            + "criteria did not decide the default.</p>"
-            + link("findings.html#source-recorder", "Inspect recorder evidence"),
-        )
-        + section(
-            "An interrupted save could leave an unindexed tail",
-            f'<p class="kicker">{escape(receipts["correction_date"])}</p>'
-            + "<p>Cleanup now preserves the indexed prefix.</p>"
-            + link("findings.html#source-shutdown", "Inspect interrupted-save evidence"),
-        )
-        + ledger
-    )
-    states = re.findall(r"^\| ([a-z_]+) \| (.+?) \|$", readme.read_text(), re.M)
-    notes = {
-        "gate_verdict": "The gate reports whether its stated test passed.",
-        "evidence_integrity": "The verifier checks whether the supplied records agree.",
-        "authenticity": "A local digest check leaves authorship unverified.",
-        "authorization": "A human issues permission for a single supervised session. "
-        "No permission has been issued.",
-        "deployment_permission": "This evidence grants no deployment permission.",
-        "scope": "Read each result within its stated simulation or supervised-lab setting.",
-        "authoritative_status": "No authoritative standing has been assigned.",
-    }
-    trust += section(
-        "What a bundle can establish",
-        "<dl>"
-        + "".join(f"<dt>{escape(k)}</dt><dd>{escape(v)}<br>{notes[k]}</dd>" for k, v in states)
-        + "</dl>",
-    )
-    trust += section(
-        "How this exhibit is built",
-        "<p>The offline builder packages registered evidence, original "
-        "schematics and the existing replay. Each evidence card names its "
-        "source. Inspect checks its embedded data locally before drawing "
-        "interactive curves. A matching digest establishes local consistency. "
-        "Authorship and physical session permission require separate "
-        "evidence.</p>" + source("Trust states", readme, included_sources),
-    )
     pages = {
-        "index": (
-            "Can two arms learn a handover?",
-            "The planned tabletop lab will use four arms in two leader–follower "
-            "pairs. The study asks whether the two followers can learn "
-            "to pass and dock a lightweight portafilter replica from human "
-            "demonstrations.",
-            entry
-            + '<div class="feature">'
-            + diagram
-            + f"<blockquote>{escape(motto)}</blockquote></div>"
-            + f"<p>In generated-data simulation, {escape(act_result)} The placement model found "
-            "isolated dock candidates. Every inherited "
-            "handover terminal violated the modeled cage. Physical handover remains untested.</p>"
-            + routes
-            + source("Project scope and motto", readme, included_sources)
-            + source("Owner status", state, included_sources),
-        ),
-        "rig": (
-            "From one hand to the other",
-            "In the planned rig, a person will guide two leader arms. The follower pair will "
-            "reproduce the demonstration on a supervised tabletop.",
-            diagram
-            + section(
-                "Planned rig",
-                f"<p>{escape(arm_model)} leader–follower pairs will share a tabletop. "
-                "Each leader will capture the demonstrator’s motion. The donor follower will carry "
-                "the replica to the receiver, which will seat and rotate it at the marked dock.</p>"
-                + source("Planned bench design", DESIGN, included_sources),
-            )
-            + section(
-                "The physical task",
-                '<ol class="goals">'
-                + goals
-                + "</ol><p>All milestones must occur in the same timed attempt. "
-                "The marked dock gives the grader a visible reference.</p>"
-                + source(
-                    "Task rubric", ROOT / "docs/protocols/task1-milestones.md", included_sources
-                ),
-            )
-            + section(
-                "What the camera studies stand in for",
-                "<p>Generated cue cards let us hold the starting joints fixed "
-                "while changing what the learner sees. The intended bench "
-                "learner is an Action Chunking Transformer. The cue-card "
-                "replay uses a smaller pixel-and-joint learner.</p>"
-                + link("inspect.html#replay", "Compare two commands"),
-            ),
-        ),
-        "how": (
-            "Who gets to move the arms?",
-            "The policy proposes a chunk of actions. A separate supervisor "
-            "owns the follower ports and decides which command reaches the "
-            "rig.",
-            section(
-                "One control tick",
-                f"<p>At the designed {clock} actuation clock the supervisor "
-                "reads observations, checks liveness, selects a target and "
-                "records the issued command. Policy inference runs off this "
-                "clock.</p>" + source("Control architecture", DESIGN, included_sources),
-            )
-            + section("Three distinct stop actions", stop_actions)
-            + section(
-                "Follow a stopped-camera result",
-                chain + link("inspect.html#queue", "Inspect the first held target"),
-            ),
-        ),
-        "findings": (
-            "What changed when we tested it?",
-            "These notebook entries retain the comparison, the unit of "
-            "observation and the boundary of each finding.",
-            render_findings(receipts)
-            + section(
-                "Sim-only placement in the deterministic model",
-                f"<p>{escape(dock_result)} {escape(terminal_result)} The "
-                "finite solver used a vertical tool and turn proxy; these "
-                "counts describe the sampled grid and branches. The study did "
-                "not "
-                "test a connecting route, physical seating or real actuator margin.</p>"
-                + source(
-                    "Placement study",
-                    placement,
-                    included_sources,
-                ),
-            ),
-        ),
-        "corrections": (
-            "Where the lab changed course",
-            "Each entry pairs an observed problem with the change it prompted "
-            "and a record a reader can inspect.",
-            ledger,
-        ),
-        "roadmap": (
-            "What would move the lab forward?",
-            "The first open decision belongs to the owner. Each pending step "
-            "names the observation its evidence cell still needs.",
-            owner_rail(included_sources),
-        ),
-        "trust": (
-            "What does the evidence establish?",
-            "The lab has simulation and software evidence. No powered session "
-            "has produced a result, and deployment permission remains NONE.",
-            trust
-            + section("Reader status", "<p>2026-12-11 · Reader comprehension: not observed.</p>"),
-        ),
+        "index": home_page(cards, changes(receipts, True)),
+        "rig": bench(),
+        "how": control(),
+        "findings": findings(cards),
+        "corrections": changes(receipts),
+        "roadmap": roadmap(),
+        "trust": evidence(),
     }
-    for route, args in pages.items():
-        (destination / f"{route}.html").write_text(page(route, *args))
+    for route, content in pages.items():
+        (destination / f"{route}.html").write_text(page(route, content))
     files = sorted(p for p in destination.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     (destination / "SHA256SUMS").write_text(
         "".join(f"{digest(p)}  {p.relative_to(destination)}\n" for p in files)

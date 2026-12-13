@@ -13,7 +13,7 @@ SPEC = importlib.util.spec_from_file_location("notebook", ROOT / "tools/export_w
 notebook = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(notebook)
 PROJECTION = ROOT / "docs/design/prototype/exhibit_evidence.json"
-DIGEST = "5c330b932b24723d4f92878355b1ffb4b44d66ca0878d0191d75fd36278a4c4a"
+DIGEST = "2339833b02a703d5e376f7837a24da64da7d2890405cd6dce9f9c25fa57ba652"
 
 
 def test_projection_lineage_and_private_field_exclusion():

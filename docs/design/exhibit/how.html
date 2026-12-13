@@ -2,17 +2,41 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy"
  content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>How it works · Kedalion</title><link rel="stylesheet" href="editorial.css">
-</head><body><a class="skip" href="#main">Skip to content</a><header><div class="bar">
-<a class="brand" href="index.html">Kedalion</a><nav aria-label="Exhibit"><a href="index.html">Overview</a><a href="rig.html">Rig &amp; task</a><a href="how.html" aria-current="page">How it works</a><a href="findings.html">Findings</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Trust</a><a href="inspect.html">Inspect</a></nav></div></header>
-<main id="main"><p class="kicker">How it works / Bimanual learning lab</p>
-<h1>Who gets to move the arms?</h1><p class="intro">The policy proposes a chunk of actions. A separate supervisor owns the follower ports and decides which command reaches the rig.</p><section><h2>One control tick</h2><p>At the designed 30 Hz actuation clock the supervisor reads observations, checks liveness, selects a target and records the issued command. Policy inference runs off this clock.</p><details class="source"><summary>Source card · Control architecture</summary><p>2026-11-03-manipulation-lab-design.md · Retained locally; document bytes omitted from this edition. SHA-256 of the full document</p><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></section><section><h2>Three distinct stop actions</h2><dl><dt>HOLD</dt><dd>Keep the current joint target with torque enabled.</dd>
-<dt>PARK_THEN_RELEASE</dt><dd>Move toward the recorded rest pose.
-Release requires a confirmed rest condition.</dd>
-<dt>CUT</dt><dd>The planned independent relay would interrupt follower power.
-Its monitoring contact supplies separate evidence.</dd></dl></section><section><h2>Follow a stopped-camera result</h2><ol class="chain"><li>Inject a stopped camera on a fake rig.</li>
-<li>Read the timestamp the monitor used at the selected tick.</li>
-<li>Compare the proposed joint target with the target actually issued.</li>
-<li>Trace that row to the retained extract and its digest.</li></ol><a href="inspect.html#queue">Inspect the first held target <span aria-hidden="true">↗</span></a></section></main>
-<footer>Kedalion · Local exhibit · Sim-only evidence
-<a href="inspect.html#trace">Inspect a claim <span aria-hidden="true">↗</span></a></footer></body></html>
+<title>Control · Kedalion</title><link rel="stylesheet" href="editorial.css">
+</head><body><a class="skip" href="#main">Skip to content</a>
+<header><div class="band"><div class="wrap" role="group" aria-label="Project status">
+<span>Rung · Sim-only</span><i></i><span>No arm powered</span><i></i>
+<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and restore">Step 1 open<b> · Backup and restore</b></a>
+</div></div><div class="wrap mast">
+<a class="brand" href="index.html" aria-label="Kedalion home">
+<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor"
+ stroke-width="3.2" stroke-linecap="square"><path d="M2 18h5V8h6M7 18v10h6M34 18h-5V8h-6M29 18v10h-6"/></svg>Kedalion</a>
+<nav class="desktop" aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html">Bench</a><a href="how.html" aria-current="page">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a><a href="inspect.html">Inspect</a></nav>
+<a class="mobile" href="inspect.html">Inspect</a>
+<details class="menu"><summary>Menu</summary><nav aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html">Bench</a><a href="how.html" aria-current="page">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a></nav></details>
+</div></header>
+<main id="main" tabindex="-1"><div class="opening">
+<h1>Who can issue a motor goal?</h1><p class="deck">Only the supervisor can send a goal to the follower arms.</p></div><section class="block split"><div class="stack"><h2>Model proposal or issued goal?</h2>
+<p>A human authorizes a session separately.</p></div><figure><figcaption class="label">Design schematic</figcaption>
+<div class="fork"><b class="raw">Model proposal</b>
+<div class="check"><b>Supervisor</b>Virtual cage, joint limits and step limits</div>
+<div class="branch"><span><b></b>Issued goal</span><span>or</span>
+<span><b class="bar"></b>Proposal withheld</span></div></div>
+<figcaption>Design intent · exercised on fake devices</figcaption></figure></section>
+<section class="block split"><h2>Who decides?</h2><dl class="definition"><div><dt>Model proposes.</dt><dd>The policy suggests a short sequence of actions.</dd></div><div><dt>Environment verifies.</dt><dd>The supervisor checks each action against the virtual cage, joint limits and step limits.</dd></div><div><dt>Gate decides.</dt><dd>A fixed rule reads the evidence and returns a verdict.</dd></div><div><dt>Trace proves.</dt><dd>The trace lets a reader check what was recorded. It cannot establish who wrote it or what moved on a real bench.</dd></div><div><dt>Capability is not permission.</dt><dd>A person authorizes one session for a particular task and checkpoint.</dd></div></dl></section>
+<section class="block split"><h2>One control tick</h2><div>
+<p>The planned control loop is soft real-time.</p>
+<p>At the designed <span class="quantity">30 Hz</span> actuation clock the supervisor reads observations, checks liveness, selects a target and records the issued command. Policy inference runs off this clock.</p>
+<details class="source"><summary>Source and method</summary><div class="record"><b>Control architecture</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">e0efb7bd4e71…94fb</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></div></details></div></section>
+<section class="block split"><div class="stack"><h2>Three modes</h2>
+<p>ACT, short for Action Chunking with Transformers, predicts a short sequence of actions at a time. The plan is to train it on human demonstrations using LeRobot.</p></div><dl class="definition"><div><dt>Human demonstration</dt><dd>The operator guides the leaders. The recorder saves the demonstration.</dd></div><div><dt>SHADOW</dt><dd>The policy predicts actions while the person keeps control.</dd></div><div><dt>Supervised autonomy</dt><dd>The supervisor checks the policy’s proposals before issuing any goal.</dd></div></dl></section>
+<section class="block split"><div class="stack"><h2>Three distinct stop actions</h2>
+<p class="kind">Design intent</p><p>The watchdog can only reduce what the system may do.</p></div>
+<div><dl class="definition"><div><dt>HOLD</dt><dd>HOLD keeps the current target with torque on.</dd></div><div><dt>PARK_THEN_RELEASE</dt><dd>PARK_THEN_RELEASE moves toward the recorded rest pose and releases only after rest is confirmed.</dd></div><div><dt>CUT</dt><dd>CUT removes follower power through an independent relay. It is a hardware action.</dd></div></dl><details class="source"><summary>Source and method</summary><div class="record"><b>Shutdown confirmation</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">f633c9851470…8241</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>f633c98514704cbb68b5f487b9c42f6fdd4d1e9f89d9209a008c7f1a059d8241</code></details></div></details></div></section>
+<section class="block"><h2>Session authorization</h2><p>A person authorizes one session for one task and checkpoint.</p>
+<div class="actions"><a href="rig.html">See the planned bench</a>
+<a href="inspect.html#queue">Follow a stopped-camera decision · Fake devices</a></div></section></main>
+<footer><p>Kedalion · Local exhibit · No physical result · Simulation, fake-device, host-measured and software-test evidence</p>
+<nav aria-label="References"><a href="trust.html#check">How to check the evidence</a>
+<a href="SHA256SUMS">Build inventory</a><a href="corrections.html#lab-log">Lab log</a>
+<a href="trust.html#credits">Credits</a></nav></footer></body></html>

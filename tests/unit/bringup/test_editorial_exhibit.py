@@ -55,15 +55,20 @@ def test_evidence_scope_and_source_availability(tmp_path):
         check=True,
     )
     inspect = (tmp_path / "inspect.html").read_text()
+    assert inspect.count("<h1>") == 1
+    assert "<title>Inspect · Kedalion</title>" in inspect
     for section in ("lab", "queue", "replay", "questions", "trace", "readiness"):
-        opening = inspect.split(f'<section id="{section}"', 1)[1].split("</h1>", 1)[1]
+        opening = inspect.split(f'<section id="{section}"', 1)[1].split("</h2>", 1)[1]
         assert opening.lstrip().startswith('<p class="result-scope">'), section
     assert "task-signed teacher increment" in inspect
     assert "Simulated executed after limits" in inspect
     findings = (tmp_path / "findings.html").read_text()
     placement = (ROOT / "docs/protocols/task1-placement-study.md").read_text()
     result = placement.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
-    assert result in findings
+    load = re.search(r"\d+ g load", result)[0]
+    grouped = f'<span class="quantity">{load}</span>'
+    assert result.replace(load, grouped) in findings
+    assert result in findings.replace(grouped, load)
     terminal = re.search(r"All \d+ cooperative handover terminals.*?\.", placement)[0]
     assert terminal in findings
     receipts = json.loads((ROOT / "docs/design/prototype/exhibit_evidence.json").read_text())
