@@ -213,9 +213,15 @@ def export(paths):
             ["recorder", "recorder_report", "recorder_retained"],
         )
     )
-    if "test_interrupted_three_camera_save_preserves_indexed_prefix" not in source["before"]:
+    if "test_interrupted_three_camera_save_preserves_indexed_prefix" not in source[
+        "before"
+    ] or not any(line.startswith("6 failed") for line in source["before"].splitlines()):
         raise ValueError("Interrupted-save regression absent")
-    if "passed" not in source["after"] or "unindexed tail" not in source["protocol"]:
+    if (
+        "passed" not in source["after"]
+        or not any(line.startswith("21 passed") for line in source["after"].splitlines())
+        or "unindexed tail" not in source["protocol"]
+    ):
         raise ValueError("Missing repair evidence")
     cards.append(
         card(

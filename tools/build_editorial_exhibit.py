@@ -273,7 +273,7 @@ def finding(cards, key, home=False):
     destination = ""
     if key == "act":
         kind = "Sim-only · Image tracking · Learning on generated data"
-        title = "Holding still beat every image policy tested."
+        title = "Holding still beat every image policy tested"
         count, total, starts = re.findall(r"\d+", data)
         result = (
             f'<span class="count">{count} of {total}</span> frozen checkpoints tracked less '
@@ -290,7 +290,7 @@ def finding(cards, key, home=False):
         destination = "Read the tracking comparison"
     elif key == "codec":
         kind = "Sim-only · AV1 and one crop"
-        title = "A clean image could fail after compression."
+        title = "A clean image could fail after compression"
         groups, total, presentations = re.findall(r"\d+", data)
         result = (
             f"After AV1 encoding and decoding, the lossless check rejected clean cards in "
@@ -301,7 +301,7 @@ def finding(cards, key, home=False):
         destination = "Read the image check"
     elif key == "faults":
         kind = "Fake devices · Software fixture · Fixed fault matrix"
-        title = "A frozen picture could still look current."
+        title = "A frozen picture could still look current"
         a, b, c, d = re.findall(r"\d+", data)
         result = (
             f"Absent frames triggered HOLD in {a} of {b} cases. Frozen picture content "
@@ -353,6 +353,12 @@ def finding(cards, key, home=False):
     return f'<article class="entry" id="{key}">{content}</article>'
 
 
+CONTROL_DESCRIPTION = (
+    "A model proposes an action. The supervisor checks it against the virtual cage, "
+    "joint limits and step limits. Only the supervisor can issue a goal."
+)
+
+
 def home_page(cards, changes):
     from exhibit_plate import plate
 
@@ -363,9 +369,8 @@ def home_page(cards, changes):
         f'<section class="block"><h2>What the tests showed</h2>{observations}\n'
         '<a href="findings.html">All findings</a></section>\n'
         '<section class="block"><div class="split"><h2>What exists today</h2>\n'
-        "<p>A moving policy stub supplies the targets on fake devices. In "
-        "simulation, the image study compares original and decoded cards on the "
-        "same starts.</p></div></section>\n"
+        "<p>The evidence so far comes from simulation, fake devices, timing measured on the "
+        "host computer, and software tests. No arm has been powered.</p></div></section>\n"
         '<section class="block"><ul '
         f'class="goals">{cell("Physical handover")}</ul>\n'
         "<p>There is no admitted demonstration dataset, no checkpoint trained on "
@@ -373,9 +378,7 @@ def home_page(cards, changes):
         '<a href="rig.html#milestones">See the task criteria</a></section>\n'
         '<section class="block split"><div class="stack"><h2>Who can issue a '
         "motor goal?</h2>\n"
-        "<p>A model proposes an action. The supervisor checks it against the "
-        "virtual cage, joint limits and step limits. Only the supervisor can "
-        "issue a goal.</p>\n"
+        f"<p>{CONTROL_DESCRIPTION}</p>\n"
         '<p>A human authorizes a session separately.</p><div class="actions">\n'
         '<a href="inspect.html#queue">Follow a stopped-camera decision · Fake '
         "devices</a>\n"
@@ -431,7 +434,7 @@ def geometry(card):
     return (
         '<article class="entry stack" id="geometry">\n'
         '<p class="kind">Sim-only · Free-space motion</p><h2>The geometry teacher '
-        "tracked more closely.</h2>\n"
+        "tracked more closely</h2>\n"
         "<p>Full kinematic response · Broad residual ACT policies</p>\n"
         f'<table class="geometry"><caption>Mean tracking error over {starts} '
         "starts. Lower is closer.</caption>\n"
@@ -574,10 +577,8 @@ def changes(receipts, home=False):
         return "".join(entries)
     notes = []
     for date, summary in zip(log_dates, NOTES.values(), strict=True):
-        month = "December" if date[5:7] == "12" else "November"
         notes.append(
-            f'<article class="note"><time datetime="{date}">{int(date[-2:])} '
-            f"{month}</time>\n"
+            f'<article class="note"><time datetime="{date}">{date}</time>\n'
             f"<div><b>Working note</b><p>{summary}</p></div></article>"
         )
     return (
@@ -651,6 +652,7 @@ def control():
     return (
         '<section class="block split"><div class="stack"><h2>Model proposal or '
         "issued goal?</h2>\n"
+        f"<p>{CONTROL_DESCRIPTION}</p>\n"
         f"<p>A human authorizes a session separately.</p></div>{fork()}</section>\n"
         '<section class="block split"><h2>Who '
         f"decides?</h2>{definitions(PRINCIPLES)}</section>\n"

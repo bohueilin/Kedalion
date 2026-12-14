@@ -110,40 +110,59 @@ class OfflinePrototype(unittest.TestCase):
                 page.close()
 
     def test_corrupt_extract_hides_every_curve_and_preserves_pinned_findings(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            clone = Path(tmp)
-            for name in ("index.html", "site.css", "replay.js"):
-                shutil.copyfile(SITE / name, clone / name)
-            page_html = (clone / "index.html").read_text()
-            corrupt, hits = re.subn(
-                r'(<script id="study-data" type="application/json">)(\s*\{)', r"\1 \2", page_html
-            )
-            self.assertEqual(hits, 1)
-            (clone / "index.html").write_text(corrupt)
-            page = self.page()
-            page.goto((clone / "index.html").as_uri())
-            page.wait_for_selector("html[data-integrity=failed]")
-            self.assertIn("Study extract", page.locator("#trace-failure").inner_text())
-            self.assertEqual(page.locator("[data-curve]").count(), 0)
-            self.assertTrue(page.locator(".coverage-panel").first.is_visible())
-            self.assertEqual(page.locator("#slot:disabled").count(), 1)
+        for source in (SITE / "index.html", SITE.parent / "exhibit/inspect.html"):
+            with self.subTest(page=source.name), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / source.name
+                inspect = source.name == "inspect.html"
+                for asset in ("site.css", "replay.js"):
+                    shutil.copy(source.parent / asset, tmp)
+                if inspect:
+                    shutil.copy(source.parent / "editorial.css", tmp)
+                page_html = source.read_text()
+                corrupt, hits = re.subn(
+                    r'(<script id="study-data" type="application/json">)(\s*\{)',
+                    r"\1 \2",
+                    page_html,
+                )
+                self.assertEqual(hits, 1)
+                target.write_text(corrupt)
+                page = self.page()
+                page.goto(target.as_uri())
+                page.wait_for_selector("html[data-integrity=failed]")
+                reason = (
+                    "The trace does not match its recorded digest" if inspect else "Study extract"
+                )
+                self.assertIn(reason, page.locator("#trace-failure").inner_text())
+                self.assertEqual(page.locator("[data-curve]").count(), 0)
+                if inspect:
+                    self.assertTrue(page.locator("#lab .result-scope").is_visible())
+                    self.assertFalse(page.locator(".coverage-panel").first.is_visible())
+                else:
+                    self.assertTrue(page.locator(".coverage-panel").first.is_visible())
+                self.assertEqual(page.locator("#slot:disabled").count(), 1)
 
     def test_queue_extract_is_verified_independently_from_card_study(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            clone = Path(tmp)
-            for name in ("site.css", "replay.js"):
-                shutil.copyfile(SITE / name, clone / name)
-            html = (SITE / "index.html").read_text()
-            marker = '<script id="queue-data" type="application/json">'
-            self.assertIn(marker, html)
-            (clone / "index.html").write_text(html.replace(marker, marker + " "))
-            page = self.page()
-            page.goto((clone / "index.html").as_uri() + "#queue")
-            page.wait_for_selector("#queue-failure:visible")
-            self.assertFalse(page.locator("#queue-evidence").is_visible())
-            page.goto((clone / "index.html").as_uri() + "#replay")
-            page.wait_for_selector("html[data-integrity=verified]")
-            self.assertIn("78.59", page.locator("#tick-table").inner_text())
+        for source in (SITE / "index.html", SITE.parent / "exhibit/inspect.html"):
+            with self.subTest(page=source.name), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / source.name
+                inspect = source.name == "inspect.html"
+                for asset in ("site.css", "replay.js"):
+                    shutil.copy(source.parent / asset, tmp)
+                if inspect:
+                    shutil.copy(source.parent / "editorial.css", tmp)
+                html = source.read_text()
+                marker = '<script id="queue-data" type="application/json">'
+                self.assertIn(marker, html)
+                target.write_text(html.replace(marker, marker + " "))
+                page = self.page()
+                page.goto(target.as_uri() + "#queue")
+                page.wait_for_selector("#queue-failure:visible")
+                self.assertFalse(page.locator("#queue-evidence").is_visible())
+                page.goto(target.as_uri() + "#replay")
+                page.wait_for_selector("html[data-integrity=verified]")
+                if inspect:
+                    page.locator("#next").click()  # Inspect starts at slot 0.
+                self.assertIn("78.59", page.locator("#tick-table").inner_text())
 
     def test_queue_table_and_tick_remain_readable_on_phone(self):
         for javascript in (False, True):
@@ -180,21 +199,24 @@ class OfflinePrototype(unittest.TestCase):
                     page.close()
 
     def test_corrupt_plate_identifies_the_failing_asset(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            clone = Path(tmp)
-            for name in ("site.css", "replay.js"):
-                shutil.copyfile(SITE / name, clone / name)
-            html = (SITE / "index.html").read_text()
-            edited, count = re.subn(
-                r'(<source [^>]*?data-sha=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, html
-            )
-            self.assertEqual(count, 1)
-            (clone / "index.html").write_text(edited)
-            page = self.page()
-            page.goto((clone / "index.html").as_uri())
-            page.wait_for_selector("html[data-integrity=failed]")
-            self.assertIn("Mobile figure", page.locator("#trace-failure").inner_text())
-            self.assertEqual(page.locator("[data-curve]").count(), 0)
+        for source in (SITE / "index.html", SITE.parent / "exhibit/inspect.html"):
+            with self.subTest(page=source.name), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / source.name
+                for asset in ("site.css", "replay.js"):
+                    shutil.copy(source.parent / asset, tmp)
+                if source.name == "inspect.html":
+                    shutil.copy(source.parent / "editorial.css", tmp)
+                html = source.read_text()
+                edited, count = re.subn(
+                    r'(<source [^>]*?data-sha=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, html
+                )
+                self.assertEqual(count, 1)
+                target.write_text(edited)
+                page = self.page()
+                page.goto(target.as_uri())
+                page.wait_for_selector("html[data-integrity=failed]")
+                self.assertIn("Mobile figure", page.locator("#trace-failure").inner_text())
+                self.assertEqual(page.locator("[data-curve]").count(), 0)
 
     def test_no_javascript_initial_replay_tables_and_mobile(self):
         page = self.page(width=360, javascript=False)

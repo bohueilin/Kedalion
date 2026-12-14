@@ -10,7 +10,8 @@ OPENINGS = {
     ),
     "findings": (
         "What did the tests show?",
-        "One test compared learned motion with holding still.",
+        "Results from simulation, fake devices, the host and software tests. "
+        "None is a physical result.",
     ),
     "rig": (
         "Which arms do the work?",
@@ -95,7 +96,7 @@ CORRECTIONS = {
         "The comparison could not isolate the source of the delay.",
     ),
     "camera": (
-        "A stopped camera was noticed a tick late.",
+        "A stopped camera was noticed a tick late",
         "Fake devices · Logical time",
         "The monitor used the previous observation.",
         "In the 175-case matrix, the fix moved HOLD from five ticks after onset to four.",
