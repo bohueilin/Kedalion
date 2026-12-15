@@ -10,6 +10,7 @@ from pathlib import Path
 from exhibit_copy import (
     CORRECTIONS,
     DECISIONS,
+    HOME_CORRECTIONS,
     KEY,
     MODES,
     NOTES,
@@ -110,7 +111,7 @@ def frame(route):
         '<a class="skip" href="#main">Skip to content</a>\n'
         '<header><div class="band"><div class="wrap" role="group" '
         'aria-label="Project status">\n'
-        "<span>Rung · Sim-only</span><i></i><span>No arm powered</span><i></i>\n"
+        "<span>Sim-only</span><i></i><span>No arm powered</span><i></i>\n"
         '<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and '
         'restore">Step 1 open<b> · Backup and restore</b></a>\n'
         '</div></div><div class="wrap mast">\n'
@@ -264,6 +265,20 @@ def measurements(text):
     )
 
 
+def absent_frame_timing(held, cases):
+    """The extract counts HOLD only; the shipped protocol puts the missing-frame FAULT at onset."""
+    text = " ".join((PROTOCOL / "feed-fault-bench.md").read_text().split())
+    enrolled = re.search(r"Each row represents all (\d+) enrolled onset ticks\.", text)
+    if (
+        held != cases
+        or not enrolled
+        or enrolled[1] != cases
+        or "Missing current frames trigger a fault on the onset dispatch." not in text
+        or "| Camera frame and timestamp absent | 0 | 0 | 0 |" not in text
+    ):
+        raise ValueError("Reconcile the missing-frame timing with its protocol")
+
+
 def finding(cards, key, home=False):
     item = cards[key]
     data = item["result"]
@@ -275,9 +290,13 @@ def finding(cards, key, home=False):
         kind = "Sim-only · Image tracking · Learning on generated data"
         title = "Holding still beat every image policy tested"
         count, total, starts = re.findall(r"\d+", data)
+        counted = f'<span class="count">{count} of {total}</span>'
         result = (
-            f'<span class="count">{count} of {total}</span> frozen checkpoints tracked less '
-            f"closely than a stationary receiver on each of the same {starts} starts."
+            f"On each of the same {starts} starts, {counted} saved image policies tracked the "
+            "target less closely than the receiving arm did by holding still."
+            if home
+            else f"{counted} frozen checkpoints tracked less closely than a stationary receiver "
+            f"on each of the same {starts} starts."
         )
         limit = "The same starts were reused across conditions. No grasp was tested."
         error, level, lo, hi = re.findall(r"\d+(?:\.\d+)?", interval)
@@ -293,7 +312,11 @@ def finding(cards, key, home=False):
         title = "A clean image could fail after compression"
         groups, total, presentations = re.findall(r"\d+", data)
         result = (
-            f"After AV1 encoding and decoding, the lossless check rejected clean cards in "
+            "The check expected images saved without loss. After AV1 compression and "
+            f"decoding, it rejected images of correctly drawn cards in {groups} of {total} "
+            f"start groups, covering {presentations} presentations."
+            if home
+            else f"After AV1 encoding and decoding, the lossless check rejected clean cards in "
             f"{groups} of {total} start groups, covering {presentations} presentations."
         )
         limit = "Other codecs, crops, cameras and classifiers need separate evidence."
@@ -303,14 +326,20 @@ def finding(cards, key, home=False):
         kind = "Fake devices · Software fixture · Fixed fault matrix"
         title = "A frozen picture could still look current"
         a, b, c, d = re.findall(r"\d+", data)
-        result = (
-            f"Absent frames triggered HOLD in {a} of {b} cases. Frozen picture content "
-            f"triggered HOLD in {c} of {d} cases."
-        )
+        if home:
+            result = f"Absent frames triggered HOLD in {a} of {b} cases. "
+        else:
+            absent_frame_timing(a, b)
+            result = (
+                "When frames were missing, HOLD and FAULT occurred on the same tick in "
+                f"{a} of {b} cases. "
+            )
+        result += f"Frozen picture content triggered HOLD in {c} of {d} cases."
         interval = "Exact counts for these cases."
+        power = "It does not switch off motor power. " if home else ""
         limit = (
-            "HOLD keeps the current target with torque on. A fresh signal can carry an old "
-            "picture. Physical stopping distance was not measured."
+            f"HOLD keeps the current target with torque on. {power}A fresh signal can carry "
+            "an old picture. Physical stopping distance was not measured."
         )
         unit = "Software fixture · Fixed fault matrix"
         destination = "Compare the two faults"
@@ -395,9 +424,10 @@ def home_page(cards, changes):
         f'<section class="block"><h2>What changed</h2>{changes}<a '
         'href="corrections.html#lab-log">Lab log</a></section>\n'
         '<section class="block split"><h2>What has to happen next?</h2><div>\n'
-        "<p>Step 1 is open. The owner needs to name the archive and an "
-        "independent backup destination, complete and log the backup, then verify "
-        "a restore.</p>\n"
+        "<p>Step 1 is open. The owner needs to name the archive that holds the "
+        "preparation worksheets and evidence, choose an independent backup "
+        "destination, complete and log the backup, then verify a restore. "
+        "Authorizing a session is a separate decision.</p>\n"
         '<a href="roadmap.html#step-1">See the roadmap</a>\n'
         f"{scope_notes}</div></section>"
     )
@@ -545,18 +575,22 @@ def changes(receipts, home=False):
         "cleanup": ("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"),
     }
     targets = {
-        "recorder": "recorder",
-        "shutdown": "shutdown",
-        "pacing": "recorder",
-        "camera": "faults",
-        "cleanup": "shutdown",
+        "recorder": "findings.html#recorder",
+        "shutdown": "findings.html#shutdown",
+        "pacing": "findings.html#recorder",
+        "camera": "inspect.html#queue",
+        "cleanup": "findings.html#shutdown",
     }
     entries = []
     keys = sorted(dated, key=lambda k: (-int(dated[k].replace("-", "")), k))
     for key in keys[:2] if home else keys:
-        title, kind, before, change, limit = CORRECTIONS[key]
+        copy = HOME_CORRECTIONS.get(key, CORRECTIONS[key]) if home else CORRECTIONS[key]
+        title, kind, before, change, limit = copy
         tag = "h3" if home else "h2"
-        observation = link(f"findings.html#{targets[key]}", "Read the finding")
+        label = "Read the finding"
+        if key == "camera":
+            label = "Compare stopped-camera timing on fake devices"
+        observation = link(targets[key], label)
         original = ""
         if key == "recorder":
             date = receipts["recorder_decision_date"]

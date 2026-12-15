@@ -5,12 +5,13 @@ OPENINGS = {
         "Can two arms learn a handover?",
         (
             "Kedalion will test whether two tabletop robot arms can learn from human "
-            "demonstrations to pass a replica espresso basket and turn it in a dock."
+            "demonstrations to pass a portafilter replica and turn it in a dock. A "
+            "portafilter is the handled basket of an espresso machine."
         ),
     ),
     "findings": (
         "What did the tests show?",
-        "Results from simulation, fake devices, the host and software tests. "
+        "Results from simulation, fake devices, the host computer and software tests. "
         "None is a physical result.",
     ),
     "rig": (
@@ -108,6 +109,36 @@ CORRECTIONS = {
         "A release failure could obscure the failed read.",
         "Cleanup now preserves the failed read alongside a failed release confirmation.",
         "The supervisor state, register readback and fake-device relay cut have separate records.",
+    ),
+}
+
+# Home shows the two newest notes in plain words; Corrections keeps the technical record.
+HOME_CORRECTIONS = {
+    "recorder": (
+        *CORRECTIONS["recorder"][:2],
+        (
+            "The recorder would save demonstrations. The first account left out an interrupted "
+            "run when the computer entered its idle state on its own. It also left out other "
+            "work on the computer."
+        ),
+        (
+            "The revised account separates that attempt from the selected runs. The original "
+            "recorder stayed in place."
+        ),
+        (
+            "The comparison required the computer to enter its idle state on its own. Neither "
+            "comparison run with the original recorder met that condition."
+        ),
+    ),
+    "shutdown": (
+        "An interrupted save could leave data outside the index",
+        CORRECTIONS["shutdown"][1],
+        (
+            "A later interruption could prevent the software from reopening rows already "
+            "listed in the index."
+        ),
+        "Cleanup now keeps the rows that were in the index before the interruption.",
+        CORRECTIONS["shutdown"][4],
     ),
 }
 

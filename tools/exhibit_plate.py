@@ -10,7 +10,7 @@ VIEWS = {
 }
 DESCRIPTION = (
     "A person would guide two leader arms, shown separately. The donor and receiver "
-    "followers face a replica espresso basket. Each follower has a wrist camera. "
+    "followers face a portafilter replica. Each follower has a wrist camera. "
     "An overhead camera looks down. The empty dock has a seating mark. This is a plan."
 )
 JOINTS = ((0, -56, 26), (-55, -190, 22), (65, -272, 21), (165, -177, 16))
@@ -161,7 +161,7 @@ def labels(size, numbered):
         mid, 30 if wide else 14 if phone and numbered else 17 if phone else 18, 5, "Overhead camera"
     )
     mark(bx if numbered else mid, 264 if wide else 174 if phone else 197, 6, "Portafilter replica")
-    mark(mid, 411 if wide else 371 if phone else 283, 7, "Dock · ±15°")
+    mark(mid, 411 if wide else 371 if phone else 283, 7, "Dock")
     return "".join(text)
 
 
@@ -170,7 +170,11 @@ def plate(numbered=False):
     caption = (
         "Parts shown at different scales."
         if numbered
-        else "A person would guide the two leaders. The followers would copy their movements."
+        else (
+            "A person would guide the two leaders. The followers would copy their movements. "
+            "At the dock, the receiver would seat the replica within ±15° of the mark, then "
+            "turn it past the mark."
+        )
     )
     drawings = "".join(hardware(size) + labels(size, numbered) + "</svg>" for size in VIEWS)
     return (
