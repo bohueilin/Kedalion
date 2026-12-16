@@ -29,7 +29,7 @@
 <p class="result-scope">Fake-device simulation · moving policy stub and simulated ticks.</p>
 <p class="status-line" data-status="queue">Checking trace</p>
 <p id="queue-failure" class="failure" role="alert" hidden>The queue extract could not be verified. See the retained results and protocol below.</p>
-<p class="lede">A handover needs current observations, but the controller can already have joint targets queued. This experiment follows one of those targets from the policy’s proposal to the command the guard issues.</p>
+<p class="lede">Queued targets can still be issued.</p>
 <div id="queue-evidence" class="reading" data-show="queue" hidden>
 <article class="queue-result"><p class="eyebrow">Current camera timing · all enrolled onsets</p>
 <h3>Absent, late and frozen frames lead to different commands.</h3>

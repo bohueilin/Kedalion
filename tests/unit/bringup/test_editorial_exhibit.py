@@ -175,9 +175,10 @@ def test_camera_correction_leads_to_the_timing_comparison():
     corrections = _page("corrections")
     camera = _article(corrections, "camera")
     assert (
-        '<b>Evidence</b> · <a href="inspect.html#queue">Compare stopped-camera timing on fake '
+        '<b>Evidence</b><br><a href="inspect.html#queue">Compare stopped-camera timing on fake '
         "devices</a>" in camera
     )
+    assert "<b>Evidence</b> ·" not in camera
     assert "findings.html#faults" not in corrections
     for key, target in (
         ("recorder", "recorder"),
@@ -186,7 +187,14 @@ def test_camera_correction_leads_to_the_timing_comparison():
         ("cleanup", "shutdown"),
     ):
         evidence = _article(corrections, key)
-        assert f'<a href="findings.html#{target}">Read the finding</a>' in evidence
+        assert (
+            f'<b>Evidence</b> · <a href="findings.html#{target}">Read the finding</a>' in evidence
+        )
+    for key in ("recorder", "shutdown"):
+        home_evidence = _article(_page("index"), key)
+        assert f'<b>Evidence</b> · <a href="corrections.html#{key}">Read the correction</a>' in (
+            home_evidence
+        )
     assert "the fix moved HOLD from five ticks after onset to four." in camera
     inspect = _page("inspect")
     queue = inspect.split('<section id="queue"', 1)[1].split("</section>", 1)[0]
@@ -194,6 +202,17 @@ def test_camera_correction_leads_to_the_timing_comparison():
     assert "Fake-device simulation" in queue
     faults = _article(_page("findings"), "faults")
     assert '<a href="corrections.html#camera">Read the stopped-camera correction</a>' in faults
+
+
+def test_queue_lead_is_short_and_stays_under_the_question_and_scope():
+    queue = _page("inspect").split('<section id="queue"', 1)[1].split("</section>", 1)[0]
+    lead = '<p class="lede">Queued targets can still be issued.</p>'
+    assert lead in queue
+    assert "A handover needs current observations" not in queue
+    assert queue.index('class="result-scope"') < queue.index('id="queue-failure"')
+    assert (
+        queue.index('id="queue-failure"') < queue.index(lead) < queue.index('id="queue-evidence"')
+    )
 
 
 def test_findings_missing_frame_timing_follows_the_shipped_protocol():
@@ -228,9 +247,14 @@ def test_home_explains_the_comparison_power_and_next_decision():
     count, total, starts = re.findall(r"\d+", _card("act")["result"])
     act = _article(home, "act")
     assert (
-        f'<p class="result">On each of the same {starts} starts, <span class="count"><span '
-        f'class="quantity">{count} of {total}</span></span> saved image policies tracked the '
-        "target less closely than the receiving arm did by holding still.</p>" in act
+        f'<p class="result">On each of the same {starts} starts, <span class="quantity">{count} '
+        f"of {total}</span> saved image policies tracked the target less closely than the "
+        "receiving arm did by holding still.</p>" in act
+    )
+    assert 'class="count"' not in act
+    assert (
+        f'<span class="count"><span class="quantity">{count} of {total}</span></span> frozen '
+        "checkpoints tracked less closely than a stationary receiver" in _article(findings, "act")
     )
     assert "Sim-only · Image tracking · Learning on generated data" in act
     assert "The same starts were reused across conditions. No grasp was tested." in act
@@ -278,8 +302,8 @@ def test_home_corrections_use_plain_words_and_corrections_keep_the_record():
     )
     assert (
         '<p class="limit">Still open · The comparison required the computer to enter its idle '
-        "state on its own. Neither comparison run with the original recorder met that "
-        "condition.</p>" in recorder
+        "state on its own. For the original recorder, the runs assigned to that condition used a "
+        "forced setting instead.</p>" in recorder
     )
     assert "<h3>An interrupted save could leave data outside the index</h3>" in shutdown
     assert (

@@ -126,8 +126,8 @@ HOME_CORRECTIONS = {
             "recorder stayed in place."
         ),
         (
-            "The comparison required the computer to enter its idle state on its own. Neither "
-            "comparison run with the original recorder met that condition."
+            "The comparison required the computer to enter its idle state on its own. For the "
+            "original recorder, the runs assigned to that condition used a forced setting instead."
         ),
     ),
     "shutdown": (

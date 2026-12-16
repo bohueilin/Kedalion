@@ -292,8 +292,8 @@ def finding(cards, key, home=False):
         count, total, starts = re.findall(r"\d+", data)
         counted = f'<span class="count">{count} of {total}</span>'
         result = (
-            f"On each of the same {starts} starts, {counted} saved image policies tracked the "
-            "target less closely than the receiving arm did by holding still."
+            f"On each of the same {starts} starts, {count} of {total} saved image policies "
+            "tracked the target less closely than the receiving arm did by holding still."
             if home
             else f"{counted} frozen checkpoints tracked less closely than a stationary receiver "
             f"on each of the same {starts} starts."
@@ -603,10 +603,11 @@ def changes(receipts, home=False):
                 if key != "recorder"
                 else document(*documents[key])
             )
+        evidence = ("<br>" if key == "camera" and not home else " · ") + evidence
         entries.append(f"""<article class="note" id="{key}">
 <time datetime="{dated[key]}">{dated[key]}</time><div><{tag}>{title}</{tag}>{original}
 <p class="kind">{kind}</p><p><b>Before</b> · {before}</p><p><b>Change</b> · {change}</p>
-<div><b>Evidence</b> · {evidence}</div><p class="limit">Still open · {limit}</p></div></article>""")
+<div><b>Evidence</b>{evidence}</div><p class="limit">Still open · {limit}</p></div></article>""")
     if home:
         return "".join(entries)
     notes = []
