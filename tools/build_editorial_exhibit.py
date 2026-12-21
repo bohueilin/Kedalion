@@ -533,7 +533,36 @@ def extra_findings():
         "been repeated.</p>\n"
         '<p class="limit">Camera, serial and physical timing remain '
         "unmeasured.</p>\n"
-        f"{host_source}</article>"
+        f"{host_source}</article>" + reach_finding()
+    )
+
+
+def reach_finding():
+    """Counts and limits are quoted from the public study summary, not restated here."""
+    reach = PROTOCOL / "arm-reach-study.md"
+    text = reach.read_text()
+    result = text.split("## Results\n\n", 1)[1].split("\n", 1)[0]
+    limit = text.split("## Limits\n\n", 1)[1].split("\n", 1)[0]
+    if not re.fullmatch(
+        r"8 of 16 arrangements .* 444 distinct poses from 1,600 solver starts\. 4 of 80 .* "
+        r"replayed 3 of them and confirmed 0\.",
+        result,
+    ) or not text.startswith("# Arm reach study\n\n**Sim-only.**"):
+        raise ValueError("Reconcile the arm reach finding with its study summary")
+    method = (
+        "<h3>What was compared?</h3><p>Sixteen enrolled grip arrangements, and for each "
+        "eligible one, poses and joint-space routes for a six-step handover.</p>"
+        "<h3>How was it tested?</h3><p>One program searched. A second program replayed "
+        "complete candidates and had to bound the clearance between recorded positions.</p>"
+    )
+    return (
+        '\n<article class="entry stack" id="reach">\n'
+        '<p class="kind">Sim-only · Kinematics and geometry</p>'
+        "<h2>Both arms can hold the replica; no full handover motion is confirmed</h2>\n"
+        f"<p>{measurements(escape(result))}</p>\n"
+        f'<p class="limit">{escape(limit)}</p><p class="interval">Exact counts over a '
+        "fixed list of arrangements.</p>\n"
+        f"{source(method + document('Arm reach study', reach), 'reach')}</article>"
     )
 
 

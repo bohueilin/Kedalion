@@ -331,3 +331,17 @@ def test_home_corrections_use_plain_words_and_corrections_keep_the_record():
         "Cleanup now preserves the indexed prefix.",
     ):
         assert words in technical, words
+
+
+def test_arm_reach_finding_quotes_its_summary_and_keeps_the_limit():
+    summary = (ROOT / "docs/protocols/arm-reach-study.md").read_text()
+    result = summary.split("## Results\n\n", 1)[1].split("\n", 1)[0]
+    limit = summary.split("## Limits\n\n", 1)[1].split("\n", 1)[0]
+    reach = _article(_page("findings"), "reach")
+    assert '<p class="kind">Sim-only · Kinematics and geometry</p>' in reach
+    assert re.sub(r'<span class="quantity">(.*?)</span>', r"\1", reach).count(result) == 1
+    assert f'<p class="limit">{limit}</p>' in reach
+    assert "the zero does not show that no route exists" in reach
+    assert "No grasp stability, force or load transfer was tested." in reach
+    assert "confirmed 0." in reach and "verified" not in reach
+    assert 'id="reach"' not in _page("index")
