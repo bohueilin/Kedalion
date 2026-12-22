@@ -517,8 +517,8 @@ def extra_findings():
         f'<p>In a deterministic simulation, <span class="quantity">{passed} of '
         f"{positions}</span> dock positions passed geometry and <span "
         f'class="quantity">{mass} g</span> load checks. All {n} inherited handover '
-        "endpoints violated the modeled cage. The handover itself has not been "
-        "searched.</p>\n"
+        "endpoints violated the modeled cage. For handover, that placement "
+        "study checked only the inherited endpoints.</p>\n"
         f'<p class="limit">{limits}</p><p class="interval">Exact counts for the '
         "sampled model grid and inherited endpoints.</p>\n"
         f"{source(method + document('Placement study', placement), 'placement')}</article>\n"
@@ -538,31 +538,52 @@ def extra_findings():
 
 
 def reach_finding():
-    """Counts and limits are quoted from the public study summary, not restated here."""
+    """The headline, counts and limits follow the public study summary."""
     reach = PROTOCOL / "arm-reach-study.md"
     text = reach.read_text()
     result = text.split("## Results\n\n", 1)[1].split("\n", 1)[0]
     limit = text.split("## Limits\n\n", 1)[1].split("\n", 1)[0]
-    if not re.fullmatch(
-        r"8 of 16 arrangements .* 444 distinct poses from 1,600 solver starts\. 4 of 80 .* "
-        r"replayed 3 of them and confirmed 0\.",
-        result,
-    ) or not text.startswith("# Arm reach study\n\n**Sim-only.**"):
+    digests = dict(re.findall(r"(Study inventory|Study report) SHA-256: `([a-f0-9]{64})`", text))
+    if (
+        not text.startswith("# Arm reach study\n\n**Sim-only.**")
+        or not re.fullmatch(
+            r"8 of 16 cases passed the grip check, all at the jaw tips\. .* 1,600 solver "
+            r"starts yielded 444 shared poses .* Of 80 route attempts, four produced complete "
+            r"six-step candidates\. .* replayed three under the per-case limit and confirmed "
+            r"none\.",
+            result,
+        )
+        or not re.fullmatch(
+            r"The replay check could not confirm the required jaw closing .* leave route "
+            r"feasibility open\. .* no forbidden collision at recorded positions\. Clearance "
+            r"between positions remained unresolved\. No grasp stability, force or load "
+            r"transfer was tested\.",
+            limit,
+        )
+        or len(digests) != 2
+    ):
         raise ValueError("Reconcile the arm reach finding with its study summary")
     method = (
-        "<h3>What was compared?</h3><p>Sixteen enrolled grip arrangements, and for each "
-        "eligible one, poses and joint-space routes for a six-step handover.</p>"
+        "<h3>What was compared?</h3><p>Sixteen enrolled cases: eight grip arrangements, each "
+        "with either arm as donor. For each eligible case, shared poses and joint-space "
+        "routes for a six-step handover.</p>"
         "<h3>How was it tested?</h3><p>One program searched. A second program replayed "
-        "complete candidates and had to bound the clearance between recorded positions.</p>"
+        "complete candidates and had to bound the clearance between successive recorded "
+        "positions.</p>"
     )
+    name = "sources/arm-reach-study.md.txt"
+    records = record("Arm reach study · public summary", digest(reach), "public summary", name)
+    records += record("Study inventory · private records", digests["Study inventory"], "inventory")
+    records += record("Study report · private", digests["Study report"], "original report")
     return (
         '\n<article class="entry stack" id="reach">\n'
         '<p class="kind">Sim-only · Kinematics and geometry</p>'
-        "<h2>Both arms can hold the replica; no full handover motion is confirmed</h2>\n"
+        "<h2>The simulation found shared poses for both arms. No full route was "
+        "confirmed.</h2>\n"
         f"<p>{measurements(escape(result))}</p>\n"
         f'<p class="limit">{escape(limit)}</p><p class="interval">Exact counts over a '
-        "fixed list of arrangements.</p>\n"
-        f"{source(method + document('Arm reach study', reach), 'reach')}</article>"
+        "fixed list of cases.</p>\n"
+        f"{source(method + records, 'reach')}</article>"
     )
 
 
@@ -857,6 +878,7 @@ def build(destination, generate, study, queue, stages):
         shutil.copyfile(path, assets / filename)
         body = body.replace(f'href="{href}"', f'href="sources/{filename}"')
     inspect.write_text(body)
+    shutil.copyfile(PROTOCOL / "arm-reach-study.md", assets / "arm-reach-study.md.txt")
     for name in ("editorial.css", "replay.js", "exhibit_evidence.json"):
         shutil.copyfile(SITE / name, destination / name)
     shutil.copyfile(SITE / "inspect.css", destination / "site.css")

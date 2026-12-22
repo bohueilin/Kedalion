@@ -334,14 +334,34 @@ def test_home_corrections_use_plain_words_and_corrections_keep_the_record():
 
 
 def test_arm_reach_finding_quotes_its_summary_and_keeps_the_limit():
-    summary = (ROOT / "docs/protocols/arm-reach-study.md").read_text()
+    source = ROOT / "docs/protocols/arm-reach-study.md"
+    summary = source.read_text()
     result = summary.split("## Results\n\n", 1)[1].split("\n", 1)[0]
     limit = summary.split("## Limits\n\n", 1)[1].split("\n", 1)[0]
-    reach = _article(_page("findings"), "reach")
+    findings = _page("findings")
+    reach = _article(findings, "reach")
     assert '<p class="kind">Sim-only · Kinematics and geometry</p>' in reach
+    assert (
+        "<h2>The simulation found shared poses for both arms. No full route was confirmed.</h2>"
+        in reach
+    )
     assert re.sub(r'<span class="quantity">(.*?)</span>', r"\1", reach).count(result) == 1
     assert f'<p class="limit">{limit}</p>' in reach
-    assert "the zero does not show that no route exists" in reach
-    assert "No grasp stability, force or load transfer was tested." in reach
-    assert "confirmed 0." in reach and "verified" not in reach
+    for words in (
+        "Zero confirmations leave route feasibility open.",
+        "no forbidden collision at recorded positions",
+        "Clearance between positions remained unresolved.",
+        "No grasp stability, force or load transfer was tested.",
+        "Exact counts over a fixed list of cases.",
+    ):
+        assert words in reach, words
+    for words in ("verified", "can hold", "on a joint limit", "arrangements passed"):
+        assert words not in reach, words
+    assert (EXHIBIT / "sources/arm-reach-study.md.txt").read_bytes() == source.read_bytes()
+    assert "Arm reach study · public summary" in reach
+    assert 'href="sources/arm-reach-study.md.txt"' in reach
+    assert reach.count("Retained locally") == 2
+    placement = _article(findings, "placement")
+    assert "For handover, that placement study checked only the inherited endpoints." in placement
+    assert "has not been searched" not in findings
     assert 'id="reach"' not in _page("index")
