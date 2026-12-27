@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 668" role="img" aria-labelledby="t d">
+<title id="t">The six moves of the handover under study</title>
+<desc id="d">Six drawings seen from above. Each hand has one fixed jaw and one jaw that swings on a hinge. One, carry: the donor hand brings the replica, held by its basket. Two, come in: the receiver hand approaches the handle with its jaw open. Three, close: the receiver's jaw closes on the handle. Four, transfer: both hands hold on while the load passes from donor to receiver. Five, release: the donor's jaw opens. Six, back out: the donor withdraws and the receiver keeps the replica. This is a design schematic, not a result.</desc>
+<defs>
+<g id="replica">
+<path d="M28-7h32v14H28Z" fill="#faf9f4"/>
+<rect x="56" y="-11" width="82" height="22" rx="9" fill="#183332"/>
+<circle r="30" fill="#e9eee5"/>
+<circle r="21" fill="#faf9f4" stroke-width="2"/>
+</g>
+<g id="wrist">
+<path d="M-260-15H-106V15H-260Z" fill="#faf9f4"/>
+<circle cx="-106" r="22" fill="#e9eee5"/>
+<circle cx="-106" r="14" fill="none" stroke-width="1.6"/>
+<circle cx="-106" r="4" fill="#183332"/>
+</g>
+<g id="palm">
+<path d="M-92-10h14v20h-14Z" fill="#faf9f4"/>
+<path d="M-80-52h16V52h-16Z" fill="#e9eee5"/>
+</g>
+<path id="fixed" d="M-64 14H4l10-8V0H-64Z" fill="#faf9f4"/>
+<g id="moving"><path d="M-64-14H4l10 8V0H-64Z" fill="#faf9f4"/><circle cx="-64" cy="-7" r="7.500" fill="#e9eee5"/></g>
+<path id="ghost" d="M-64-14H4l10 8V0H-64Z" fill="none" stroke="#63776e" stroke-width="2" stroke-dasharray="5 5"/>
+<g id="basket-closed"><use href="#wrist"/><use href="#palm"/><use href="#fixed" y="30"/><use href="#moving" y="-30"/></g>
+<g id="basket-open"><use href="#palm"/><use href="#fixed" y="30"/><use href="#moving" transform="translate(0 -30) rotate(-30 -64 -7)"/></g>
+<g id="handle-closed"><use href="#wrist"/><use href="#palm"/><use href="#fixed" y="11"/><use href="#moving" y="-11"/></g>
+<g id="handle-open"><use href="#palm"/><use href="#fixed" y="11"/><use href="#moving" transform="translate(0 -11) rotate(-36 -64 -7)"/></g>
+<path id="go" d="M0-3.500H64V-13L88 0 64 13V3.500H0Z" fill="#924611" stroke="none"/>
+<clipPath id="cell"><rect width="400" height="276" rx="14"/></clipPath>
+<rect id="card" width="400" height="276" rx="14" fill="#faf9f4" stroke="#a6b3a9" stroke-width="2"/>
+</defs>
+
+<rect width="1280" height="668" rx="22" fill="#e9eee5"/>
+
+<g stroke="#183332" stroke-width="3" stroke-linejoin="round">
+
+<g transform="translate(20 20)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="138" y="122"/>
+<use href="#basket-closed" x="138" y="122"/>
+<use href="#handle-open" transform="translate(310 122) scale(-1 1)"/>
+<use href="#go" x="94" y="200"/>
+</g></g>
+
+<g transform="translate(440 20)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="146" y="122"/>
+<use href="#basket-closed" x="146" y="122"/>
+<g transform="translate(268 122) scale(-1 1)"><use href="#wrist"/><use href="#handle-open"/></g>
+<use href="#go" transform="translate(304 200) scale(-1 1)"/>
+</g></g>
+
+<g transform="translate(860 20)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="150" y="122"/>
+<use href="#basket-closed" x="150" y="122"/>
+<g transform="translate(256 122) scale(-1 1)"><use href="#ghost" transform="translate(0 -11) rotate(-36 -64 -7)"/><use href="#handle-closed"/>
+<path d="M27-60A80 80 0 0 1 31-36" fill="none" stroke="#924611" stroke-width="7"/><path d="M19-40 45-34 28-16Z" fill="#924611" stroke="none"/></g>
+</g></g>
+
+<g transform="translate(20 316)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="150" y="122"/>
+<use href="#basket-closed" x="150" y="122"/>
+<use href="#handle-closed" transform="translate(256 122) scale(-1 1)"/>
+<path d="M150 196.500H270V187L294 200 270 213V203.500H150Z" fill="#924611" stroke="none"/>
+</g></g>
+
+<g transform="translate(440 316)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="150" y="122"/>
+<use href="#handle-closed" transform="translate(256 122) scale(-1 1)"/>
+<g transform="translate(150 122)"><use href="#wrist"/><use href="#ghost" y="-30"/><use href="#basket-open"/>
+<path d="M32-36A98 98 0 0 0 27-62" fill="none" stroke="#924611" stroke-width="7"/><path d="M14-58 39-66 20-84Z" fill="#924611" stroke="none"/></g>
+</g></g>
+
+<g transform="translate(860 316)"><use href="#card"/><g clip-path="url(#cell)">
+<use href="#replica" x="158" y="122"/>
+<use href="#handle-closed" transform="translate(264 122) scale(-1 1)"/>
+<use href="#basket-open" x="91" y="122"/>
+<use href="#go" transform="translate(136 200) scale(-1 1)"/>
+</g></g>
+
+</g>
+
+<g fill="#183332" font-family="'Times New Roman','Liberation Serif',Georgia,serif" font-size="40" text-anchor="middle">
+<text x="220" y="278">1. Carry</text>
+<text x="640" y="278">2. Come in</text>
+<text x="1060" y="278">3. Close</text>
+<text x="220" y="574">4. Transfer</text>
+<text x="640" y="574">5. Release</text>
+<text x="1060" y="574">6. Back out</text>
+</g>
+<g fill="#415951" font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="25">
+<text x="40" y="58">Donor</text>
+<text x="400" y="58" text-anchor="end">Receiver</text>
+<text x="156" y="524" fill="#924611" font-weight="600" text-anchor="end">load</text>
+<text x="640" y="643" font-size="28" text-anchor="middle">Seen from above. Design schematic, not a result.</text>
+</g>
+</svg>
