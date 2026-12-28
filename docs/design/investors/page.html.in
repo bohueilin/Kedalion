@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Kedalion · When can the first hand let go?</title>
+<meta name="description" content="Kedalion is a personal robotics lab working on two-arm handover, and on how to tell a real one from one that only looks right. Simulation only so far.">
+<meta property="og:title" content="When can the first hand let go?">
+<meta property="og:description" content="A robotics lab working on two-arm handover, and on the evidence that one really happened. Simulation only so far.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{LIVE}}investors.html">
+<meta property="og:image" content="{{LIVE}}investors-card.png">
+<meta property="og:image:alt" content="Two robot hands hold the same handled basket, under the words: When can the first hand let go?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b2024">
+<link rel="preload" href="fonts/Gloock-Regular.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="investors.css">
+<script src="investors.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="night hero">
+  <div class="wrap mast">
+    <a class="brand" href="{{LIVE}}"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M12 6H6v9L2 18l4 3v9h6M24 6h6v9l4 3-4 3v9h-6"/></svg>Kedalion</a>
+    <p class="state">Simulation only. No arm has been powered.</p>
+  </div>
+  <div class="wrap opening">
+    <h1>When can the first hand let&nbsp;go?</h1>
+    <p class="deck">Two robot arms pass an object. Before one releases, something has to know the other is really holding on. Kedalion is a personal robotics lab working on that moment, and on how to prove it.</p>
+  </div>
+
+  <section class="handover" aria-label="The six moves of a handover">
+    <svg id="scene" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMid slice" role="img" aria-labelledby="scene-t">
+      <title id="scene-t">Two robot hands seen from above. The left hand holds the basket and the right hand holds its handle.</title>
+      <defs>
+        <radialGradient id="warm"><stop offset="0" stop-color="#f3a45c" stop-opacity=".5"/><stop offset="1" stop-color="#f3a45c" stop-opacity="0"/></radialGradient>
+        <g id="arm">
+          <path class="f1" d="M-1400-15H-106V15H-1400Z"/>
+          <path class="hair" d="M-1400-7H-128M-1400 7H-128"/>
+          <circle class="f2" cx="-106" r="24"/><circle class="hair" cx="-106" r="15"/><circle class="pin" cx="-106" r="4"/>
+          <path class="f1" d="M-92-10h14v20h-14Z"/><path class="f2" d="M-80-54h16V54h-16Z"/>
+        </g>
+        <path id="jaw" d="M-64 14H4l10-8V0H-64Z"/>
+        <g id="swing"><path class="f1" d="M-64-14H4l10 8V0H-64Z"/><circle class="f2" cx="-64" cy="-7" r="7"/></g>
+      </defs>
+      <g transform="translate(520 150) scale(1.75)">
+        <g id="all">
+          <circle id="glow-d" cx="-60" r="85" fill="url(#warm)" opacity=".5"/>
+          <circle id="glow-r" cx="170" r="85" fill="url(#warm)" opacity=".5"/>
+          <g id="replica"><path class="f1" d="M28-7h32v14H28Z"/><rect class="handle" x="56" y="-11" width="82" height="22" rx="9"/><circle class="f2" r="30"/><circle class="cup" r="21"/></g>
+          <g id="donor"><use href="#arm"/><use class="f1" href="#jaw" y="30"/><g id="donor-jaw"><use href="#swing" y="-30"/></g></g>
+          <g id="receiver" transform="translate(106 0) scale(-1 1)"><use href="#arm"/><use class="f1" href="#jaw" y="11"/><g id="receiver-jaw"><use href="#swing" y="-11"/></g></g>
+        </g>
+      </g>
+    </svg>
+    <div class="wrap">
+      <div class="scrub" hidden>
+        <button id="play" type="button">Play</button>
+        <input id="time" type="range" min="0" max="6" step="0.01" value="4" aria-label="Move through the handover">
+      </div>
+      <ol class="moves">
+        <li><b>Carry</b><p>The first hand brings the basket. A clear route through all six moves is <em>unresolved</em>.</p></li>
+        <li><b>Come in</b><p>The second hand approaches the handle. Most failed route attempts stopped on a straight approach or exit.</p></li>
+        <li><b>Close</b><p>Its jaw closes. The replay check <em>couldn’t confirm</em> this move, so the route stays open.</p></li>
+        <li class="now"><b>Transfer</b><p>Both hands hold on. They can reach this pose in <em>8 of 16 cases</em>, by geometry. Force and load are untested.</p></li>
+        <li><b>Release</b><p>The first hand lets go. This is the question. Nothing has answered it yet.</p></li>
+        <li><b>Back out</b><p>The first hand leaves and the second keeps the basket. It’s <em>not confirmed</em>, even in simulation.</p></li>
+      </ol>
+      <p class="note">Design schematic, seen from above. The warm light marks which hand carries the load. It is not a result.</p>
+    </div>
+  </section>
+</header>
+
+<main id="main">
+<section class="night ball">
+  <div class="wrap ball-grid">
+    <div class="ball-copy">
+      <h2>A falling ball passed for a handover.</h2>
+      <p>In simulation, a ball slipped past one hand, then the other, and dropped onto a flat surface. Software looked for four signs of a finished job: a grasp, a handover, seating in a dock, and a turn. In 2 of 48 trials it found all four.</p>
+      <p>There was no dock. There was no handle.</p>
+      <p>That is the problem Kedalion works on. A robot can look finished when it isn’t, and the software watching it can agree.</p>
+    </div>
+    <svg class="fall" viewBox="0 0 420 640" role="img" aria-label="Schematic, not to time. A ball passes two hands and lands on a flat surface. Four signs are ticked: grasp and handover at the hands, seating and turn at the surface.">
+      <g class="jaws"><path d="M0 62h118v-20h26v66h-26V88H0M144 46h44v12h-44M144 92h44v12h-44"/><path d="M420 252H302v-20h-26v66h26v-20h118M276 236h-44v12h44M276 282h-44v12h44"/></g>
+      <path class="path" d="M210 20V566"/>
+      <path class="floor" d="M40 590H380"/>
+      <g class="cue c1"><path d="M240 74l8 9 15-19"/><text x="278" y="83">Grasp</text></g>
+      <g class="cue c2"><path d="M30 264l8 9 15-19"/><text x="66" y="273">Handover</text></g>
+      <g class="cue c3"><path d="M258 514l8 9 15-19"/><text x="296" y="523">Seating</text></g>
+      <g class="cue c4"><path d="M258 558l8 9 15-19"/><text x="296" y="567">Turn</text></g>
+      <circle class="ball-dot" cx="210" cy="566" r="23"/>
+    </svg>
+    <div class="ball-counts">
+      <figure>{{BALL_IDEAL}}<figcaption><b>2 of 48</b> showed all four signs, with ideal tracking and every sample read.</figcaption></figure>
+      <figure>{{BALL_FIXED}}<figcaption><b>0 of 48</b> did in the same trials, with a fixed camera.</figcaption></figure>
+      <p class="note">One mark is one simulated trial. The drawing is a schematic. The counts don’t say how often this would happen on a real bench. <a href="{{REPO}}/blob/trace-20261216-local/docs/protocols/continuous-sphere-catch.md">Read the study</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="paper caught">
+  <div class="wrap">
+    <h2>Three more things testing turned up</h2>
+    <article>
+      <div><h3>Policies that could see did worse than holding still</h3>
+      <p>Twelve trained policies used camera images to follow a moving target. All twelve tracked it less closely than an arm that never moved.</p></div>
+      <div class="plot"><figure>{{POLICY}}<figcaption><b>12 of 12</b> lost to holding still</figcaption></figure>
+      <p class="note">Simulation, with generated training data. The same 16 starts for each policy. No grasp was tested. <a href="{{LIVE}}findings.html">Read the finding</a></p></div>
+    </article>
+    <article>
+      <div><h3>After video encoding, the check refused every clean card</h3>
+      <p>A strict image check accepted every clean instruction card from the original pictures. Once they had been through AV1 video, it accepted none.</p></div>
+      <div class="plot"><figure>{{CARD_A}}<figcaption><b>128 of 128</b> accepted before encoding</figcaption></figure>
+      <figure>{{CARD_B}}<figcaption><b>0 of 128</b> accepted after</figcaption></figure>
+      <p class="note">Simulation. One codec and one crop; others need their own test. <a href="{{REPO}}/blob/trace-20261216-local/docs/protocols/codec-card-results.md">Read the study</a></p></div>
+    </article>
+    <article>
+      <div><h3>A frozen picture with a fresh timestamp went unnoticed</h3>
+      <p>After the repair described below, the supervisor caught missing frames at once. When the picture froze but its timestamps kept moving, it never noticed.</p></div>
+      <div class="plot"><figure>{{CAM_A}}<figcaption><b>25 of 25</b> missing frames caught</figcaption></figure>
+      <figure>{{CAM_B}}<figcaption><b>0 of 25</b> frozen pictures with fresh timestamps caught</figcaption></figure>
+      <p class="note">Software stand-ins for the cameras and arms. This doesn’t show how far a real arm would move. <a href="{{REPO}}/blob/trace-20261216-local/docs/protocols/feed-fault-bench.md">Read the study</a></p></div>
+    </article>
+  </div>
+</section>
+
+<section class="paper method">
+  <div class="wrap">
+    <h2>What happens when a check is wrong</h2>
+    <p class="lead">The camera check reacted one step late. Here are the rules, the code and the fix, in public and in order. It all ran on software stand-ins, and the raw records are private.</p>
+    <ol class="repair">
+      <li><b>Write the rules</b><p>What will be tested, and what counts, before the test code exists.</p><a href="{{REPO}}/commit/3b35b65501458b2bb1cd066fe206dad567876f77">See the rules</a></li>
+      <li><b>Run it</b><p>175 cases. They expose a check that is one step late.</p><a href="{{REPO}}/commit/abf5aaa60106a89910edc10b3afe8164e7f87937">See the code that ran it</a></li>
+      <li><b>Write new rules</b><p>What the repair must change, and what it must leave alone.</p><a href="{{REPO}}/commit/390bef3f271e52f93d27f6f7b7b0971b26a1f151">See the new rules</a></li>
+      <li><b>Fix it and run all 175 again</b><p>The old result stays on record beside the new one.</p><a href="{{REPO}}/commit/e6a736c10e5b8ee84c0c606b85ca74b7a1db9eb4">See the fix</a></li>
+    </ol>
+    <figure class="fix">{{FIX}}<figcaption><span><b>50</b> affected cases reacted one step earlier</span><span><b>125</b> measured the same as before</span></figcaption></figure>
+    <p class="after"><a href="{{REPO}}/blob/trace-20261216-local/docs/protocols/feed-fault-bench.md">Read how the late check was found</a>. Mistakes are published too. The <a href="{{LIVE}}corrections.html">corrections page</a> says what was wrong, what changed and what is still open.</p>
+  </div>
+</section>
+
+<section class="paper stands">
+  <div class="wrap">
+    <h2>What’s known, and what isn’t</h2>
+    <table>
+      <caption class="sr">Where each part of the handover stands</caption>
+      <thead class="sr"><tr><th scope="col">Question</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead>
+      <tbody>
+        <tr class="part"><th scope="row">Can both hands reach the basket at once?</th><td>By geometry only</td><td><figure>{{REACH}}</figure>8 of 16 cases passed. No force was tested.</td></tr>
+        <tr class="part"><th scope="row">Is there a clear route through all six moves?</th><td>Unresolved</td><td><figure>{{ROUTE}}</figure>80 attempts gave 4 complete candidates. Three were replayed and none was confirmed. That doesn’t show that no route exists.</td></tr>
+        <tr><th scope="row">Does the grip hold while the load passes?</th><td>Not tested</td><td>Earlier simulations used a ball and fixed jaws, not the basket.</td></tr>
+        <tr><th scope="row">Can a policy learn it from people?</th><td>Not started</td><td>No human demonstration has been admitted for training.</td></tr>
+        <tr><th scope="row">Does it work on real arms?</th><td>Not started</td><td>The roadmap has 44 steps, from backups and first power to evaluation. None has a recorded result.</td></tr>
+      </tbody>
+    </table>
+    <p class="after"><a href="{{REPO}}/blob/trace-20261216-local/docs/protocols/arm-reach-study.md">Read the reach and route study</a>, or <a href="{{LIVE}}roadmap.html">see all 44 steps</a>.</p>
+  </div>
+</section>
+
+<section class="dawn">
+  <div class="wrap bet">
+    <h2>Robot skills are getting easier to show. Knowing whether they worked is still hard.</h2>
+    <div class="cols">
+      <p>Any robot that passes something to another hand, robot or human, has to know when to let go. Kedalion’s bet is that the checking deserves as much engineering as the skill.</p>
+      <p>So the two are kept apart by design. A learned model only proposes a movement. A supervisor checks its limits. A person authorizes each session on real arms. So far this has run only on software stand-ins, and no session has been authorized.</p>
+      <p>The route question comes first, and it’s still open. After that comes weight: does the grip hold while the load passes? Neither study is approved yet. Until there is a recorded result on a real arm, this page will keep saying “simulation only”.</p>
+    </div>
+  </div>
+  <div class="sunrise" aria-hidden="true"><svg viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice"><circle class="sun" cx="600" cy="420" r="250"/><path class="ridge" d="M-600 420V372C-300 352 60 392 330 368S820 330 1080 366 1600 372 1800 352V420Z"/></svg></div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p class="myth">In the myth, the giant Orion is blinded. He lifts young Kedalion onto his shoulders, and Kedalion guides him toward the sunrise.</p>
+    <nav aria-label="Evidence and code">
+      <a href="{{LIVE}}findings.html">Findings</a>
+      <a href="{{LIVE}}inspect.html">Inspect a decision</a>
+      <a href="{{LIVE}}corrections.html">Corrections</a>
+      <a href="{{REPO}}">Code on GitHub</a>
+    </nav>
+    <p class="small">A personal lab. The code is open under <span class="keep">Apache-2.0</span>. Some raw records and programs are kept private; the public site lists their digests. Nothing here is permission to deploy.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -7,6 +7,7 @@ import shutil
 from html import escape
 from pathlib import Path
 
+import build_investor_page
 from exhibit_copy import (
     CORRECTIONS,
     DECISIONS,
@@ -895,6 +896,7 @@ def build(destination, generate, study, queue, stages):
     }
     for route, content in pages.items():
         (destination / f"{route}.html").write_text(page(route, content))
+    build_investor_page.build(destination)
     files = sorted(p for p in destination.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     (destination / "SHA256SUMS").write_text(
         "".join(f"{digest(p)}  {p.relative_to(destination)}\n" for p in files)

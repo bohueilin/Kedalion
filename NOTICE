@@ -14,6 +14,8 @@ upstream publishes (design proposal v0.2, section 4.2; Master PRD prompt v1.1, L
 - SO-ARM100 and SO-ARM101 (TheRobotStudio), Apache-2.0: the arm design the lab builds on.
 - Hermes (github.com/bohueilin/Hermes), Apache-2.0: evidence rules adapted by specification,
   listed in docs/contracts/CONTRACT_PARITY.md.
+- Gloock and Instrument Sans typefaces, SIL Open Font License 1.1: subset fonts for the
+  investor page, with their licenses under docs/design/investors/fonts/.
 - Universal Manipulation Interface (Chi et al. 2024), MIT: the Phase-2 capture method; no UMI
   code is included.
 
