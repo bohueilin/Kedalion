@@ -1,10 +1,21 @@
 """Fixtures: hardware-free stand-ins for lerobot's robot, bus and camera surfaces."""
 
+from types import SimpleNamespace
+
 import pytest
 
+from kedalion.bringup import storage
 from kedalion.bringup.policy_link import Delivery
 from kedalion.sim.fake_devices import FakeBimanual
 from kedalion.sim.fake_devices import FakeBus as FakeBus
+
+
+@pytest.fixture(autouse=True)
+def ample_disk(monkeypatch):
+    """Report 1 TB free, so results never depend on the disk of the computer running the tests.
+
+    Tests of the capture-space refusal set their own figure over this one."""
+    monkeypatch.setattr(storage.shutil, "disk_usage", lambda _: SimpleNamespace(free=10**12))
 
 
 class StepClock:

@@ -30,7 +30,8 @@ def test_frozen_requires_measured_values(tmp_path):
     assert load_recording_config(path).measured_bytes_per_episode == 31_457_280
 
 
-def test_free_gb_is_positive(tmp_path):
+def test_free_gb_is_positive(tmp_path, monkeypatch):
+    monkeypatch.undo()  # drop the ample_disk fixture and read the real disk
     assert free_gb(tmp_path) > 0
 
 
