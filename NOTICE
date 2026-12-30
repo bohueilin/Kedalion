@@ -12,10 +12,11 @@ upstream publishes (design proposal v0.2, section 4.2; Master PRD prompt v1.1, L
 - MuJoCo Menagerie model robotstudio_so101 (Google DeepMind), Apache-2.0: vendored with its
   own LICENSE under third_party/menagerie/robotstudio_so101/ by the simulation tasks.
 - SO-ARM100 and SO-ARM101 (TheRobotStudio), Apache-2.0: the arm design the lab builds on.
+  The hands drawn on the website follow the SO-ARM101 gripper.
 - Hermes (github.com/bohueilin/Hermes), Apache-2.0: evidence rules adapted by specification,
   listed in docs/contracts/CONTRACT_PARITY.md.
-- Gloock and Instrument Sans typefaces, SIL Open Font License 1.1: subset fonts for the
-  investor page, with their licenses under docs/design/investors/fonts/.
+- National Park typeface (The National Park Project Authors), SIL Open Font License 1.1: the
+  website's fonts, with their license under docs/design/prototype/fonts/.
 - Universal Manipulation Interface (Chi et al. 2024), MIT: the Phase-2 capture method; no UMI
   code is included.
 

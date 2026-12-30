@@ -36,10 +36,10 @@ Run separate sessions with one newcomer and one technical analyst. Start each re
 
 | Page | Unaided reader task | Observation |
 | --- | --- | --- |
-| Overview | Describe the research question and say whether anything has been powered. | not observed |
-| Rig & task | Find the handover criteria and describe the physical result cells. | not observed |
+| Home | Describe the research question and say whether anything has been powered. | not observed |
+| Bench | Find the handover criteria and describe the physical result cells. | not observed |
 | How it works | Follow a proposal to the issued command and distinguish HOLD from release. | not observed |
 | Findings | Choose a failed comparison and identify its independent unit, scope and source. | not observed |
 | Corrections | Explain one correction and identify which observation changed. | not observed |
 | Roadmap | Find the first open step and the receipt needed to close it. | not observed |
-| Trust | Explain what the digest establishes and who can authorize a session. | not observed |
+| Evidence | Explain what the digest establishes and who can authorize a session. | not observed |

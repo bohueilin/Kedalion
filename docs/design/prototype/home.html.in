@@ -1,0 +1,95 @@
+<section class="scene hero" aria-labelledby="question">
+<div class="pin">
+<canvas class="full" data-draw="call" role="img" aria-label="Drawing, seen from the front. The first robot hand holds a metal basket with a red handle. The second hand looks as if it has closed on the handle."></canvas>
+<div class="say"><h1 id="question">When can the first hand let&nbsp;go?</h1></div>
+<noscript class="plain"><div class="stills">
+<figure><img src="stills/front.jpg" width="1200" height="640" alt="Drawing from the front. The second hand looks as if it has closed on the basket’s red handle."><figcaption>From the front, it looks like a grip.</figcaption></figure>
+<figure><img src="stills/side.jpg" width="1200" height="640" alt="Drawing from the side. The second hand has closed in the air behind the handle. The basket has fallen on the table."><figcaption>From the side, it closed on air.</figcaption></figure>
+</div></noscript>
+<div class="foot">
+<p id="deck" class="deck">Two robot arms are passing the handled basket from an espresso machine. <span class="needs-js">You have one camera and one button.</span></p>
+<div class="controls needs-js">
+<button id="go" type="button">Let go</button>
+<label id="turn" class="turn" hidden><span>Front</span><input id="view" type="range" min="0" max="1" step="0.01" value="0" autocomplete="off" aria-label="Walk the camera from the front to the side"><span>Side</span></label>
+</div>
+<p class="state">This is a drawing, not a result. No arm has been powered.</p>
+</div>
+</div>
+</section>
+
+<section class="what wrap" id="plan">
+<h2>A robot can look done when it isn’t, and the software watching it can agree.</h2>
+<div class="stack">
+<p>I’m <span class="whole">Bo-Huei Lin</span>, and Kedalion is my one-person robotics lab. The plan: one small robot arm picks up a 3D-printed copy of the handled basket from an espresso machine and passes it to a second arm. The second arm fits it into a dock and turns it.</p>
+<p>Any robot that passes something to another hand, robot or human, has to know when to let go. Here are three things that went wrong, all in simulation or in software tests.</p>
+</div>
+</section>
+
+{{BALL}}
+<section class="scene count" aria-labelledby="count-title">
+<canvas class="full" data-draw="count" aria-hidden="true"></canvas>
+<div class="say">
+<h2 id="count-title"><span class="huge">{{BALL_HITS}} of {{BALL_TRIALS}}</span> <span>trials showed all four signs</span></h2>
+<p>Both had a camera assumed to follow the ball perfectly, software that read every step, and no friction at the second hand. With normal friction that hand did hold the ball, and none of those {{BALL_GRIPPY}} trials showed all four.</p>
+<p>A fixed camera never found all four. With either camera, the software took a falling ball for a handover in <span class="quantity">{{BALL_MISTAKEN}}</span> trials without friction.</p>
+<p class="limit">The falling ball is a drawing. In the simulation the jaws never moved, and both trials with all four signs came from one layout. One simulation can’t say how often this would happen on real arms.</p>
+<p class="more"><a href="findings.html#ball">Read the ball test</a></p>
+</div>
+</section>
+
+<section class="scene cams wrap" id="cameras" aria-labelledby="cameras-title">
+<h2 id="cameras-title">A frozen camera still looked live</h2>
+<div class="needs-js">
+<p class="ask" id="ask" aria-live="polite">Two cameras are watching. One has frozen, but both clocks still run. My software decides by the clocks alone, so they’re all you get. Which camera froze? Press it.</p>
+<div class="feeds" id="feeds">
+<button type="button" aria-label="First camera"><canvas></canvas><span class="clock" aria-hidden="true">12:04:07.400</span><span class="mark"></span></button>
+<button type="button" aria-label="Second camera"><canvas></canvas><span class="clock" aria-hidden="true">12:04:07.400</span><span class="mark"></span></button>
+</div>
+<button class="quiet" id="pause" type="button">Pause</button>
+</div>
+<div class="cols">
+<p>When the scene is moving, a person can tell by looking. My software can’t: it goes by how old the newest timestamp is. After a repair, it ordered a stop at once when a picture went missing, in <b>{{MISSING}}</b> cases. When the picture froze but its timestamps kept moving, it ordered a stop in <b>{{FROZEN}}</b>.</p>
+<div><p class="limit">There were no real cameras or arms in these tests, so they can’t say how far a real arm would move before it stopped.</p>
+<p class="more"><a href="findings.html#faults">Read the camera test</a></p></div>
+</div>
+</section>
+
+<section class="still wrap" id="policies" aria-labelledby="policies-title">
+<h2 id="policies-title">Twelve trained models lost to an arm that stood still</h2>
+<p>When two hands hold one thing, they have to move together. So each model had to follow a moving target.</p>
+{{RULER}}
+<div class="cols">
+<p>Each model (roboticists say policy) worked from simulated camera images. All <b>{{POLICIES}}</b> stayed farther from the target, on average, than an arm that never moved. A program that was given the exact geometry stayed about 4&nbsp;mm away, so the target could be followed.</p>
+<div><p class="limit">Simulation, with generated training data and the same {{STARTS}} starts for each model. No grasp was tested.</p>
+<p class="more"><a href="findings.html#act">Read about the twelve</a></p></div>
+</div>
+</section>
+
+<section class="two wrap">
+<div><h2>When I’m wrong, it stays on the site</h2>
+<p>My camera check reacted one step late. I wrote the test down before I ran it, and its {{CASES}} cases showed the fault. Before the fix I wrote down what should change. Then I ran all {{CASES}} again: <b>{{CHANGED}} changed</b> as intended and <b>{{SAME}} stayed the same</b>.</p>
+{{CELLS}}
+<p class="limit">Each hole is one case. The filled ones changed.</p>
+<p class="more"><a href="corrections.html#camera">Read this one</a><a href="corrections.html">Read the corrections</a></p></div>
+<div><h2>Nothing has been powered yet. This is the cheapest time to tell me I’m wrong.</h2>
+<p>On the bench there are {{STEPS}} steps, from a backup to a first powered arm to a scored test. Each one needs a recorded result, and none is done.</p>
+{{LAMPS}}
+<p>In simulation, the next study asks about weight: does the grip hold while the load passes? It hasn’t been approved or run.</p>
+<p><b>What would you check before the first power-up?</b></p>
+<p class="more"><a href="#talk" data-about="What would you check before the first power-up?">Tell me</a><a href="roadmap.html">See all {{STEPS}} steps</a></p></div>
+</section>
+
+<section class="scene unknown wrap" id="open" aria-labelledby="open-title">
+<h2 id="open-title">Three things I don’t know yet</h2>
+<ol>
+<li><h3>How does a gripper know it’s holding something, and hasn’t just slowed its fall?</h3>
+<div><p>My sign asked for force on both pads and less drop than free fall. A ball that fell more than a meter in half a second passed it. On the bench, I plan to measure motor current while each object is gripped.</p>
+<p class="more"><a href="#talk" data-about="How does a gripper know it’s holding something, and hasn’t just slowed its fall?">Tell me yours</a><a href="findings.html#ball">See how it was fooled</a></p></div></li>
+<li><h3>What goes wrong first when you power up SO-ARM101 arms?</h3>
+<div><p>My plan is four small arms on a tabletop: a person moves two, and the other two copy them. Nothing has been powered.</p>
+<p class="more"><a href="#talk" data-about="What goes wrong first when you power up SO-ARM101 arms?">Tell me yours</a><a href="rig.html">See the bench</a></p></div></li>
+<li><h3>What would convince you that a handover happened?</h3>
+<div><p>With perfect tracking, a falling ball showed all four of my signs in <span class="quantity">{{BALL_HITS}} of {{BALL_TRIALS}}</span> simulated trials. On the bench, people will judge the video.</p>
+<p class="more"><a href="#talk" data-about="What would convince you that a handover happened?">Tell me yours</a><a href="rig.html#milestones">See what counts</a></p></div></li>
+</ol>
+</section>

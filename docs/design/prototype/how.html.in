@@ -1,0 +1,45 @@
+<section class="theatre" aria-labelledby="moves-title">
+<div class="say"><canvas class="full" data-draw="moves" role="img" aria-label="Drawing of two robot hands passing a handled basket. It follows the slider below."></canvas>
+<h1 id="moves-title">{{TITLE}}</h1><p class="deck">{{DECK}} <span class="needs-js">Move the slider to walk through them.</span></p></div>
+<noscript class="plain"><img src="stills/moves.jpg" width="1440" height="600" alt="Drawing. The first hand has opened and is letting go of the basket. The second hand holds it by its handle."></noscript>
+<div class="scrub needs-js"><button id="play" type="button">Play</button><input id="time" type="range" min="0" max="6" step="0.01" value="4.5" autocomplete="off" aria-label="Move through the handover"></div>
+<h2 class="sr">The six moves</h2>
+<ol class="moves" id="moves">
+<li><h3>Carry</h3><p>The first hand brings the basket. No route through all six moves is confirmed.</p></li>
+<li><h3>Come in</h3><p>The second hand approaches the handle. Most failed route attempts stopped on a straight approach or exit.</p></li>
+<li><h3>Close</h3><p>Its jaw closes. The replay check couldn’t confirm this move.</p></li>
+<li><h3>Transfer</h3><p>Both hands hold on. In simulation, {{REACHED}} cases passed a grip check, all at the tips of the jaws, and the arms could reach all eight. Force and load are&nbsp;untested.</p></li>
+<li><h3>Release</h3><p>The first hand lets go. This is the question. None of my tests has answered it yet.</p></li>
+<li><h3>Back out</h3><p>The first hand leaves and the second keeps the basket. It’s not confirmed, even in simulation.</p></li>
+</ol>
+<p class="state wrap">A drawing, not a result. No arm has been powered.</p>
+</section>
+
+<section class="block" id="control">
+<h2>The model never moves the arm itself</h2>
+<div class="gate">
+<div><h3>A model proposes</h3><p>A trained model suggests a short run of movements. That is all it can do.</p></div><i></i>
+<div><h3>The supervisor checks</h3><p>It compares each movement with the joint limits, the step limits and a virtual cage. The cage sets how close the arms may come to the table and to each other. A movement that is merely too big is cut to the limit and sent. Only the supervisor can send a movement to the arms.</p></div><i class="fork"></i>
+<div class="out"><p><b>Inside the limits</b><br>The movement is sent.</p><p><b>Outside the cage or the joint limits</b><br>The movement is refused.</p></div>
+</div>
+<div class="cols after"><p>By design this happens {{CLOCK}} times a second, in soft real-time: that rate is a target, not a promise. On each step the supervisor reads the sensors, checks that they are current, picks a target and records what it sent. The model runs separately from this clock.</p>
+<div><p class="limit">So far this has run only on software <span class="whole">stand-ins</span> for the model, the arms and the cameras.</p><p class="more"><a href="inspect.html#queue">Follow one decision through it</a></p></div></div>
+{{CONTROL_SOURCE}}
+</section>
+
+<section class="block split" id="authority">
+<div class="stack"><h2>Five rules for all of it</h2><p>The last one matters most. Being able to do something isn’t permission to do it.</p><p class="more"><a href="trust.html#authorize">What I check before a robot may run</a></p></div>
+<div>{{PRINCIPLES}}</div>
+</section>
+
+<section class="block" id="stops">
+<h2>Three ways to stop</h2>
+<ul class="stops">{{STOPS}}</ul>
+<p class="limit after">These are drawings of what is planned, not of a test. Step 27 of the roadmap cuts the power on purpose, over a padded table, to see what drops.</p>
+{{STOP_SOURCE}}
+</section>
+
+<section class="block split" id="modes">
+<div class="stack"><h2>Three ways to run</h2><p>The plan is to record people doing the task, then train ACT, a model that predicts a short run of movements at a time, using LeRobot. None of this has started on real arms.</p></div>
+<div>{{MODES}}</div>
+</section>

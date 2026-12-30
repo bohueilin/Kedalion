@@ -1,138 +1,86 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy"
- content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Bench · Kedalion</title><link rel="stylesheet" href="editorial.css">
-</head><body><a class="skip" href="#main">Skip to content</a>
-<header><div class="band"><div class="wrap" role="group" aria-label="Project status">
-<span>Sim-only</span><i></i><span>No arm powered</span><i></i>
-<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and restore">Step 1 open<b> · Backup and restore</b></a>
-</div></div><div class="wrap mast">
-<a class="brand" href="index.html" aria-label="Kedalion home">
-<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor"
- stroke-width="3.2" stroke-linecap="square"><path d="M2 18h5V8h6M7 18v10h6M34 18h-5V8h-6M29 18v10h-6"/></svg>Kedalion</a>
-<nav class="desktop" aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html" aria-current="page">Bench</a><a href="how.html">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a><a href="inspect.html">Inspect</a></nav>
-<a class="mobile" href="inspect.html">Inspect</a>
-<details class="menu"><summary>Menu</summary><nav aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html" aria-current="page">Bench</a><a href="how.html">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a></nav></details>
-</div></header>
-<main id="main" tabindex="-1"><div class="opening">
-<h1>Which arms do the work?</h1><p class="deck">A person would guide two leaders, and two followers would copy their movements.</p></div><figure class="plate" aria-labelledby="design-label" aria-description="A person would guide two leader arms, shown separately. The donor and receiver followers face a portafilter replica. Each follower has a wrist camera. An overhead camera looks down. The empty dock has a seating mark. This is a plan. Parts shown at different scales.">
-<div class="label" id="design-label">Design schematic</div><svg data-layout="wide" viewBox="0 0 1200 464" aria-hidden="true">
-<defs><g id="wide-leader"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/></g><path d="M165-185l45 24-8 15-44-24Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/></g><g id="wide-follower"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/><path class="detail" d="M18 -13.5H126.85"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/><path class="detail" d="M18 -11.5H127.34"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/><path class="detail" d="M18 -8.5H119.93"/></g><path d="M157-167l36 23h17v-24l-39-20Z" fill="var(--wash)"/>
-<path d="M192-170v-9m11 9v-9M183-201h28v22h-28Z"/>
-<circle cx="197" cy="-190" r="7" fill="currentColor"/>
-<circle cx="199" cy="-192" r="2" stroke="none"/>
-<path d="M207-165l16-12h32v9h-26l-12 9h-10Zm0 18 16 12h32v-9h-26l-12-9h-10Z"/>
-<path d="M198-168h14v24h-14Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle class="detail" cx="0" cy="-56" r="20"/><circle cx="0" cy="-56" r="3.5" fill="currentColor"/><path class="detail" d="M-3 -79h6M-3 -33h6"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle class="detail" cx="-55" cy="-190" r="16"/><circle cx="-55" cy="-190" r="3.5" fill="currentColor"/><path class="detail" d="M-58 -209h6M-58 -171h6"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle class="detail" cx="65" cy="-272" r="15"/><circle cx="65" cy="-272" r="3.5" fill="currentColor"/><path class="detail" d="M62 -290h6M62 -254h6"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/><circle class="detail" cx="165" cy="-177" r="10"/><circle cx="165" cy="-177" r="3.5" fill="currentColor"/><path class="detail" d="M162 -190h6M162 -164h6"/></g></defs><path d="M0 368H1200M194 82V353M1006 82V353" fill="none" stroke="var(--rule)" stroke-dasharray="3 6"/>
-<g stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" fill="var(--paper)">
-<g transform="translate(0 0) scale(1 1)">
-<use href="#wide-follower" transform="translate(300 367) scale(1)"/>
-<use class="leader" href="#wide-leader" transform="translate(68 367) scale(0.412)"/>
-</g><g transform="translate(1200 0) scale(-1 1)">
-<use href="#wide-follower" transform="translate(300 367) scale(1)"/>
-<use class="leader" href="#wide-leader" transform="translate(68 367) scale(0.412)"/>
-</g>
-<g transform="translate(600 74) scale(1)">
-<path d="M-25-13h50v26h-50Z" fill="var(--wash)"/><path d="M-11 13h22v9h-22Z"/>
-<circle r="7"/><circle r="3" fill="currentColor"/>
-<path d="M-12 26l-22 31m46-31 22 31" fill="none" stroke="var(--drawing)" stroke-width="1.4"/>
-</g>
-<g transform="translate(585 211) scale(1)">
-<path d="M12-5h24v6H12Z"/><path d="M28-8h25v12H28Z" fill="currentColor"/>
-<path d="M-19-7l6 22q13 7 26 0l6-22Z" fill="var(--wash)"/>
-<ellipse cy="-8" rx="20" ry="7"/><ellipse cy="-8" rx="15" ry="3" stroke-width="1.25"/>
-</g>
-<g transform="translate(600 354) scale(1)">
-<path d="M-47 0v7a47 11 0 0 0 94 0V0" fill="var(--wash)"/>
-<ellipse rx="47" ry="12"/><ellipse rx="36" ry="7"/>
-<path d="M0-28V-10m-8-17 5 16m11-16-5 16" stroke-width="1.6"/>
-</g></g><circle cx="300" cy="401" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="300" y="401" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="16">1</text><circle cx="82" cy="401" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="82" y="401" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">3</text><path d="M470 89V154L497 166" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="497" cy="166" r="2.3" fill="var(--drawing)"/><circle cx="470" cy="72" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="470" y="72" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="900" cy="401" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="900" y="401" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="16">2</text><circle cx="1118" cy="401" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="1118" y="401" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">4</text><path d="M730 89V154L703 166" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="703" cy="166" r="2.3" fill="var(--drawing)"/><circle cx="730" cy="72" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="730" y="72" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="600" cy="30" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="600" y="30" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="585" cy="264" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="585" y="264" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">6</text><circle cx="600" cy="411" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="600" y="411" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">7</text></svg><svg data-layout="tablet" viewBox="0 0 704 328" aria-hidden="true">
-<defs><g id="tablet-leader"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/></g><path d="M165-185l45 24-8 15-44-24Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/></g><g id="tablet-follower"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/><path class="detail" d="M18 -13.5H126.85"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/><path class="detail" d="M18 -11.5H127.34"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/><path class="detail" d="M18 -8.5H119.93"/></g><path d="M157-167l36 23h17v-24l-39-20Z" fill="var(--wash)"/>
-<path d="M192-170v-9m11 9v-9M183-201h28v22h-28Z"/>
-<circle cx="197" cy="-190" r="7" fill="currentColor"/>
-<circle cx="199" cy="-192" r="2" stroke="none"/>
-<path d="M207-165l16-12h32v9h-26l-12 9h-10Zm0 18 16 12h32v-9h-26l-12-9h-10Z"/>
-<path d="M198-168h14v24h-14Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle class="detail" cx="0" cy="-56" r="20"/><circle cx="0" cy="-56" r="3.5" fill="currentColor"/><path class="detail" d="M-3 -79h6M-3 -33h6"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle class="detail" cx="-55" cy="-190" r="16"/><circle cx="-55" cy="-190" r="3.5" fill="currentColor"/><path class="detail" d="M-58 -209h6M-58 -171h6"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle class="detail" cx="65" cy="-272" r="15"/><circle cx="65" cy="-272" r="3.5" fill="currentColor"/><path class="detail" d="M62 -290h6M62 -254h6"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/><circle class="detail" cx="165" cy="-177" r="10"/><circle cx="165" cy="-177" r="3.5" fill="currentColor"/><path class="detail" d="M162 -190h6M162 -164h6"/></g></defs><path d="M0 251H704M129 82V236M575 82V236" fill="none" stroke="var(--rule)" stroke-dasharray="3 6"/>
-<g stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" fill="var(--paper)">
-<g transform="translate(0 0) scale(1 1)">
-<use href="#tablet-follower" transform="translate(195 250) scale(0.515)"/>
-<use class="leader" href="#tablet-leader" transform="translate(44 250) scale(0.276)"/>
-</g><g transform="translate(704 0) scale(-1 1)">
-<use href="#tablet-follower" transform="translate(195 250) scale(0.515)"/>
-<use class="leader" href="#tablet-leader" transform="translate(44 250) scale(0.276)"/>
-</g>
-<g transform="translate(352 52) scale(0.65)">
-<path d="M-25-13h50v26h-50Z" fill="var(--wash)"/><path d="M-11 13h22v9h-22Z"/>
-<circle r="7"/><circle r="3" fill="currentColor"/>
-<path d="M-12 26l-22 31m46-31 22 31" fill="none" stroke="var(--drawing)" stroke-width="1.4"/>
-</g>
-<g transform="translate(345 170) scale(0.515)">
-<path d="M12-5h24v6H12Z"/><path d="M28-8h25v12H28Z" fill="currentColor"/>
-<path d="M-19-7l6 22q13 7 26 0l6-22Z" fill="var(--wash)"/>
-<ellipse cy="-8" rx="20" ry="7"/><ellipse cy="-8" rx="15" ry="3" stroke-width="1.25"/>
-</g>
-<g transform="translate(352 247) scale(0.6)">
-<path d="M-47 0v7a47 11 0 0 0 94 0V0" fill="var(--wash)"/>
-<ellipse rx="47" ry="12"/><ellipse rx="36" ry="7"/>
-<path d="M0-28V-10m-8-17 5 16m11-16-5 16" stroke-width="1.6"/>
-</g></g><circle cx="195" cy="278" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="195" y="278" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="16">1</text><circle cx="44" cy="278" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="44" y="278" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">3</text><path d="M265 65V134L296 146" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="296" cy="146" r="2.3" fill="var(--drawing)"/><circle cx="265" cy="48" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="265" y="48" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="509" cy="278" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="509" y="278" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="16">2</text><circle cx="660" cy="278" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="660" y="278" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">4</text><path d="M439 65V134L408 146" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="408" cy="146" r="2.3" fill="var(--drawing)"/><circle cx="439" cy="48" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="439" y="48" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="352" cy="18" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="352" y="18" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">5</text><circle cx="345" cy="197" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="345" y="197" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">6</text><circle cx="352" cy="283" r="15" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="352" y="283" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="16">7</text></svg><svg data-layout="phone" viewBox="0 0 320 423" aria-hidden="true">
-<defs><g id="phone-leader"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/></g><path d="M165-185l45 24-8 15-44-24Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/></g><g id="phone-follower"><path d="M-43 0v-10h11v-23l16-15h32l16 15v23h11V0Z" fill="var(--wash)"/><path class="detail" d="M-32-10h64M-32-18h64"/><g transform="translate(0 -56) rotate(-112.32)"><rect y="-19.5" width="144.85" height="39"/><path class="detail" d="M18 -13.5H126.85"/></g><g transform="translate(-55 -190) rotate(-34.35)"><rect y="-17.5" width="145.34" height="35"/><path class="detail" d="M18 -11.5H127.34"/></g><g transform="translate(65 -272) rotate(43.53)"><rect y="-14.5" width="137.93" height="29"/><path class="detail" d="M18 -8.5H119.93"/></g><path d="M157-167l36 23h17v-24l-39-20Z" fill="var(--wash)"/>
-<path d="M192-170v-9m11 9v-9M183-201h28v22h-28Z"/>
-<circle cx="197" cy="-190" r="7" fill="currentColor"/>
-<circle cx="199" cy="-192" r="2" stroke="none"/>
-<path d="M207-165l16-12h32v9h-26l-12 9h-10Zm0 18 16 12h32v-9h-26l-12-9h-10Z"/>
-<path d="M198-168h14v24h-14Z" fill="var(--wash)"/><circle cx="0" cy="-56" r="26" fill="var(--wash)"/><circle class="detail" cx="0" cy="-56" r="20"/><circle cx="0" cy="-56" r="3.5" fill="currentColor"/><circle cx="-55" cy="-190" r="22" fill="var(--wash)"/><circle class="detail" cx="-55" cy="-190" r="16"/><circle cx="-55" cy="-190" r="3.5" fill="currentColor"/><circle cx="65" cy="-272" r="21" fill="var(--wash)"/><circle class="detail" cx="65" cy="-272" r="15"/><circle cx="65" cy="-272" r="3.5" fill="currentColor"/><circle cx="165" cy="-177" r="16" fill="var(--wash)"/><circle class="detail" cx="165" cy="-177" r="10"/><circle cx="165" cy="-177" r="3.5" fill="currentColor"/></g></defs><path d="M0 209H320M0 374H100M220 374H320" fill="none" stroke="var(--rule)" stroke-dasharray="3 6"/>
-<g stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" fill="var(--paper)">
-<g transform="translate(0 0) scale(1 1)">
-<use href="#phone-follower" transform="translate(37 208) scale(0.41)"/>
-<use class="leader" href="#phone-leader" transform="translate(39 373) scale(0.265)"/>
-</g><g transform="translate(320 0) scale(-1 1)">
-<use href="#phone-follower" transform="translate(37 208) scale(0.41)"/>
-<use class="leader" href="#phone-leader" transform="translate(39 373) scale(0.265)"/>
-</g>
-<g transform="translate(160 40) scale(0.65)">
-<path d="M-25-13h50v26h-50Z" fill="var(--wash)"/><path d="M-11 13h22v9h-22Z"/>
-<circle r="7"/><circle r="3" fill="currentColor"/>
-<path d="M-12 26l-22 31m46-31 22 31" fill="none" stroke="var(--drawing)" stroke-width="1.4"/>
-</g>
-<g transform="translate(154 143) scale(0.41)">
-<path d="M12-5h24v6H12Z"/><path d="M28-8h25v12H28Z" fill="currentColor"/>
-<path d="M-19-7l6 22q13 7 26 0l6-22Z" fill="var(--wash)"/>
-<ellipse cy="-8" rx="20" ry="7"/><ellipse cy="-8" rx="15" ry="3" stroke-width="1.25"/>
-</g>
-<g transform="translate(160 335) scale(0.6)">
-<path d="M-47 0v7a47 11 0 0 0 94 0V0" fill="var(--wash)"/>
-<ellipse rx="47" ry="12"/><ellipse rx="36" ry="7"/>
-<path d="M0-28V-10m-8-17 5 16m11-16-5 16" stroke-width="1.6"/>
-</g></g><circle cx="37" cy="242" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="37" y="242" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="13">1</text><circle cx="39" cy="399" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="39" y="399" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">3</text><path d="M104 86V114L118 126" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="118" cy="126" r="2.3" fill="var(--drawing)"/><circle cx="104" cy="69" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="104" y="69" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">5</text><circle cx="283" cy="242" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="283" y="242" text-anchor="middle" dominant-baseline="central" font-weight="600" font-size="13">2</text><circle cx="281" cy="399" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="281" y="399" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">4</text><path d="M216 86V114L202 126" stroke="var(--drawing)" fill="none" stroke-width="1.2"/><circle cx="202" cy="126" r="2.3" fill="var(--drawing)"/><circle cx="216" cy="69" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="216" y="69" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">5</text><circle cx="160" cy="14" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="160" y="14" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">5</text><circle cx="154" cy="174" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="154" y="174" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">6</text><circle cx="160" cy="371" r="12" stroke="currentColor" fill="var(--paper)" stroke-width="1.5"/><text x="160" y="371" text-anchor="middle" dominant-baseline="central" font-weight="500" font-size="13">7</text></svg>
-<figcaption>Parts shown at different scales.</figcaption></figure>
-<ol class="key"><li><b>1</b><div>Donor follower<span>Would pass the replica.</span></div></li><li><b>2</b><div>Receiver follower<span>Would take it and turn it in the dock.</span></div></li><li><b>3</b><div>Donor leader<span>A person would guide the donor.</span></div></li><li><b>4</b><div>Receiver leader<span>A person would guide the receiver.</span></div></li><li><b>5</b><div>Camera views<span>One overhead and one on each follower wrist.</span></div></li><li><b>6</b><div>Portafilter replica<span>A printed basket with a handle, at most 120 g.</span></div></li><li><b>7</b><div>Dock<span>Seat within ±15° of the mark, then turn past it.</span></div></li></ol>
-<section class="block" id="milestones"><h2>The physical task</h2>
-<p>A portafilter is the handled basket of an espresso machine.</p>
-<p>Planned replica mass · at most 120 g</p>
-<p>All milestones must occur in the same timed attempt.</p>
-<ol class="goals"><li class="cell"><h3>Grasp the replica</h3><span class="blank"></span>
-<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
-<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li><li class="cell"><h3>Pass it to the receiver</h3><span class="blank"></span>
-<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
-<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li><li class="cell"><h3>Seat it within ±15° of the mark</h3><span class="blank"></span>
-<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
-<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li><li class="cell"><h3>Turn it past the mark</h3><span class="blank"></span>
-<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
-<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li></ol>
-<details class="source"><summary>Source and method</summary><div class="record"><b>Task rubric</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">57fb027ca2c0…80db</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>57fb027ca2c0d9ac37300aab0c322269f783d3b9ac85c742db7e962b3ac680db</code></details></div></details></section>
-<section class="block"><h2>Planned rig</h2>
-<p>SO-ARM101 leader–follower pairs will share a tabletop. Each leader will capture the demonstrator’s motion. The donor follower will carry the replica to the receiver, which will seat and rotate it at the marked dock.</p>
-<table><caption>What is planned for the bench?</caption>
-<thead><tr><th scope="col">Design intent · From documentation or the model</th><th scope="col">Source</th></tr></thead>
-<tbody><tr><th scope="row">Two SO-ARM101 leader–follower pairs</th><td>Project description</td></tr>
-<tr><th scope="row">Six STS3215 servos per arm</th><td>Bench design · Arm</td></tr>
-<tr><th scope="row">413 mm from the shoulder-lift axis to the gripper frame · Model upper bound</th><td>Bench design · Reach</td></tr>
-<tr><th scope="row">30 Hz · Soft real-time</th><td>Control architecture</td></tr></tbody></table>
-<p class="limit">No dimensions have been measured on a built arm.</p>
-<details class="source"><summary>Source and method</summary><div class="record"><b>Project description</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">585139ad5745…24c0</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>585139ad5745664540f97232eed74fe11275a3bdd50df017f7151b747c0d24c0</code></details></div><div class="record"><b>Planned bench design</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">e0efb7bd4e71…94fb</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></div></details>
-<a href="how.html">Who controls the followers?</a></section></main>
-<footer><p>Kedalion · Local exhibit · No physical result · Simulation, fake-device, host-measured and software-test evidence</p>
-<nav aria-label="References"><a href="trust.html#check">How to check the evidence</a>
-<a href="SHA256SUMS">Build inventory</a><a href="corrections.html#lab-log">Lab log</a>
-<a href="trust.html#credits">Credits</a></nav></footer></body></html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-g2+TD6R0CIth/mcxOnrVBH9OXEfGvW/x9ehR7zRw2pY='; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>The planned bench · Kedalion</title><meta name="description" content="A person will guide two leader arms. Two follower arms will copy them, and pass the basket across.">
+<meta property="og:title" content="The bench, as planned"><meta property="og:type" content="website">
+<meta property="og:description" content="A person will guide two leader arms. Two follower arms will copy them, and pass the basket across.">
+<meta property="og:url" content="https://bohueilin.github.io/Kedalion/rig.html"><link rel="canonical" href="https://bohueilin.github.io/Kedalion/rig.html">
+<meta property="og:image" content="https://bohueilin.github.io/Kedalion/card.jpg">
+<meta property="og:image:alt" content="Drawing. Two robot arms at night. One holds a metal basket and the other looks as if it has closed on the red handle, under the words: When can the first hand let go?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#dfe8e3">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/NationalPark-Regular.woff" as="font" type="font/woff" crossorigin>
+<style>@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style><link rel="stylesheet" href="editorial.css">
+<noscript class="plain"><link rel="stylesheet" href="plain.css"></noscript>
+<script src="parts.js" defer></script><script src="stage.js" defer></script>
+<script src="site.js" defer></script></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="top day">
+<a class="brand" href="index.html">
+<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M12 6H6v9L2 18l4 3v9h6M24 6h6v9l4 3-4 3v9h-6"/></svg>Kedalion</a>
+<p class="who">a personal robotics lab by Bo-Huei Lin</p>
+<nav aria-label="Pages"><a href="findings.html">Findings</a><a href="how.html">How it works</a><a href="rig.html" aria-current="page">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a></nav>
+<a class="talk" href="#talk">Talk to me</a>
+<details class="menu"><summary><span>Menu</span><span>Close</span></summary>
+<nav aria-label="Pages"><a href="findings.html">Findings</a><a href="how.html">How it works</a><a href="rig.html" aria-current="page">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a></nav></details>
+</header>
+<main id="main" tabindex="-1"><section class="scene day stage" aria-labelledby="bench-title">
+<canvas class="full" data-draw="bench" role="img" aria-label="Drawing of the planned bench. Two follower arms hold the basket between them. Each has a leader arm behind it. One camera looks down from above, and a dock stands in front."></canvas>
+<ol class="labels needs-js" id="labels" aria-hidden="true"><li><b>1</b><span>First follower</span></li><li><b>2</b><span>Second follower</span></li><li><b>3</b><span>First leader</span></li><li><b>4</b><span>Second leader</span></li><li><b>5</b><span>Cameras</span></li><li><b>6</b><span>The basket</span></li><li><b>7</b><span>Dock</span></li></ol>
+<div class="say"><h1 id="bench-title">The bench, as planned</h1></div>
+<noscript class="plain"><img src="stills/bench.jpg" width="1240" height="760" alt="Drawing of the planned bench seen from the side: two follower arms hold the basket between them, two leader arms stand behind, a camera hangs above and a dock stands in front."></noscript>
+<div class="foot">
+<p class="deck">A person will guide two leader arms. Two follower arms will copy them, and pass the basket across.</p>
+<label class="turn needs-js"><span>From above</span><input id="view" type="range" min="0" max="1" step="0.01" value="0" autocomplete="off" aria-label="Move from the overhead camera’s view to the side"><span>From the side</span></label>
+<p class="state">This is a plan. The arms, the camera and the dock are not drawn to scale. No arm has been powered.</p>
+</div>
+</section>
+
+<section class="block" id="parts"><h2>What will be on it</h2><ol class="key"><li><b>1</b><h3>First follower</h3><p>Will pick up the basket and pass it across.</p></li><li><b>2</b><h3>Second follower</h3><p>Will take it, fit it into the dock and turn it.</p></li><li><b>3</b><h3>First leader</h3><p>A person will guide it. The first follower will copy.</p></li><li><b>4</b><h3>Second leader</h3><p>A person will guide it. The second follower will copy.</p></li><li><b>5</b><h3>Cameras</h3><p>One overhead, and one on each follower’s wrist. The wrist cameras are not drawn.</p></li><li><b>6</b><h3>The basket</h3><p>A printed copy of a portafilter, the handled filter holder of an espresso machine. At most 120 g.</p></li><li><b>7</b><h3>Dock</h3><p>The basket goes in within ±15° of the mark, and then turns past it.</p></li></ol>
+<table class="plan after"><thead><tr><th scope="col">Part</th><th scope="col">Where the number comes from</th></tr></thead>
+<tbody><tr><th scope="row">Two <span class="whole">SO-ARM101</span> leader–follower pairs</th><td>Project description</td></tr>
+<tr><th scope="row">Six STS3215 servos per arm</th><td>Bench design</td></tr>
+<tr><th scope="row">413 mm from the shoulder-lift axis to the gripper frame</th><td>Bench design. An upper bound from the model</td></tr>
+<tr><th scope="row">30 Hz, soft real-time</th><td>Bench design</td></tr></tbody></table>
+<p class="limit after">Nothing has been measured on a built arm. In my simulations so far, the two followers stand side by side, 400 mm apart. Where they stand on the bench is still to be measured.</p>
+<details class="source"><summary><span>Source and method<span class="sr"> for the planned rig</span></span></summary><div class="record"><b>Project description</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/README.md">Read it on GitHub<span class="sr">: Project description</span></a></p><p>SHA-256 · original document</p><span class="label">585139ad5745…24c0</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> 585139</span></summary><code>585139ad5745664540f97232eed74fe11275a3bdd50df017f7151b747c0d24c0</code></details></div><div class="record"><b>Planned bench design</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/docs/plans/2026-11-03-manipulation-lab-design.md">Read it on GitHub<span class="sr">: Planned bench design</span></a></p><p>SHA-256 · original document</p><span class="label">e0efb7bd4e71…94fb</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> e0efb7</span></summary><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></div></details>
+<p class="more"><a href="how.html#control">Who controls the followers?</a></p>
+</section>
+
+<section class="block" id="milestones">
+<h2>The task has four parts, all in one attempt</h2>
+<ol class="goals"><li><i></i><h3>Grasp the basket</h3></li><li><i></i><h3>Pass it across</h3></li><li><i></i><h3>Seat it within ±15° of the mark</h3></li><li><i></i><h3>Turn it past the mark</h3></li></ol>
+<div class="cols after"><p>A video can show partial progress. Only all four, in the same attempt and within the time limit, count as a success.</p>
+<p class="limit">No physical result recorded.</p></div>
+<details class="source"><summary><span>Source and method<span class="sr"> for the task</span></span></summary><div class="record"><b>Task rubric</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/docs/protocols/task1-milestones.md">Read it on GitHub<span class="sr">: Task rubric</span></a></p><p>SHA-256 · original document</p><span class="label">57fb027ca2c0…80db</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> 57fb02</span></summary><code>57fb027ca2c0d9ac37300aab0c322269f783d3b9ac85c742db7e962b3ac680db</code></details></div></details>
+</section>
+<nav class="next" aria-label="Next page"><a href="roadmap.html"><span>Next</span>44 steps to a scored test. Step 1 is next.</a></nav><section class="talk-to" aria-labelledby="talk">
+<div class="words">
+<h2 id="talk">Tell me about a time a robot said it was done, and it&nbsp;wasn’t</h2>
+<p>I’m <span class="whole">Bo-Huei Lin</span>, in Sunnyvale, California. If you build grippers, what does a real hold look like in your data? If you run a lab or back robotics teams, what would you need to see before you said “it worked”?</p></div>
+<div class="reach"><canvas class="full" data-draw="offer" aria-hidden="true"></canvas>
+<div class="card" id="card"><div>
+<p><b>Bo-Huei Lin</b>Kedalion, a personal robotics lab</p><address>bohueilin@originphysicalai.com</address>
+<div class="ways"><a class="button" href="mailto:bohueilin@originphysicalai.com">Email me</a>
+<a class="button" href="https://www.linkedin.com/in/bohueilin">LinkedIn</a></div></div></div></div>
+<p class="hint">Take the card. <span class="needs-js">The hand lets go when you have it.</span> Not
+connected on LinkedIn? Send an email, or a connection request with a short note. My code is on
+<a href="https://github.com/bohueilin/Kedalion">GitHub</a>.</p>
+<div class="needs-js" id="lines"><h3>Press any that fit, and they start your message.</h3>
+<ul><li><button type="button" aria-pressed="false">I would build the bench differently.</button></li><li><button type="button" aria-pressed="false">A robot told me it was done, and it was not.</button></li><li><button type="button" aria-pressed="false">I build grippers.</button></li><li><button type="button" aria-pressed="false">I run a robotics lab.</button></li><li><button type="button" aria-pressed="false">I back robotics teams.</button></li><li><button type="button" aria-pressed="false">I don’t work with robots. I’m just curious.</button></li><li><button type="button" aria-pressed="false">Please tell me when the first arm is powered.</button></li></ul><p class="sr" id="said" role="status"></p>
+<div id="draft" hidden><p id="letter" tabindex="-1"></p><div><a class="button" id="mail">Email these
+words</a><button class="quiet" id="copy" type="button">Copy these words</button>
+<p id="copied" role="status"></p></div></div>
+<p class="limit">Nothing is sent until you finish and send it yourself, by email or on
+LinkedIn.</p></div></section></main>
+<footer><p class="myth">The giant Orion is blinded. He lifts young Kedalion onto his
+shoulders, and Kedalion guides him toward the sunrise.</p>
+<p>The name comes from this Greek myth: a strong body that can’t see, steered by one who can.</p>
+<nav aria-label="All pages">
+<a href="index.html">Home</a><a href="findings.html">Findings</a><a href="how.html">How it works</a><a href="rig.html">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a><a href="inspect.html">Replay a decision</a>
+<a href="trust.html#credits">Credits</a><a href="https://github.com/bohueilin/Kedalion">Code</a></nav>
+<p class="small">A personal lab, with no physical result yet. The evidence comes from simulation,
+software stand-ins, software tests and timing on one computer. Nothing here is permission to deploy.
+The code hasn’t been cleared for a real robot. It is open under Apache-2.0.</p></footer></body></html>

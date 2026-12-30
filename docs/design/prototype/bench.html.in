@@ -1,0 +1,30 @@
+<section class="scene day stage" aria-labelledby="bench-title">
+<canvas class="full" data-draw="bench" role="img" aria-label="Drawing of the planned bench. Two follower arms hold the basket between them. Each has a leader arm behind it. One camera looks down from above, and a dock stands in front."></canvas>
+<ol class="labels needs-js" id="labels" aria-hidden="true">{{LABELS}}</ol>
+<div class="say"><h1 id="bench-title">{{TITLE}}</h1></div>
+<noscript class="plain"><img src="stills/bench.jpg" width="1240" height="760" alt="Drawing of the planned bench seen from the side: two follower arms hold the basket between them, two leader arms stand behind, a camera hangs above and a dock stands in front."></noscript>
+<div class="foot">
+<p class="deck">{{DECK}}</p>
+<label class="turn needs-js"><span>From above</span><input id="view" type="range" min="0" max="1" step="0.01" value="0" autocomplete="off" aria-label="Move from the overhead camera’s view to the side"><span>From the side</span></label>
+<p class="state">This is a plan. The arms, the camera and the dock are not drawn to scale. No arm has been powered.</p>
+</div>
+</section>
+
+<section class="block" id="parts"><h2>What will be on it</h2><ol class="key">{{KEY}}</ol>
+<table class="plan after"><thead><tr><th scope="col">Part</th><th scope="col">Where the number comes from</th></tr></thead>
+<tbody><tr><th scope="row">Two <span class="whole">{{MODEL}}</span> leader–follower pairs</th><td>Project description</td></tr>
+<tr><th scope="row">Six {{SERVOS}} servos per arm</th><td>Bench design</td></tr>
+<tr><th scope="row">{{REACH}} from the shoulder-lift axis to the gripper frame</th><td>Bench design. An upper bound from the model</td></tr>
+<tr><th scope="row">{{CLOCK}}, soft real-time</th><td>Bench design</td></tr></tbody></table>
+<p class="limit after">Nothing has been measured on a built arm. In my simulations so far, the two followers stand side by side, {{SPACING}} apart. Where they stand on the bench is still to be measured.</p>
+{{RIG_SOURCE}}
+<p class="more"><a href="how.html#control">Who controls the followers?</a></p>
+</section>
+
+<section class="block" id="milestones">
+<h2>The task has four parts, all in one attempt</h2>
+<ol class="goals">{{GOALS}}</ol>
+<div class="cols after"><p>A video can show partial progress. Only all four, in the same attempt and within the time limit, count as a success.</p>
+<p class="limit">No physical result recorded.</p></div>
+{{TASK_SOURCE}}
+</section>

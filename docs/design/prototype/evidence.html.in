@@ -1,0 +1,47 @@
+<section class="scene open with-files">
+<div class="say"><h1>{{TITLE}}</h1><p class="deck">{{DECK}}</p>
+<p class="state">No physical result. No arm has been powered.</p>
+<div class="check" id="check" hidden><button id="check-files" type="button">Check the files</button><p id="verdict" role="status"></p><p id="count" aria-hidden="true"></p></div></div>
+<ul class="files" id="files" aria-hidden="true" hidden></ul>
+</section>
+
+<section class="block split" id="match">
+<h2>What a match means</h2>
+<div class="stack"><p>The check runs in your browser. It downloads each file on the site, works out its fingerprint (a SHA-256 digest) and compares that with the published list.</p>
+<p>A match means the files agree with the list. It doesn’t show who wrote them, or that a robot moved.</p>
+<p>To check without this page, download the files and run <code class="command">shasum -a 256 -c SHA256SUMS</code></p>
+<p class="more"><a href="SHA256SUMS">Download the list</a></p></div>
+</section>
+
+<section class="block split" id="rungs">
+<div class="stack"><h2>How far the evidence goes</h2><p>There are four rungs. Everything here sits on the first.</p><p class="limit">Deployment permission: none.</p></div>
+{{LADDER}}
+</section>
+
+<section class="block split" id="authorize">
+<div class="stack"><h2>What has to happen before and after a robot runs</h2><p>A program can say that a test passed. Only a person can start a session.</p></div>
+<div>{{DECISIONS}}
+<p class="after">The pass marks are linked below. For example: at least {{TICKS}} timed control steps, 99 in 100 of them within {{SLOWEST}} ms, and no recorded move outside its limits.</p>
+{{PROMOTION_SOURCE}}</div>
+</section>
+
+<section class="block" id="trace">
+<h2>Follow a number back to its file</h2>
+<div class="cols"><p>Every finding ends with “Source and method”, which names the reports behind it and gives their digests. The replay tool checks its own data before it draws anything. Some original reports are private. For those you get a digest and an extract, so you are still taking my word.</p>
+<p class="more"><a href="inspect.html">Replay a decision</a></p></div>
+</section>
+
+<section class="block" id="fields">
+<h2>What each evidence file says about itself</h2>
+<table class="fields"><caption>These are the files’ own words. None of them can authorize a session.</caption>
+<thead><tr><th scope="col">Question</th><th scope="col">Field</th><th scope="col">Allowed values</th><th scope="col">What it means</th></tr></thead>
+<tbody>{{FIELDS}}</tbody></table>
+{{FIELD_SOURCE}}
+</section>
+
+<section class="block split" id="credits">
+<h2>Credits</h2>
+<div class="stack"><p>The robot design draws on ALOHA and ACT, UMI and Diffusion Policy, LeRobot, the SO-ARM100/101 design and MuJoCo Menagerie models. The drawings are code that runs in your browser, and the hands in them follow the SO-ARM101 gripper. The letters are National Park, by the National Park Project Authors, under the SIL Open Font License.</p>
+<p>I haven’t watched anyone use this site yet. If something here is hard to follow, that is worth telling me too.</p>
+{{CREDIT_SOURCE}}</div>
+</section>

@@ -1,22 +1,25 @@
 """Compose the standalone story pages and package the existing offline inspection tools."""
 
+import base64
 import hashlib
 import json
+import math
 import re
 import shutil
 from html import escape
 from pathlib import Path
 
-import build_investor_page
 from exhibit_copy import (
     CORRECTIONS,
     DECISIONS,
-    HOME_CORRECTIONS,
+    FINDINGS,
     KEY,
     MODES,
     NOTES,
     OPENINGS,
+    PLAIN_CORRECTIONS,
     PRINCIPLES,
+    STEPS,
     STOPS,
     TRUST,
 )
@@ -28,16 +31,22 @@ LEDGER = ROOT / "docs/plans/IMPLEMENTATION_NOTES.md"
 
 STATE = ROOT / "docs/plans/CURRENT_STATE.md"
 README = ROOT / "README.md"
+BOUNDARY = ROOT / "docs/trust-boundary.md"
 PROTOCOL = ROOT / "docs/protocols"
+LIVE = "https://bohueilin.github.io/Kedalion/"
+CODE = "https://github.com/bohueilin/Kedalion"
+BRANCH = "trace-20261216-local"
+WRITE = "https://www.linkedin.com/in/bohueilin"
+EMAIL = "bohueilin@originphysicalai.com"
 ROUTES = dict(
     index="Home",
     findings="Findings",
+    how="How it works",
     rig="Bench",
-    how="Control",
-    corrections="Corrections",
     roadmap="Roadmap",
+    corrections="Corrections",
     trust="Evidence",
-    inspect="Inspect",
+    inspect="Replay a decision",
 )
 OBSERVATIONS = """Named archive, independent backup, completed backup log and verified restore.
 Recorded environment lock check with its exit status.
@@ -73,7 +82,7 @@ Pilot false-reject measurements and frozen admission settings.
 Pilot tracking and follower peak measurements on reviewed episodes.
 Frozen measured speed caps and the supporting observations.
 Immutable admitted demonstration episodes with their admission records.
-Frozen warning level and observed gripper-gap measurements.
+Frozen warning level and the measured gap between the grippers.
 Retained natural-motion and synthetic-profile traces.
 Retained jog sessions and chunk trials under the final configuration.
 Training conditions and checkpoint lineage for the admitted dataset.
@@ -93,72 +102,231 @@ def link(route, label):
     return f'<a href="{route}">{escape(label)}</a>'
 
 
-def frame(route):
-    def current(key):
-        return ' aria-current="page"' if key == route else ""
+def fill(name, values):
+    """Fill a page template. A slot without a value, or a value without a slot, stops the build."""
+    html = (SITE / f"{name}.html.in").read_text()
+    if set(re.findall(r"{{([A-Z_]+)}}", html)) != set(values):
+        raise ValueError(f"The slots in {name}.html.in do not match their values")
+    for slot, value in values.items():
+        html = html.replace("{{" + slot + "}}", str(value))
+    return html
 
+
+def words(route):
+    return dict(zip(("TITLE", "DECK"), OPENINGS[route], strict=True))
+
+
+DAY = ("how", "rig", "corrections")  # Pages that open in daylight.
+
+
+def frame(route):
     if (
         "Evidence-ladder rung: sim-only; no powered hardware run yet" not in README.read_text()
         or "Owner Step 1 remains open" not in STATE.read_text()
     ):
         raise ValueError("Reconcile project status before building")
+
+    def current(key):
+        return ' aria-current="page"' if key == route else ""
+
     links = "".join(
         f'<a href="{key}.html"{current(key)}>{name}</a>'
         for key, name in ROUTES.items()
         if key not in ("index", "inspect")
     )
-    inspect = f'href="inspect.html"{current("inspect")}>Inspect</a>'
-    return (
-        '<a class="skip" href="#main">Skip to content</a>\n'
-        '<header><div class="band"><div class="wrap" role="group" '
-        'aria-label="Project status">\n'
-        "<span>Sim-only</span><i></i><span>No arm powered</span><i></i>\n"
-        '<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and '
-        'restore">Step 1 open<b> · Backup and restore</b></a>\n'
-        '</div></div><div class="wrap mast">\n'
-        '<a class="brand" href="index.html" aria-label="Kedalion '
-        f'home"{current("index")}>\n'
-        '<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" '
-        'stroke="currentColor"\n'
-        ' stroke-width="3.2" stroke-linecap="square"><path d="M2 18h5V8h6M7 '
-        '18v10h6M34 18h-5V8h-6M29 18v10h-6"/></svg>Kedalion</a>\n'
-        f'<nav class="desktop" aria-label="Exhibit">{links}<a {inspect}</nav>\n'
-        f'<a class="mobile" {inspect}\n'
-        '<details class="menu"><summary>Menu</summary><nav '
-        f'aria-label="Exhibit">{links}</nav></details>\n'
-        "</div></header>"
-    )
+    return f"""<a class="skip" href="#main">Skip to content</a>
+<header class="top{" day" if route in DAY else ""}">
+<a class="brand" href="index.html"{current("index")}>
+<svg viewBox="0 0 36 36" aria-hidden="true"><path d="{HANDS}"/></svg>Kedalion</a>
+<p class="who">a personal robotics lab by Bo-Huei Lin</p>
+<nav aria-label="Pages">{links}</nav>
+<a class="talk" href="#talk">Talk to me</a>
+<details class="menu"><summary><span>Menu</span><span>Close</span></summary>
+<nav aria-label="Pages">{links}</nav></details>
+</header>"""
 
 
-def page(route, body):
-    question, deck = OPENINGS[route]
-    home = route == "index"
-    if home:
-        question = question.replace(
-            " learn a handover?", " <span>learn <em>a handover?</em></span>"
+HANDS = "M12 6H6v9L2 18l4 3v9h6M24 6h6v9l4 3-4 3v9h-6"
+
+
+# An inner page starts its reader's message with a doubt about that page.
+DOUBTS = dict(
+    findings="I don’t believe one of these results.",
+    how="I would decide when to let go another way.",
+    rig="I would build the bench differently.",
+    roadmap="I would test something else before step 11.",
+    corrections="I found another mistake.",
+    trust="One of the files did not match.",
+    inspect="I would have stopped that arm sooner.",
+)
+
+
+def offer(route):
+    """The end of every page. The investor page asks its reader's own question first."""
+    question = "If you back robotics teams, what would you need to see before you said “it worked”?"
+    lines = ["I back robotics teams."]
+    if route != "investors":
+        question = (
+            "If you build grippers, what does a real hold look like in your data? If you run a lab "
+            "or back robotics teams, what would you need to see before you said “it worked”?"
         )
-    myth = "<p>In Greek myth, Kedalion guided Orion toward the sunrise.</p>" if home else ""
-    return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-        '<meta http-equiv="Content-Security-Policy"\n'
-        " content=\"default-src 'none'; style-src 'self'; base-uri 'none'; "
-        "form-action 'none'\">\n"
-        f'<title>{ROUTES[route]} · Kedalion</title><link rel="stylesheet" '
-        'href="editorial.css">\n'
-        f"</head><body>{frame(route)}\n"
-        '<main id="main" tabindex="-1"><div '
-        f'class="opening{" home" if home else ""}">\n'
-        f'<h1>{question}</h1><p class="deck">{deck}</p></div>{body}</main>\n'
-        "<footer><p>Kedalion · Local exhibit · No physical result · Simulation, "
-        "fake-device, host-measured and software-test evidence</p>\n"
-        '<nav aria-label="References"><a href="trust.html#check">How to check the '
-        "evidence</a>\n"
-        '<a href="SHA256SUMS">Build inventory</a><a '
-        'href="corrections.html#lab-log">Lab log</a>\n'
-        f'<a href="trust.html#credits">Credits</a></nav>{myth}</footer></body>'
-        "</html>"
+        lines = [
+            "A robot told me it was done, and it was not.",
+            "I build grippers.",
+            "I run a robotics lab.",
+            "I back robotics teams.",
+            "I don’t work with robots. I’m just curious.",
+        ]
+    lines.append("Please tell me when the first arm is powered.")
+    if route in DOUBTS:
+        lines.insert(0, DOUBTS[route])
+    else:
+        lines.append("I think something here is wrong.")
+    if route == "investors":  # The reader finishes this one, so nothing may follow it.
+        lines.append("Before I said “it worked”, I would need to see…")
+    buttons = "".join(
+        f'<li><button type="button" aria-pressed="false">{line}</button></li>' for line in lines
     )
+    return f"""<section class="talk-to" aria-labelledby="talk">
+<div class="words">
+<h2 id="talk">Tell me about a time a robot said it was done, and it&nbsp;wasn’t</h2>
+<p>I’m <span class="whole">Bo-Huei Lin</span>, in Sunnyvale, California. {question}</p></div>
+<div class="reach"><canvas class="full" data-draw="offer" aria-hidden="true"></canvas>
+<div class="card" id="card"><div>
+<p><b>Bo-Huei Lin</b>Kedalion, a personal robotics lab</p><address>{EMAIL}</address>
+<div class="ways"><a class="button" href="mailto:{EMAIL}">Email me</a>
+<a class="button" href="{WRITE}">LinkedIn</a></div></div></div></div>
+<p class="hint">Take the card. <span class="needs-js">The hand lets go when you have it.</span> Not
+connected on LinkedIn? Send an email, or a connection request with a short note. My code is on
+<a href="{CODE}">GitHub</a>.</p>
+<div class="needs-js" id="lines"><h3>Press any that fit, and they start your message.</h3>
+<ul>{buttons}</ul><p class="sr" id="said" role="status"></p>
+<div id="draft" hidden><p id="letter" tabindex="-1"></p><div><a class="button" id="mail">Email these
+words</a><button class="quiet" id="copy" type="button">Copy these words</button>
+<p id="copied" role="status"></p></div></div>
+<p class="limit">Nothing is sent until you finish and send it yourself, by email or on
+LinkedIn.</p></div></section>"""
+
+
+FOOTER = f"""<p class="myth">The giant Orion is blinded. He lifts young Kedalion onto his
+shoulders, and Kedalion guides him toward the sunrise.</p>
+<p>The name comes from this Greek myth: a strong body that can’t see, steered by one who can.</p>
+<nav aria-label="All pages">
+{"".join(f'<a href="{key}.html">{name}</a>' for key, name in ROUTES.items())}
+<a href="trust.html#credits">Credits</a><a href="{CODE}">Code</a></nav>
+<p class="small">A personal lab, with no physical result yet. The evidence comes from simulation,
+software stand-ins, software tests and timing on one computer. Nothing here is permission to deploy.
+The code hasn’t been cleared for a real robot. It is open under Apache-2.0.</p>"""
+GIANT = (
+    '<canvas class="full" data-draw="giant" role="img" aria-label="At first light, a small robot '
+    'arm stands on the shoulder of a big one. Both reach the same way."></canvas>'
+    '<p class="drawn needs-js">A drawing of the story, not of the bench.</p>'
+)
+
+
+# The fade between pages. Chrome can decide on it before the stylesheet has come, so this one rule
+# stands in the page itself.
+FADE = "@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}"
+
+
+def policy(route):
+    """Nothing loads from another site. Only the page that checks the files may fetch them."""
+    fade = base64.b64encode(hashlib.sha256(FADE.encode()).digest()).decode()
+    return (
+        f"default-src 'none'; script-src 'self'; style-src 'self' 'sha256-{fade}'; "
+        f"font-src 'self'; img-src 'self'{' data:' if route == 'inspect' else ''}; "
+        f"connect-src '{'self' if route == 'trust' else 'none'}'; "
+        "base-uri 'none'; form-action 'none'"
+    )
+
+
+PICTURES = {
+    "findings": "holes",
+    "corrections": "dropped",
+    "roadmap": "rest",
+    "inspect": "lamp",
+    "investors": "close",
+    "404": "empty",
+}
+
+
+def opening(route, extra):
+    """One picture with the headline over it. Corrections are told by day, the rest by night."""
+    question, deck = OPENINGS[route]
+    picture = f'<canvas class="full" data-draw="{PICTURES[route]}" aria-hidden="true"></canvas>'
+    kind = "scene open day" if route == "corrections" else "scene open"
+    first = '<p class="more"><a href="index.html">Try it first: one camera, one button</a></p>'
+    return (
+        f'<section class="{kind}">{picture}<div class="say"><h1>{question}</h1>'
+        f'<p class="deck">{deck}</p><p class="state">No physical result. No arm has been powered.'
+        f"</p>{first if route == 'investors' else ''}</div></section>{extra}"
+    )
+
+
+TITLES = {
+    "index": "Kedalion · When can the first hand let go?",
+    "findings": "Findings · Kedalion",
+    "how": "How it works · Kedalion",
+    "rig": "The planned bench · Kedalion",
+    "roadmap": "Roadmap · Kedalion",
+    "corrections": "Corrections · Kedalion",
+    "trust": "Evidence · Kedalion",
+    "inspect": "Replay a decision · Kedalion",
+    "investors": "Did the robot really do it? · Kedalion",
+    "404": "Page not found · Kedalion",
+}
+
+
+def page(route, body, extra=""):
+    question, deck = OPENINGS[route]
+    about = re.sub(r"<[^>]+>", "", deck)
+    address = LIVE + ("" if route == "index" else f"{route}.html")
+    start = "" if route in ("index", "rig", "how", "trust") else opening(route, extra)
+    card, shown = CARDS.get(route, CARDS["index"])
+    order = list(ROUTES)
+    after = order[order.index(route) + 1] if route in order[1:-1] else None
+    onward = (
+        f'<nav class="next" aria-label="Next page"><a href="{after}.html"><span>Next</span>'
+        f"{OPENINGS[after][0]}</a></nav>"
+        if after
+        else ""
+    )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{policy(route)}">
+<title>{TITLES[route]}</title><meta name="description" content="{escape(about)}">
+<meta property="og:title" content="{escape(question)}"><meta property="og:type" content="website">
+<meta property="og:description" content="{escape(about)}">
+<meta property="og:url" content="{address}"><link rel="canonical" href="{address}">
+<meta property="og:image" content="{LIVE}{card}">
+<meta property="og:image:alt" content="{shown}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="{"#dfe8e3" if route in DAY else "#06151b"}">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/NationalPark-Regular.woff" as="font" type="font/woff" crossorigin>
+<style>{FADE}</style><link rel="stylesheet" href="editorial.css">
+<noscript class="plain"><link rel="stylesheet" href="plain.css"></noscript>
+<script src="parts.js" defer></script><script src="stage.js" defer></script>
+<script src="site.js" defer></script></head>
+<body>{frame(route)}
+<main id="main" tabindex="-1">{start}{body}{onward}{offer(route)}</main>
+<footer>{GIANT if route == "index" else ""}{FOOTER}</footer></body></html>
+"""
+
+
+CARDS = {  # The picture a shared link shows.
+    "index": (
+        "card.jpg",
+        "Drawing. Two robot arms at night. One holds a metal basket and the other looks as if it "
+        "has closed on the red handle, under the words: When can the first hand let go?",
+    ),
+    "investors": (
+        "card-investors.jpg",
+        "Drawing. A robot hand holds a metal basket by its red handle before sunrise, beside the "
+        "words: Did the robot really do it?",
+    ),
+}
 
 
 def hash_view(value):
@@ -167,49 +335,45 @@ def hash_view(value):
     return (
         f'<span class="label">{value[:12]}…{value[-4:]}</span>'
         '<details class="hash"><summary><span class="show">Show full digest</span>'
-        f'<span class="hide">Hide full digest</span></summary><code>{value}</code></details>'
+        f'<span class="hide">Hide full digest</span><span class="sr"> {value[:6]}</span></summary>'
+        f"<code>{value}</code></details>"
     )
 
 
 def record(label, value, kind="original document", href=None):
-    access = (
-        link(
-            href,
-            "Included extract · separate bytes" if kind == "extract" else "Included document bytes",
-        )
-        if href
-        else "Retained locally"
-    )
+    access = "Kept private"
+    if href:
+        action = "Read it on GitHub" if href.startswith(CODE) else "Included document bytes"
+        if kind == "extract":
+            action = "Included extract · separate bytes"
+        access = f'<a href="{href}">{action}<span class="sr">: {escape(label)}</span></a>'
     return (
         f'<div class="record"><b>{escape(label)}</b><p>{access}</p>'
         f"<p>SHA-256 · {kind}</p>{hash_view(value)}</div>"
     )
 
 
-def source(body, key=""):
-    anchor = f' id="source-{key}"' if key else ""
-    return f'<details class="source"{anchor}><summary>Source and method</summary>{body}</details>'
+def source(body, about):
+    """The hidden ending tells one source from another in a screen reader's list."""
+    name = f'<span>Source and method<span class="sr"> for {about}</span></span>'
+    return f'<details class="source"><summary>{name}</summary>{body}</details>'
 
 
 def document(title, path):
-    return record(title, digest(path))
-
-
-def cell(label):
-    return f"""<li class="cell"><h3>{label}</h3><span class="blank"></span>
-<span class="empty"><svg viewBox="0 0 32 24" aria-hidden="true" stroke-width="1.5">
-<path d="M1 22 13 2M10 22 22 2M19 22 31 2"/></svg>No physical result recorded.</span></li>"""
+    return record(
+        title, digest(path), href=f"{CODE}/blob/{BRANCH}/{path.relative_to(ROOT).as_posix()}"
+    )
 
 
 def ladder():
     names = (
         "Simulation only",
-        "Simulation with domain randomization",
+        "Simulation with varied conditions",
         "Simulation validated against real data",
         "Validated on the supervised bench",
     )
     return (
-        '<ol class="ladder" id="ladder">'
+        '<ol class="ladder">'
         + "".join(
             f"<li>{name} <span>{'Not established' if i else 'Current'}</span></li>"
             for i, name in enumerate(names)
@@ -226,27 +390,183 @@ def definitions(items):
     )
 
 
-def fork():
-    return """<figure><figcaption class="label">Design schematic</figcaption>
-<div class="fork"><b class="raw">Model proposal</b>
-<div class="check"><b>Supervisor</b>Virtual cage, joint limits and step limits</div>
-<div class="branch"><span><b></b>Issued goal</span><span>or</span>
-<span><b class="bar"></b>Proposal withheld</span></div></div>
-<figcaption>Design intent · exercised on fake devices</figcaption></figure>"""
+def basket(total, lit, label):
+    """The floor of a coffee basket with one hole per case, filled from the middle outward."""
+    holes = ""
+    for i in range(total):
+        away, angle = 7.4 * math.sqrt(i + 0.5), i * math.pi * (3 - math.sqrt(5))
+        holes += (
+            f'<circle class="{"on" if i < lit else "off"}" '
+            f'cx="{away * math.cos(angle):.1f}" cy="{away * math.sin(angle):.1f}" r="4.4"/>'
+        )
+    rim = 7.4 * math.sqrt(total) + 5
+    half = rim + 6
+    return (
+        f'<svg class="basket" viewBox="{-half:.1f} {-half:.1f} {2 * half:.1f} {2 * half:.1f}" '
+        f'width="{2.4 * half:.0f}" role="img" aria-label="{label}">'
+        f'<circle class="rim" r="{rim + 5:.1f}"/><circle class="rim" r="{rim:.1f}"/>{holes}</svg>'
+    )
 
 
-def card_source(item, unit):
+def marks(total, lit, of, caption, wrong=False):
+    """Draw one hole per case, so a reader can count them. Cases that went wrong are red."""
+    if not 0 <= lit <= total:
+        raise ValueError("A figure cannot fill more holes than it has cases")
+    floor = basket(total, lit, f"{total} {of}, {lit} {'went wrong' if wrong else 'filled'}")
+    kind = ' class="wrong"' if wrong else ""
+    return f"<figure{kind}>{floor}<figcaption>{caption}</figcaption></figure>"
+
+
+def bar(part, whole, caption):
+    return (
+        f'<figure><svg class="bar" viewBox="0 0 {whole} 160" preserveAspectRatio="none" role="img" '
+        f'aria-label="{part:,} of {whole:,}"><rect class="all" width="{whole}" height="160"/>'
+        f'<rect class="on" width="{part}" height="160"/></svg>'
+        f"<figcaption>{caption}</figcaption></figure>"
+    )
+
+
+def ruler(cards):
+    """Average tracking error on one scale, drawn once for wide screens and once for phones."""
+    starts, teacher, held, low, high = re.findall(r"\d+(?:\.\d+)?", cards["geometry"]["result"])
+    worse = round(float(re.search(r"was ([\d.]+) mm", cards["act"]["interval"])[1]))
+    labels = (
+        (teacher, teacher, "start", "Knows the exact geometry", "Exact geometry", "thin"),
+        (held, held, "end", "Stands still", "Stands still", "thin"),
+        (low, high, "end", "One group of trained models", "One group of models", "thin hot-line"),
+    )
+
+    def draw(name, width, base, rows, text, size, tick, gap):
+        def x(value):
+            return f"{20 + float(value) * (width - 40) / 25:.1f}"
+
+        ticks = "".join(f"M{x(i)} {base}v{tick * (2 if i % 5 == 0 else 1):g}" for i in range(0, 26))
+        numbers = "".join(
+            f'<text class="num" x="{x(i)}" y="{base + gap}" text-anchor="middle" '
+            f'font-size="{text * 0.85:g}">{i}</text>'
+            for i in range(0, 26, 5)
+        )
+        body = f'<path class="axis" stroke-width="{size / 5:g}" d="M{x(0)} {base}H{x(25)}{ticks}"/>'
+        for (first, last, anchor, long, short, line), y in zip(labels, rows, strict=True):
+            at = float(x((float(first) + float(last)) / 2))
+            value = first if first == last else f"{first}–{last}"
+            shift = -6 if anchor == "start" else 6
+            tone = ' class="hot"' if first != last else ""
+            body += (
+                f'<path class="{line}" d="M{at:.1f} {y + 8}V{base - size}"/>'
+                f'<text{tone} x="{at + shift:.1f}" y="{y}" text-anchor="{anchor}" '
+                f'font-size="{text}">{long if name == "wide" else short} '
+                f'<tspan font-weight="700">{value}</tspan></text>'
+            )
+        end = width - 20
+        return (
+            f'<svg class="{name}" viewBox="0 0 {width} {base + gap + 8}" aria-hidden="true">{body}'
+            f"{numbers}"
+            f'<path class="hot-line" stroke-width="{size * 1.6:g}" d="M{x(low)} {base}H{x(high)}"/>'
+            f'<path class="way" d="M{end} {base - size}l{size * 1.3:g} {size}l{-size * 1.3:g} '
+            f'{size}z"/>'
+            f'<circle class="known" cx="{x(teacher)}" cy="{base}" r="{size}"/>'
+            f'<circle class="held" cx="{x(held)}" cy="{base}" r="{size}" '
+            f'stroke-width="{size / 4:g}"/></svg>'
+        )
+
+    wide = draw("wide", 1200, 150, (104, 68, 32), 25, 12, 18, 62)
+    narrow = draw("narrow", 350, 150, (112, 72, 32), 16, 7, 8, 34)
+    return (
+        '<figure class="ruler"><div role="img" aria-label="Average distance from the target in '
+        f"millimeters. A program that knows the exact geometry, {teacher}. An arm that stands "
+        f'still, {held}. One group of trained models, {low} to {high}.">{wide}{narrow}</div>'
+        "<figcaption>Average distance from a moving target, in millimeters, over "
+        f"{starts} starts. Lower is better. Each arm starts on the target, so standing still shows "
+        "how far the target itself moves. Off the right end: another trained model averaged "
+        f"{worse} mm worse than standing still.</figcaption></figure>"
+    )
+
+
+def ball_counts():
+    """Trials that showed the signs, as the falling-ball study and the one before it report them."""
+    path = PROTOCOL / "continuous-sphere-catch.md"
+    text = path.read_text()
+    trials = int(re.search(r"Observation of the (\d+) target-plane trials", text)[1])
+    rows = {
+        name: (int(handover), int(all_four))
+        for name, handover, all_four in re.findall(
+            r"^\| (.+?) \| \d+ \| (\d+) \| \d+ \| (\d+) \|$", text, re.M
+        )
+    }
+    ideal = rows["Object-centered optical diagnostic, native samples, keyed target reaction"]
+    fixed = rows["Fixed camera, native samples, keyed target reaction"]
+    # With normal friction the second hand held the ball. Without it the ball fell, every time.
+    held, normal, mistaken, slippery = map(
+        int,
+        re.search(
+            r"witnessed (\d+)/(\d+) disjoint native-friction cases and (\d+)/(\d+) disjoint "
+            r"zero-setting cases",
+            (PROTOCOL / "custody-seating-observations.md").read_text(),
+        ).groups(),
+    )
+    population = json.loads(path.with_name("continuous-sphere-catch-study.json").read_text())
+    if (
+        "Receiving friction was set to zero." not in text
+        or "both prior receiving friction settings in each" not in population["population"]
+        or held != normal
+        or normal + slippery != trials
+        or not ideal[0] == fixed[0] == held + mistaken
+    ):
+        raise ValueError("Reconcile the friction settings with the falling-ball study")
+    return {
+        "BALL_TRIALS": trials,
+        "BALL_HITS": ideal[1],
+        "BALL_FIXED": fixed[1],
+        "BALL_GRIPPY": normal,
+        "BALL_MISTAKEN": f"{mistaken} of the {slippery}",
+    }
+
+
+def repair_counts():
+    """Cases in the camera check, and how many of them the correction changed."""
+    text = " ".join((PROTOCOL / "feed-fault-bench.md").read_text().split())
+    total = int(re.search(r"for (\d+) cases and", text)[1])
+    changed, same = re.search(
+        r"The paired correction changes all (\d+) camera-stop and absent-frame cases\. .*? "
+        r"Every metric in the other (\d+) paired cases is identical\.",
+        text,
+    ).groups()
+    if int(changed) + int(same) != total:
+        raise ValueError("Reconcile the camera correction with its protocol")
+    return total, int(changed), int(same)
+
+
+def owner_steps():
+    steps = re.findall(r"^(\d+)\. \*\*(.+?)\.\*\*", LEDGER.read_text(), re.M)
+    if [int(n) for n, _ in steps] != list(range(1, len(OBSERVATIONS) + 1)):
+        raise ValueError("Owner procedure numbers or observation count changed")
+    if not OPENINGS["roadmap"][0].startswith(f"{len(steps)} steps"):
+        raise ValueError("The roadmap headline does not match the number of steps")
+    return steps
+
+
+def card_method(item, unit):
     key = item["id"]
     method = f"<h3>What was compared?</h3><p>{escape(item['question'])}</p>"
     method += f"<h3>How was it tested?</h3><p>{escape(item['method'])}</p>"
     method += f"<p>{unit}</p>"
     if key != "shutdown":
         method += f"<p>{escape(item['result'])}</p>"
-    if key == "act":
-        method += f"<p>{measurements(escape(item['interval']))}</p>"
+    method += f"<p>{measurements(escape(item['interval']))} {escape(item['limit'])}</p>"
     if key == "shutdown":
         method += "<p>The retained after-repair log does not record the command.</p>"
+    published = {
+        "codec": ("Results in full", PROTOCOL / "codec-card-results.md"),
+        "faults": ("Results in full", PROTOCOL / "feed-fault-bench.md"),
+        "shutdown": ("How saving and shutdown work", PROTOCOL / "shutdown-confirmation.md"),
+        "recorder": ("Dated working notes", STATE),
+    }
+    if key in published:
+        method += document(*published[key])
     for ref in item["sources"]:
+        if key in published and ref["sha256"] == digest(published[key][1]):
+            continue  # The same file is linked just above, and it isn't private.
         kind = "original report"
         if key == "shutdown":
             kind = "original protocol" if "protocol" in ref["label"] else "original test log"
@@ -254,13 +574,13 @@ def card_source(item, unit):
             kind = "original inventory"
         method += record(ref["label"], ref["sha256"], kind)
     name = "exhibit_evidence.json"
-    return source(method + record("Notebook evidence", digest(SITE / name), "extract", name), key)
+    return method + record("Notebook evidence", digest(SITE / name), "extract", name)
 
 
 def measurements(text):
     """Keep measured units and counted groups together, including at narrow widths."""
     return re.sub(
-        r"\b[\d,]+(?:\.\d+)? (?:of [\d,]+|× \d+|mm|ms|Hz|g)\b",
+        r"\b[\d,]+(?:\.\d+)? (?:of [\d,]+|× \d+|mm|cm|m|ms|Hz|g)\b",
         r'<span class="quantity">\g<0></span>',
         text,
     )
@@ -280,261 +600,319 @@ def absent_frame_timing(held, cases):
         raise ValueError("Reconcile the missing-frame timing with its protocol")
 
 
-def finding(cards, key, home=False):
-    item = cards[key]
-    data = item["result"]
-    interval = item["interval"]
-    title = item["title"]
-    limit = item["limit"]
-    destination = ""
-    if key == "act":
-        kind = "Sim-only · Image tracking · Learning on generated data"
-        title = "Holding still beat every image policy tested"
-        count, total, starts = re.findall(r"\d+", data)
-        counted = f'<span class="count">{count} of {total}</span>'
-        result = (
-            f"On each of the same {starts} starts, {count} of {total} saved image policies "
-            "tracked the target less closely than the receiving arm did by holding still."
-            if home
-            else f"{counted} frozen checkpoints tracked less closely than a stationary receiver "
-            f"on each of the same {starts} starts."
-        )
-        limit = "The same starts were reused across conditions. No grasp was tested."
-        error, level, lo, hi = re.findall(r"\d+(?:\.\d+)?", interval)
-        interval = (
-            f"For one checkpoint, mean excess error was {error} mm. The paired {level}% "
-            f"bootstrap interval was {lo}–{hi} mm."
-        )
-        interval += ' <span class="muted">Full response, configured queue.</span>'
-        unit = "The stationary comparison uses frozen RGB ACT policies."
-        destination = "Read the tracking comparison"
-    elif key == "codec":
-        kind = "Sim-only · AV1 and one crop"
-        title = "A clean image could fail after compression"
-        groups, total, presentations = re.findall(r"\d+", data)
-        result = (
-            "The check expected images saved without loss. After AV1 compression and "
-            f"decoding, it rejected images of correctly drawn cards in {groups} of {total} "
-            f"start groups, covering {presentations} presentations."
-            if home
-            else f"After AV1 encoding and decoding, the lossless check rejected clean cards in "
-            f"{groups} of {total} start groups, covering {presentations} presentations."
-        )
-        limit = "Other codecs, crops, cameras and classifiers need separate evidence."
-        unit = "Sim-only · Learning on generated data"
-        destination = "Read the image check"
-    elif key == "faults":
-        kind = "Fake devices · Software fixture · Fixed fault matrix"
-        title = "A frozen picture could still look current"
-        a, b, c, d = re.findall(r"\d+", data)
-        if home:
-            result = f"Absent frames triggered HOLD in {a} of {b} cases. "
-        else:
-            absent_frame_timing(a, b)
-            result = (
-                "When frames were missing, HOLD and FAULT occurred on the same tick in "
-                f"{a} of {b} cases. "
-            )
-        result += f"Frozen picture content triggered HOLD in {c} of {d} cases."
-        interval = "Exact counts for these cases."
-        power = "It does not switch off motor power. " if home else ""
-        limit = (
-            f"HOLD keeps the current target with torque on. {power}A fresh signal can carry "
-            "an old picture. Physical stopping distance was not measured."
-        )
-        unit = "Software fixture · Fixed fault matrix"
-        destination = "Compare the two faults"
-    elif key == "recorder":
-        kind = "Fake devices · Shared Mac"
-        first, second, qualified = re.findall(r"(\d+)/(\d+)", data)[:3]
+TOLD_IN_FULL = {"ball": "scene ", "act": "", "faults": "scene "}
 
-        def counts(pair):
-            return " of ".join(f"{int(n):,}" for n in pair)
 
-        result = (
-            f"On a shared Mac, forced fallback runs started {counts(first)} and {counts(second)} "
-            f"slots. A candidate met both checks in {counts(qualified)} qualified runs."
+def finding(key, kind, result, figures, limit, interval, method, more="", wide="", **counts):
+    """The first three findings are told in full, by night and by day. Each other one is a row."""
+    title = escape(FINDINGS[key].format(**counts))
+    lead = f'<p class="result">{measurements(result)}</p>'
+    notes = f'<p class="limit">{measurements(limit)}</p>' + (
+        f'<p class="interval">{measurements(interval)}</p>'
+        + (f'<p class="more">{more}</p>' if more else "")
+    )
+    details = source(method, title)
+    head = f'<p class="kind">{kind.replace(" ·", "&nbsp;·")}</p><h2>{title}</h2>'
+    if key in TOLD_IN_FULL:
+        frame, body = (
+            f"{TOLD_IN_FULL[key]}finding full-story",
+            (
+                f'{head}{wide}<div class="cols"><div>{lead}{notes}</div>'
+                f'<div class="figs">{figures}</div>'
+                f"</div>{details}"
+            ),
         )
-        limit = "The registered positive control was missing. The stock recorder stayed in place."
-        unit = item["limit"]
     else:
-        kind = item["scope"]
-        result = data
-        unit = "Interrupted-save cases before repair and checks after repair."
-    info = f'<p class="kind">{kind}</p><h2>{escape(title)}</h2>'
-    observation = f'<p class="result">{measurements(result)}</p>'
-    bounds = f'<p class="limit">{escape(limit)}</p><p class="interval">{measurements(interval)}</p>'
-    details = card_source(item, unit)
-    if key == "act":
-        content = info + f'<div class="lead">{observation}<div>{bounds}</div>{details}</div>'
-    else:
-        content = (
-            f'<div class="compact"><div>{info}</div><div>{observation}{bounds}{details}</div></div>'
+        frame, body = (
+            "finding row",
+            f'<div>{head}{lead}{notes}</div><div class="figs">{figures}</div>{details}',
         )
-    if home:
-        content += link(f"findings.html#{key}", destination)
-    elif key == "faults":
-        content += link("corrections.html#camera", "Read the stopped-camera correction")
-    elif key == "codec":
-        content += link(
-            "inspect.html#replay",
-            "Replay an image-check decision · Sim-only · Learning on generated data",
+    return title, f'<article class="{frame}" id="{key}">{body}</article>'
+
+
+def ball_finding():
+    counts = ball_counts()
+    total, ideal, fixed = (counts[k] for k in ("BALL_TRIALS", "BALL_HITS", "BALL_FIXED"))
+    path = PROTOCOL / "continuous-sphere-catch.md"
+    study = path.read_text()
+    every = re.search(r"full factorial contains (\d+) continuous native trials", study)[1]
+    method = (
+        "<h3>What was compared?</h3><p>Four software signs of a finished handover, against what "
+        "happened in the simulation: a solid sphere fell from two hands onto a flat plane.</p>"
+        "<h3>What does each sign measure?</h3><p><b>Grasp:</b> force on both pads of the first "
+        "hand, and less drop than free fall. <b>Handover:</b> the same at the second hand, after "
+        "the first has gone. <b>Seating:</b> load on the plate at the right height, with the mark "
+        "within ±15°. <b>Turn:</b> the mark seen on one side of the line, then on the other, while "
+        "the plate carries the load.</p>"
+        "<h3>How was it tested?</h3><p>The jaws don’t move in this simulation. A hand lets go by "
+        "being taken away. Each trial was scored from a fixed camera looking straight down, and "
+        f"again with ideal tracking of the ball. Both views read every sample. The {total} are the "
+        f"trials with a landing plate and no added twist, out of {every} in the study.</p>"
+    )
+    slowed = PROTOCOL / "custody-seating-observations.md"
+    fell, less = re.search(
+        r"still fell \*\*([\d.]+) m in half a second\*\*.*?"
+        r"least reduction in descent among the \d+ witnessed traces was ([\d.]+) m\.",
+        slowed.read_text(),
+        re.S,
+    ).groups()
+    light, heavy = re.search(
+        r"The two counterexamples used the same disjoint held-out layout, .*? "
+        r"at the two modeled masses of (\d+) and (\d+) g\.",
+        study,
+    ).groups()
+    return finding(
+        "ball",
+        "Sim-only · One solid sphere and a flat plane",
+        "In simulation, one hand let go of a ball, and it slipped through the second hand. In the "
+        f"next half second it fell {float(fell):.2f} m, only {float(less) * 100:.0f} cm less than "
+        "with no hand there at all. My handover sign took that for a hold.</p><p>The software "
+        "looked for a grasp, a handover, seating in a dock and a turn. With ideal tracking and "
+        f"every sample read, it found all four in {ideal} of {total} trials.",
+        marks(
+            total,
+            ideal,
+            "trials",
+            f"<b>{ideal} of {total}</b> showed all four signs, with ideal tracking",
+            wrong=True,
         )
-    return f'<article class="entry" id="{key}">{content}</article>'
-
-
-CONTROL_DESCRIPTION = (
-    "A model proposes an action. The supervisor checks it against the virtual cage, "
-    "joint limits and step limits. Only the supervisor can issue a goal."
-)
-
-
-def home_page(cards, changes):
-    from exhibit_plate import plate
-
-    observations = "".join(finding(cards, key, True) for key in ("act", "codec", "faults"))
-    scope_notes = source(document("Project scope", README) + document("Owner status", STATE))
-    return plate() + (
-        "\n"
-        f'<section class="block"><h2>What the tests showed</h2>{observations}\n'
-        '<a href="findings.html">All findings</a></section>\n'
-        '<section class="block"><div class="split"><h2>What exists today</h2>\n'
-        "<p>The evidence so far comes from simulation, fake devices, timing measured on the "
-        "host computer, and software tests. No arm has been powered.</p></div></section>\n"
-        '<section class="block"><ul '
-        f'class="goals">{cell("Physical handover")}</ul>\n'
-        "<p>There is no admitted demonstration dataset, no checkpoint trained on "
-        "demonstrations and no physical evaluation outcome.</p>\n"
-        '<a href="rig.html#milestones">See the task criteria</a></section>\n'
-        '<section class="block split"><div class="stack"><h2>Who can issue a '
-        "motor goal?</h2>\n"
-        f"<p>{CONTROL_DESCRIPTION}</p>\n"
-        '<p>A human authorizes a session separately.</p><div class="actions">\n'
-        '<a href="inspect.html#queue">Follow a stopped-camera decision · Fake '
-        "devices</a>\n"
-        f'<a href="how.html">How control works</a></div></div>{fork()}</section>\n'
-        '<section class="block pair"><h2>Could another analyst reconstruct the '
-        f"result?</h2>{ladder()}\n"
-        "<div><p>Start with a claim, check what was counted, then compare the "
-        "stored evidence with the recorded digest. A match does not identify the "
-        "author or grant permission.</p>\n"
-        '<div class="actions"><a href="inspect.html#trace">Trace a claim · '
-        "Digests of local reports</a>\n"
-        '<a href="trust.html#ladder">What the evidence establishes</a></div></div>'
-        "</section>\n"
-        f'<section class="block"><h2>What changed</h2>{changes}<a '
-        'href="corrections.html#lab-log">Lab log</a></section>\n'
-        '<section class="block split"><h2>What has to happen next?</h2><div>\n'
-        "<p>Step 1 is open. The owner needs to name the archive that holds the "
-        "preparation worksheets and evidence, choose an independent backup "
-        "destination, complete and log the backup, then verify a restore. "
-        "Authorizing a session is a separate decision.</p>\n"
-        '<a href="roadmap.html#step-1">See the roadmap</a>\n'
-        f"{scope_notes}</div></section>"
+        + marks(total, fixed, "trials", f"<b>{fixed} of {total}</b> did with a fixed camera"),
+        "The picture is a drawing. In the simulation there was no dock and no handle, and the jaws "
+        f"never moved. Both trials came from one layout, with a {light} g and a {heavy} g ball "
+        "and no friction at the second hand. With ideal tracking or a fixed camera, the software "
+        f"took a falling ball for a handover in {counts['BALL_MISTAKEN']} trials without friction. "
+        f"In the {counts['BALL_GRIPPY']} with normal friction, the second hand did hold the ball "
+        "until the simulation took the hand away. The software then took the landing for seating, "
+        "but never saw all four signs. The counts don’t say how often this would happen on a real "
+        "bench.",
+        "Exact counts for these trials.",
+        method
+        + document("Falling-ball study", path)
+        + document("How far a slowed ball fell", slowed),
+        wide='<canvas class="band" data-draw="slip" role="img" aria-label="Drawing. A red ball '
+        'slips out of the lower of two robot hands. The upper hand has already let go."></canvas>',
     )
 
 
-def geometry(card):
-    starts, teacher, held, low, high = re.findall(r"\d+(?:\.\d+)?", card["result"])
+def card_findings(cards):
+    """The other eight findings. Most take their numbers from the pinned evidence extract."""
+    act = cards["act"]
+    count, policies, starts = re.findall(r"\d+", act["result"])
+    if (count, policies) != ("12", "12"):
+        raise ValueError("The policy headline does not match its card")
+    error, level, lo, hi = (round(float(n)) for n in re.findall(r"\d+(?:\.\d+)?", act["interval"]))
+    known = cards["geometry"]
+    teacher = re.search(r"teacher averaged ([\d.]+) mm", known["result"])[1]
+    yield finding(
+        "act",
+        "Sim-only · Image tracking · Learning on generated data",
+        "When two hands hold one thing, they have to move together. So each model (roboticists "
+        "say policy) had to follow a moving target, using simulated camera images. On each of "
+        f"the same {starts} starts, {count} of {policies} tracked it less closely than the "
+        "receiving arm did by holding still.</p><p>A program that was given the "
+        f"exact geometry stayed {teacher} mm away on average, when the simulated arm made each "
+        "movement in full. So the target could be followed.",
+        marks(12, 12, "models", f"<b>{count} of {policies}</b> lost to holding still", wrong=True),
+        "The same starts were reused across conditions. Contact, grip and handover were outside "
+        "this test.",
+        f"One of the twelve averaged {error} mm worse than holding still ({level}% interval {lo} "
+        f"to {hi} mm).",
+        card_method(act, "The stationary comparison uses frozen RGB ACT policies.")
+        + f"<h3>And with the exact geometry?</h3><p>{escape(known['method'])} "
+        f"{escape(known['result'])} {escape(known['interval'])} {escape(known['limit'])}</p>"
+        + "".join(
+            record(ref["label"], ref["sha256"], "original report") for ref in known["sources"]
+        ),
+        wide=ruler(cards),
+    )
 
-    def lane(name, value, shape):
-        return (
-            f'<tr><th scope="row">{name}</th>\n'
-            '<td class="lane" aria-hidden="true"><svg><line x1="0" x2="100%" y1="8" '
-            'y2="8" stroke="var(--guide)"/>\n'
-            f'{shape}</svg></td><td class="value">{value} mm</td></tr>'
+    faults = cards["faults"]
+    caught, cases, seen, frozen = re.findall(r"\d+", faults["result"])
+    absent_frame_timing(caught, cases)
+    yield finding(
+        "faults",
+        "Software stand-ins · Fixed list of faults",
+        "When a picture went missing, the repaired software ordered a stop and raised a fault at "
+        f"once, in {caught} of {cases} cases. When the picture froze but its timestamps kept "
+        f"moving, it ordered a stop in {seen} of {frozen}.</p><p>Two matching pictures don’t prove "
+        "that a camera froze, because a still scene can look the same. A real sensor’s noise might "
+        "tell them apart, and I haven’t tested that.",
+        marks(
+            int(cases), int(caught), "cases", f"<b>{caught} of {cases}</b> missing pictures caught"
         )
-
-    def x(v):
-        return f"{100 * float(v) / float(high):.6f}%"
-
-    dot = f'<circle cx="{x(teacher)}" cy="8" r="5" fill="currentColor"/>'
-    square = (
-        f'<rect x="{x(held)}" y="3" width="10" height="10" fill="var(--paper)" '
-        'stroke="currentColor" stroke-width="2" transform="translate(-5)"/>'
-    )
-    bracket = (
-        f'<g stroke="currentColor" stroke-width="2"><line x1="{x(low)}" x2="100%" '
-        'y1="8" y2="8"/>\n'
-        f'<line x1="{x(low)}" x2="{x(low)}" y1="2" y2="14"/>\n'
-        '<line x1="100%" x2="100%" y1="2" y2="14"/></g>'
-    )
-    rows = lane("Teacher with known geometry", teacher, dot)
-    rows += lane("Stationary receiver", held, square)
-    rows += lane("Learned image policies", f"{low}–{high}", bracket)
-    return (
-        '<article class="entry stack" id="geometry">\n'
-        '<p class="kind">Sim-only · Free-space motion</p><h2>The geometry teacher '
-        "tracked more closely</h2>\n"
-        "<p>Full kinematic response · Broad residual ACT policies</p>\n"
-        f'<table class="geometry"><caption>Mean tracking error over {starts} '
-        "starts. Lower is closer.</caption>\n"
-        f"<tbody>{rows}</tbody></table>\n"
-        "<p>The bracket shows the range of mean errors across training seeds.</p>\n"
-        f'<p class="interval">{measurements(card["interval"])}</p>\n'
-        '<p class="limit">The teacher used known model geometry. Contact and '
-        "handover were outside this test.</p>\n"
-        f"{card_source(card, 'Sim-only · Free-space motion')}</article>"
+        + marks(
+            int(frozen), int(seen), "cases", f"<b>{seen} of {frozen}</b> frozen pictures caught"
+        ),
+        "Stopping keeps the motors on, at the last target. There were no real cameras or arms in "
+        "these tests, so they can’t say how far a real arm would move before it stopped.",
+        "Exact counts for these cases.",
+        card_method(faults, "Software fixture · Fixed fault matrix"),
+        link("corrections.html#camera", "Read how the camera check was corrected")
+        + ask(
+            "Tell me how you would spot it",
+            "How can software spot a frozen camera when its timestamps look normal?",
+        ),
     )
 
+    codec = cards["codec"]
+    groups, group_total, shown = map(int, re.findall(r"\d+", codec["result"]))
+    results = (PROTOCOL / "codec-card-results.md").read_text()
+    table = re.findall(r"^\| (Clean|Restyled, valid) \| (\d+) \| (\d+) \|", results, re.M)
+    accepted = {name: (int(before), int(after)) for name, before, after in table}
+    before, after, checked = re.search(
+        r"^\| Clean \| \d+ \| \d+ \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \|$", results, re.M
+    ).groups()
+    if accepted["Clean"] != (shown, 0) or f"hold controller scored {checked} mm" not in results:
+        raise ValueError("Reconcile the image check with its results")
+    early, tried = re.search(
+        r"used eight other starts .*? and admitted (\d+)/(\d+) clean primary images", results
+    ).groups()
+    yield finding(
+        "codec",
+        "Sim-only · AV1 and one crop",
+        "A card is a small picture that shows which way to move. A small trained model follows it, "
+        "and a strict check must accept the picture first. The check expected pictures saved "
+        "without loss. Once they had been through AV1 video, it refused every clean card, in "
+        f"{groups} of {group_total} start groups.</p><p>The model could still follow them. It "
+        f"stayed {after} mm from its target on average, against {before} mm before the video. "
+        f"Stopped by the check, it averaged {checked} mm away, the same as standing still.",
+        marks(shown, shown, "cards", f"<b>{shown} of {shown}</b> clean cards accepted before AV1")
+        + marks(shown, 0, "cards", f"<b>0 of {shown}</b> accepted after"),
+        f"Of {shown} valid cards drawn in another style, {accepted['Restyled, valid'][1]} still "
+        f"got through. In an earlier run on eight other starts, {early} of {tried} clean cards did "
+        "too. Other codecs, crops, cameras and checks need their own test.",
+        codec["interval"],
+        card_method(codec, "Sim-only · Learning on generated data"),
+        link("inspect.html#replay", "Replay one of these decisions"),
+    )
+    yield reach_finding()
+    yield placement_finding()
 
-def extra_findings():
-    placement = PROTOCOL / "task1-placement-study.md"
-    text = placement.read_text()
+    recorder = cards["recorder"]
+    first, second, qualified = [
+        tuple(map(int, pair)) for pair in re.findall(r"(\d+)/(\d+)", recorder["result"])[:3]
+    ]
+    yield finding(
+        "recorder",
+        "Software stand-ins · Shared Mac",
+        "The recorder would save demonstrations, with a fixed number of moments to save in each "
+        "run. On a shared Mac, with a fallback setting forced on, the original one (the reports "
+        f"say stock) started {first[0]:,} of {first[1]:,} in one run and {second[0]:,} of "
+        f"{second[1]:,} in another. A candidate passed both checks in {qualified[0]} of "
+        f"{qualified[1]} scored runs.",
+        bar(*first, f"<b>{first[0]:,} of {first[1]:,}</b> moments started, in one run")
+        + bar(*second, f"<b>{second[0]:,} of {second[1]:,}</b> moments started, in another run")
+        + marks(
+            *qualified[::-1],
+            "runs",
+            f"<b>{qualified[0]} of {qualified[1]}</b> scored runs passed, for the candidate",
+        ),
+        "Two comparison runs I had planned were missing, so the original recorder stayed.",
+        "These counts are for this one Mac, not for recorders in general.",
+        card_method(recorder, "Software stand-ins · Shared Mac"),
+        link("corrections.html#recorder", "Read how the recorder decision was corrected"),
+    )
+
+    shutdown = cards["shutdown"]
+    failed, interrupted, checks = re.findall(
+        r"(\d+) of (\d+) .*? All (\d+) checks", shutdown["result"]
+    )[0]
+    yield finding(
+        "shutdown",
+        "Software test · Recordings on one computer",
+        f"Before the repair, {failed} of {interrupted} interrupted-save cases failed. After it, "
+        "cleanup keeps the rows that were already in the index, and all "
+        f"{checks} checks in the after-repair run passed.",
+        marks(
+            int(interrupted),
+            int(failed),
+            "saves",
+            f"<b>{failed} of {interrupted}</b> interrupted saves failed before",
+            wrong=True,
+        )
+        + marks(
+            int(checks),
+            int(checks),
+            "checks",
+            f"<b>{checks} of {checks}</b> dataset checks passed after",
+        ),
+        "This doesn’t show that a real arm’s power was cut.",
+        "Software checks only, on one computer.",
+        card_method(shutdown, "Interrupted-save cases before repair and checks after repair."),
+        link("corrections.html#shutdown", "Read how saving was repaired"),
+    )
+    yield host_finding()
+
+
+def placement_finding():
+    path = PROTOCOL / "task1-placement-study.md"
+    text = path.read_text()
     dock = text.split("## Results\n\n", 1)[1].split(" The table", 1)[0]
     terminal = re.search(r"All \d+ cooperative handover terminals.*?\.", text)[0]
     count, positions, mass = re.search(
         r"(\w+) of (\d+) discrete dock centers .*? (\d+) g load", dock
     ).groups()
-    passed = {"Five": "5", "Four": "4"}.get(count, count)
+    needed = (
+        "All five lie in the lowest plane.",
+        "three branches",
+        "including intersecting controls",
+    )
+    if any(words not in text for words in needed):
+        raise ValueError("Reconcile the dock positions with the placement study")
+    stand_in = re.search(r"limiting classes of (\d+)\s+gripper-to-gripper", STATE.read_text())[1]
+    passed = {"Five": 5, "Four": 4}[count]
     n = re.search(r"All (\d+)", terminal)[1]
-    limits = "No route, seating or real actuator margin was tested."
     load = f"{mass} g load"
     quoted = escape(dock).replace(load, f'<span class="quantity">{load}</span>')
     method = (
         f"<h3>What was compared?</h3><p>{quoted} {escape(terminal)}</p>"
         "<h3>How was it tested?</h3><p>The finite solver used a vertical tool and turn proxy.</p>"
     )
+    return finding(
+        "placement",
+        "Sim-only · Deterministic model",
+        f"In simulation, {passed} of {positions} dock positions passed, all at the lowest height. "
+        "The arm could make the turn there within its limits, and on paper its motors were strong "
+        f"enough for a {mass} g load held still.</p><p>All {n} handover poses taken from an "
+        "earlier study brought the arms closer to each other or to the table than the software’s "
+        "own limits allow. In those poses both hands close on one virtual ball, not on the basket. "
+        "Half were controls, picked because the two hands overlap.",
+        marks(int(positions), passed, "dock positions", f"<b>{passed} of {positions}</b> passed"),
+        f"Three tries at each of the other {int(positions) - passed} positions found no passing "
+        f"pose, which doesn’t rule them out. For {stand_in} of the {n} handover poses, the "
+        "tightest limit stands in for a gap nobody has measured yet. No grip, route, seating or "
+        "real motor strength was tested.",
+        "Exact counts for these positions and poses.",
+        method + document("Placement study", path),
+        count=count,
+        positions=positions,
+    )
+
+
+def host_finding():
     timing = STATE.read_text().split("## December 1 · native timing and startup cleanup", 1)[1]
     images, chunks, budget = re.search(
-        (
-            r"three generated (\d+ × \d+) images.\s+All (\d+) requested chunks "
-            r"returned within the ([\d.]+) ms"
-        ),
+        r"three generated (\d+ × \d+) images.\s+All (\d+) requested chunks "
+        r"returned within the ([\d.]+) ms",
         timing,
     ).groups()
-    details = (
+    method = (
         "<h3>What was compared?</h3><p>Requested chunks and the turnaround budget.</p>"
         "<h3>How was it tested?</h3><p>The untrained ACT fixture ran on the host. "
         "These are exact counts for this workload.</p>"
     )
-    host_source = source(
-        details + document("December 1 · native timing and startup cleanup", STATE), "host"
-    )
-    return (
-        '<article class="entry stack" id="placement">\n'
-        '<p class="kind">Sim-only · Deterministic simulation</p><h2>Sim-only '
-        "placement in the deterministic model</h2>\n"
-        f'<p>In a deterministic simulation, <span class="quantity">{passed} of '
-        f"{positions}</span> dock positions passed geometry and <span "
-        f'class="quantity">{mass} g</span> load checks. All {n} inherited handover '
-        "endpoints violated the modeled cage. For handover, that placement "
-        "study checked only the inherited endpoints.</p>\n"
-        f'<p class="limit">{limits}</p><p class="interval">Exact counts for the '
-        "sampled model grid and inherited endpoints.</p>\n"
-        f"{source(method + document('Placement study', placement), 'placement')}</article>\n"
-        '<article class="entry stack" id="host"><p class="kind">Measured on the '
-        "host</p>\n"
-        "<h2>Action chunk timing</h2>\n"
-        f"<p>On the M4 Pro on 1 December, all {chunks} requested action chunks "
-        f'returned within the <span class="quantity">{budget} ms</span> budget, '
-        "using an untrained fixture and three generated <span "
-        f'class="quantity">{images}</span> images.</p>\n'
-        "<p>The operating system was updated later and the measurement has not "
-        "been repeated.</p>\n"
-        '<p class="limit">Camera, serial and physical timing remain '
-        "unmeasured.</p>\n"
-        f"{host_source}</article>" + reach_finding()
+    return finding(
+        "host",
+        "Measured on one computer",
+        "A model answers with a short run of movements at a time, called an action chunk. On the "
+        f"M4 Pro on 1 December, all {chunks} requested action chunks came back within the "
+        f"{budget} ms budget. The model was an untrained stand-in, and its three {images} images "
+        "were generated.",
+        marks(int(chunks), int(chunks), "chunks", f"<b>{chunks} of {chunks}</b> in time"),
+        "Camera, serial and physical timing remain unmeasured.",
+        "The operating system has been updated since, and I haven’t repeated the measurement on "
+        "the new version.",
+        method + document("Dated working notes, 1 December", STATE),
     )
 
 
@@ -545,6 +923,11 @@ def reach_finding():
     result = text.split("## Results\n\n", 1)[1].split("\n", 1)[0]
     limit = text.split("## Limits\n\n", 1)[1].split("\n", 1)[0]
     digests = dict(re.findall(r"(Study inventory|Study report) SHA-256: `([a-f0-9]{64})`", text))
+    gaps, own = re.search(
+        r"The three replays left (\d+) separation intervals unresolved, .*?: (\d+) limited by the "
+        r"camera mount and moving jaw of one hand",
+        text,
+    ).groups()
     if (
         not text.startswith("# Arm reach study\n\n**Sim-only.**")
         or not re.fullmatch(
@@ -562,6 +945,8 @@ def reach_finding():
             limit,
         )
         or len(digests) != 2
+        or "The 8 excluded cases are the 10 mm grip depths." not in text
+        or "The study had no known-good six-step route that the second program" not in text
     ):
         raise ValueError("Reconcile the arm reach finding with its study summary")
     method = (
@@ -570,42 +955,117 @@ def reach_finding():
         "routes for a six-step handover.</p>"
         "<h3>How was it tested?</h3><p>One program searched. A second program replayed "
         "complete candidates and had to bound the clearance between successive recorded "
-        "positions.</p>"
+        f"positions.</p><p>{escape(result)}</p><p>{escape(limit)}</p>"
     )
     name = "sources/arm-reach-study.md.txt"
     records = record("Arm reach study · public summary", digest(reach), "public summary", name)
     records += record("Study inventory · private records", digests["Study inventory"], "inventory")
     records += record("Study report · private", digests["Study report"], "original report")
-    return (
-        '\n<article class="entry stack" id="reach">\n'
-        '<p class="kind">Sim-only · Kinematics and geometry</p>'
-        "<h2>The simulation found shared poses for both arms. No full route was "
-        "confirmed.</h2>\n"
-        f"<p>{measurements(escape(result))}</p>\n"
-        f'<p class="limit">{escape(limit)}</p><p class="interval">Exact counts over a '
-        "fixed list of cases.</p>\n"
-        f"{source(method + records, 'reach')}</article>"
+    return finding(
+        "reach",
+        "Sim-only · Kinematics and geometry",
+        f"In the model the two arms stand side by side, {spacing()} apart. In 8 of 16 cases both "
+        "hands could reach the basket at once, by geometry alone and only with the tips of the "
+        "jaws. The other eight held it 10 mm deeper in the jaws and failed a grip check first, so "
+        "reach was never tried there.</p><p>Of 80 tries at a full six-move route, four were "
+        "complete. A second program replayed three of them and confirmed none.",
+        marks(16, 8, "cases", "<b>8 of 16</b> cases passed the grip check, by geometry")
+        + marks(80, 4, "route attempts", "<b>4 of 80</b> route attempts were complete")
+        + marks(3, 0, "replayed routes", "<b>0 of 3</b> replayed routes were confirmed"),
+        "A route may still exist. The replays showed no unwanted contact at the recorded "
+        f"positions. Between them, {gaps} gaps are unresolved, {own} of them between one hand’s "
+        "own camera mount and its moving jaw. Grip, force and load weren’t tested. The checking "
+        "program was not first tried on a route known to be good.",
+        "Exact counts over a fixed list of cases.",
+        method + records,
+        ask(
+            "Tell me how you would prove it",
+            "How do you prove an arm hit nothing between two recorded positions?",
+        ),
     )
+
+
+def ask(label, question):
+    """A link that starts the reader's message with this question."""
+    return f'<a href="#talk" data-about="{question}">{label}</a>'
 
 
 def findings(cards):
-    return (
-        finding(cards, "act")
-        + geometry(cards["geometry"])
-        + "".join(finding(cards, k) for k in ("codec", "faults", "recorder", "shutdown"))
-        + extra_findings()
+    entries = [ball_finding(), *card_findings(cards)]
+    keys = [re.search(r'id="(\w+)"', body)[1] for _, body in entries]
+    if keys != list(FINDINGS) or len(keys) != 9:  # The page says there are nine.
+        raise ValueError("The findings and their headlines are out of step")
+    jump = "".join(
+        f'<li><a href="#{key}">{title}</a></li>'
+        for key, (title, _) in zip(keys, entries, strict=True)
+    )
+    return "".join(body for _, body in entries), (
+        f'<ol class="jump">{jump}</ol><p class="limit key-line">In the figures, each hole is one '
+        "case. The filled ones are counted, and red ones went wrong. The rest stay empty. More "
+        "tests are in the code.</p>"
     )
 
 
-def readers():
-    return """<section class="block"><h2>Reader status</h2>
-<p>No human reader has tested this website.</p><p>Reader sessions · not observed</p></section>"""
+def day(iso):
+    year, month, number = iso.split("-")
+    return f"{int(number)} {MONTHS[int(month) - 1]} {year}"
 
 
-def changes(receipts, home=False):
+MONTHS = (
+    "January February March April May June July August September October November December"
+).split()
+
+
+REPAIR = (
+    (
+        "Write the rules",
+        "What will be tested, and what counts, before the test code exists.",
+        "3b35b65501458b2bb1cd066fe206dad567876f77",
+        "See the rules",
+    ),
+    (
+        "Run it",
+        "{total} cases. They expose a check that is one step late.",
+        "abf5aaa60106a89910edc10b3afe8164e7f87937",
+        "See the code that ran it",
+    ),
+    (
+        "Write new rules",
+        "What the repair must change, and what it must leave alone.",
+        "390bef3f271e52f93d27f6f7b7b0971b26a1f151",
+        "See the new rules",
+    ),
+    (
+        "Fix it and run all {total} again",
+        "The old result stays on record beside the new one.",
+        "e6a736c10e5b8ee84c0c606b85ca74b7a1db9eb4",
+        "See the fix",
+    ),
+)
+
+
+def repair():
+    """One mistake in four steps, each with its public commit, and what the correction changed."""
+    total, changed, same = repair_counts()
+    steps = "".join(
+        f"<li><h3>{name.format(total=total)}</h3><p>{about.format(total=total)}</p>"
+        f"{link(f'{CODE}/commit/{commit}', label)}</li>"
+        for name, about, commit, label in REPAIR
+    )
+    return (
+        '<p class="deck">The camera check reacted one step late. Here are the rules, the code and '
+        "the fix, in public and in order. It all ran on software stand-ins, and the raw records "
+        f'are private.</p><ol class="repair after">{steps}</ol><figure class="fix">'
+        f"{basket(total, changed, f'{total} cases, {changed} changed')}<figcaption>"
+        f"<span><b>{changed}</b> cases now react one step earlier</span>"
+        f"<span><b>{same}</b> measured the same as before</span></figcaption></figure>"
+    )
+
+
+def changes(receipts):
     dates = {
-        title: f"2026-{month}-{int(day):02d}"
-        for name, day, title in re.findall(
+        title: f"2026-{month}-{int(number):02d}"
+        for name, number, title in re.findall(
             r"^## (December|November) (\d+) (?:· )?(.+)$", STATE.read_text(), re.M
         )
         for month in ["12" if name == "December" else "11"]
@@ -626,106 +1086,87 @@ def changes(receipts, home=False):
         "cleanup": ("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"),
     }
     targets = {
-        "recorder": "findings.html#recorder",
-        "shutdown": "findings.html#shutdown",
-        "pacing": "findings.html#recorder",
-        "camera": "inspect.html#queue",
-        "cleanup": "findings.html#shutdown",
+        "recorder": ("findings.html#recorder", "Read the recorder finding"),
+        "shutdown": ("findings.html#shutdown", "Read the saving finding"),
+        "pacing": ("findings.html#recorder", "Read the recorder finding"),
+        "camera": ("inspect.html#queue", "Compare stopped-camera timing on software stand-ins"),
     }
-    entries = []
-    keys = sorted(dated, key=lambda k: (-int(dated[k].replace("-", "")), k))
-    for key in keys[:2] if home else keys:
-        copy = HOME_CORRECTIONS.get(key, CORRECTIONS[key]) if home else CORRECTIONS[key]
-        title, kind, before, change, limit = copy
-        tag = "h3" if home else "h2"
-        label = "Read the finding"
-        if key == "camera":
-            label = "Compare stopped-camera timing on fake devices"
-        observation = link(targets[key], label)
-        original = ""
+    entries, jump = [], []
+    newest_first = sorted(dated, key=lambda k: (-int(dated[k].replace("-", "")), k))
+    for key in sorted(newest_first, key="camera".__ne__):  # The camera story leads the page.
+        title, kind, before, change, limit = PLAIN_CORRECTIONS[key]
+        lab_title, _, was, now, still = CORRECTIONS[key]
+        details = document(*documents[key])
+        if key != "recorder":
+            details += document("Dated working notes", STATE)
+        details = (
+            f"<h3>The same correction, in the lab’s terms</h3><p>{lab_title}. {was} "
+            f"{now} {still}</p>{details}"
+        )
+        decided = ""
         if key == "recorder":
             date = receipts["recorder_decision_date"]
-            original = f"<p>Original decision · <time>{date}</time></p>"
-        if home:
-            evidence = link(f"corrections.html#{key}", "Read the correction")
-        else:
-            evidence = observation + source(
-                document(*documents[key]) + document("Dated working notes", STATE)
-                if key != "recorder"
-                else document(*documents[key])
-            )
-        evidence = ("<br>" if key == "camera" and not home else " · ") + evidence
-        entries.append(f"""<article class="note" id="{key}">
-<time datetime="{dated[key]}">{dated[key]}</time><div><{tag}>{title}</{tag}>{original}
-<p class="kind">{kind}</p><p><b>Before</b> · {before}</p><p><b>Change</b> · {change}</p>
-<div><b>Evidence</b>{evidence}</div><p class="limit">Still open · {limit}</p></div></article>""")
-    if home:
-        return "".join(entries)
-    notes = []
-    for date, summary in zip(log_dates, NOTES.values(), strict=True):
-        notes.append(
-            f'<article class="note"><time datetime="{date}">{date}</time>\n'
-            f"<div><b>Working note</b><p>{summary}</p></div></article>"
+            decided = f'&nbsp;· Original decision <time datetime="{date}">{day(date)}</time>'
+        jump.append(
+            f'<li><a href="#{key}">{title}<time datetime="{dated[key]}">{day(dated[key])}</time>'
+            "</a></li>"
         )
-    return (
-        "".join(entries) + '<section class="block" id="lab-log"><h2>Lab log</h2>'
-        "<p>Only linked evidence supports a finding.</p>"
-        + "".join(notes)
-        + source(document("Dated working notes", STATE))
-        + "</section>"
-        + readers()
+        onward = f'<p class="more">{link(*targets[key])}</p>' if key in targets else ""
+        kind = kind.replace("stand-ins", '<span class="whole">stand-ins</span>')
+        entries.append(f"""<article class="note" id="{key}">
+<p class="kind"><time datetime="{dated[key]}">{day(dated[key])}</time>&nbsp;·
+{kind.replace(" ·", "&nbsp;·")}{decided}</p>
+<h2>{title}</h2>
+{repair() if key == "camera" else ""}<div class="swap after"><div class="before"><h3>Before</h3>
+<p>{before}</p></div><div class="now"><h3>Now</h3><p>{change}</p></div></div>
+<div class="cols after"><p class="limit"><b>Still open.</b> {limit}</p>
+{onward}</div>{source(details, title)}</article>""")
+    notes = "".join(
+        f'<li><time datetime="{date}">{day(date)}</time><p>{summary}</p></li>'
+        for date, summary in zip(log_dates, NOTES.values(), strict=True)
     )
+    return (
+        "".join(entries) + '<section class="block" id="lab-log"><details class="group"><summary>'
+        "<h2>Lab log</h2><span>Short notes from the working record, in the lab’s own terms</span>"
+        '</summary><p class="limit">Only linked evidence supports a finding.</p>'
+        f'<ol class="log">{notes}</ol>'
+        f"{source(document('Dated working notes', STATE), 'the lab log')}</details></section>"
+    ), f'<ol class="jump">{"".join(jump)}</ol>'
 
 
 def bench():
-    from exhibit_plate import plate
-
-    key = "".join(
-        f"<li><b>{i}</b><div>{name}<span>{detail}</span></div></li>"
-        for i, (name, detail) in enumerate(KEY, 1)
-    )
     stages = (
-        "Grasp the replica",
-        "Pass it to the receiver",
+        "Grasp the basket",
+        "Pass it across",
         "Seat it within ±15° of the mark",
         "Turn it past the mark",
     )
-    goals = "".join(cell(name) for name in stages)
-    model = re.search(r"two (SO-ARM\d+) leader-follower pairs", README.read_text())[1]
-    design = DESIGN.read_text()
-    servos = re.search(r"six (STS\d+) per arm", design)[1]
-    reach = re.search(r"Reach \| (\d+ mm) shoulder-lift axis", design)[1]
-    bench_source = source(
-        document("Project description", README) + document("Planned bench design", DESIGN)
-    )
-    return plate(True) + (
-        "\n"
-        f'<ol class="key">{key}</ol>\n'
-        '<section class="block" id="milestones"><h2>The physical task</h2>\n'
-        "<p>A portafilter is the handled basket of an espresso machine.</p>\n"
-        "<p>Planned replica mass · at most 120 g</p>\n"
-        "<p>All milestones must occur in the same timed attempt.</p>\n"
-        f'<ol class="goals">{goals}</ol>\n'
-        f"{source(document('Task rubric', PROTOCOL / 'task1-milestones.md'))}</section>\n"
-        '<section class="block"><h2>Planned rig</h2>\n'
-        f"<p>{model} leader–follower pairs will share a tabletop. Each leader will "
-        "capture the demonstrator’s motion. The donor follower will carry the "
-        "replica to the receiver, which will seat and rotate it at the marked "
-        "dock.</p>\n"
-        "<table><caption>What is planned for the bench?</caption>\n"
-        '<thead><tr><th scope="col">Design intent · From documentation or the '
-        'model</th><th scope="col">Source</th></tr></thead>\n'
-        f'<tbody><tr><th scope="row">Two {model} leader–follower pairs</th>'
-        "<td>Project description</td></tr>\n"
-        f'<tr><th scope="row">Six {servos} servos per arm</th><td>Bench design · '
-        "Arm</td></tr>\n"
-        f'<tr><th scope="row">{reach} from the shoulder-lift axis to the gripper '
-        "frame · Model upper bound</th><td>Bench design · Reach</td></tr>\n"
-        f'<tr><th scope="row">{clock()} · Soft real-time</th><td>Control '
-        "architecture</td></tr></tbody></table>\n"
-        '<p class="limit">No dimensions have been measured on a built arm.</p>\n'
-        f"{bench_source}\n"
-        '<a href="how.html">Who controls the followers?</a></section>'
+    design, rubric = DESIGN.read_text(), PROTOCOL / "task1-milestones.md"
+    if "seating within ±15° of the mark" not in rubric.read_text() or "≤ 120 g" not in design:
+        raise ValueError("Reconcile the bench page with the task rubric and the design")
+    return fill(
+        "bench",
+        {
+            "KEY": "".join(
+                f"<li><b>{i}</b><h3>{name}</h3><p>{detail}</p></li>"
+                for i, (name, detail) in enumerate(KEY, 1)
+            ),
+            "LABELS": "".join(
+                f"<li><b>{i}</b><span>{name}</span></li>" for i, (name, _) in enumerate(KEY, 1)
+            ),
+            "GOALS": "".join(f"<li><i></i><h3>{name}</h3></li>" for name in stages),
+            "TASK_SOURCE": source(document("Task rubric", rubric), "the task"),
+            "MODEL": re.search(r"two (SO-ARM\d+) leader-follower pairs", README.read_text())[1],
+            "SERVOS": re.search(r"six (STS\d+) per arm", design)[1],
+            "REACH": re.search(r"Reach \| (\d+ mm) shoulder-lift axis", design)[1],
+            "CLOCK": clock(),
+            "SPACING": spacing(),
+            "RIG_SOURCE": source(
+                document("Project description", README) + document("Planned bench design", DESIGN),
+                "the planned rig",
+            ),
+            **words("rig"),
+        },
     )
 
 
@@ -733,84 +1174,200 @@ def clock():
     return re.search(r"(\d+ Hz) actuation clock", DESIGN.read_text())[1]
 
 
+def spacing():
+    """How far apart the simulations stand the two arms."""
+    text = (PROTOCOL / "arm-reach-study.md").read_text()
+    return re.search(r"zero yaw, an assumed (\d+ mm) spacing", text)[1]
+
+
+def reached():
+    text = (PROTOCOL / "arm-reach-study.md").read_text()
+    return re.search(r"^(8 of 16) cases passed the grip check", text, re.M)[1]
+
+
 def control():
-    stop_source = source(document("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md"))
-    return (
-        '<section class="block split"><div class="stack"><h2>Model proposal or '
-        "issued goal?</h2>\n"
-        f"<p>{CONTROL_DESCRIPTION}</p>\n"
-        f"<p>A human authorizes a session separately.</p></div>{fork()}</section>\n"
-        '<section class="block split"><h2>Who '
-        f"decides?</h2>{definitions(PRINCIPLES)}</section>\n"
-        '<section class="block split"><h2>One control tick</h2><div>\n'
-        "<p>The planned control loop is soft real-time.</p>\n"
-        f'<p>At the designed <span class="quantity">{clock()}</span> actuation '
-        "clock the supervisor reads observations, checks liveness, selects a "
-        "target and records the issued command. Policy inference runs off this "
-        "clock.</p>\n"
-        f"{source(document('Control architecture', DESIGN))}</div></section>\n"
-        '<section class="block split"><div class="stack"><h2>Three modes</h2>\n'
-        "<p>ACT, short for Action Chunking with Transformers, predicts a short "
-        "sequence of actions at a time. The plan is to train it on human "
-        f"demonstrations using LeRobot.</p></div>{definitions(MODES)}</section>\n"
-        '<section class="block split"><div class="stack"><h2>Three distinct stop '
-        "actions</h2>\n"
-        '<p class="kind">Design intent</p><p>The watchdog can only reduce what '
-        "the system may do.</p></div>\n"
-        f"<div>{definitions(STOPS)}{stop_source}</div></section>\n"
-        '<section class="block"><h2>Session authorization</h2><p>A person '
-        "authorizes one session for one task and checkpoint.</p>\n"
-        '<div class="actions"><a href="rig.html">See the planned bench</a>\n'
-        '<a href="inspect.html#queue">Follow a stopped-camera decision · Fake '
-        "devices</a></div></section>"
+    return fill(
+        "how",
+        {
+            "REACHED": reached(),
+            "CLOCK": clock().split()[0],
+            "CONTROL_SOURCE": source(document("Control architecture", DESIGN), "the supervisor"),
+            "PRINCIPLES": definitions(PRINCIPLES),
+            "STOPS": "".join(
+                f'<li><canvas data-draw="{picture}" aria-hidden="true"></canvas><h3>{name}</h3>'
+                f"<p>{about}</p><code>{code}</code></li>"
+                for picture, name, code, about in STOPS
+            ),
+            "STOP_SOURCE": source(
+                document("Shutdown confirmation", PROTOCOL / "shutdown-confirmation.md")
+                + document("Evaluation protocol", PROTOCOL / "evaluation.md"),
+                "the three ways to stop",
+            ),
+            "MODES": definitions(MODES),
+            **words("how"),
+        },
     )
+
+
+def home_page(cards):
+    total, changed, same = repair_counts()
+    caught, cases, seen, frozen = re.findall(r"\d+", cards["faults"]["result"])
+    count, policies, starts = re.findall(r"\d+", cards["act"]["result"])
+    steps = len(owner_steps())
+    balls = {k: v for k, v in ball_counts().items() if k != "BALL_FIXED"}
+    return fill(
+        "home",
+        {
+            **balls,
+            "BALL": fill("ball", {}),
+            "MISSING": f"{caught} of {cases}",
+            "FROZEN": f"{seen} of {frozen}",
+            "RULER": ruler(cards),
+            "POLICIES": f"{count} of {policies}",
+            "STARTS": starts,
+            "CASES": total,
+            "CHANGED": changed,
+            "SAME": same,
+            "CELLS": basket(total, changed, f"{total} cases, {changed} changed"),
+            "STEPS": steps,
+            "LAMPS": f'<div class="lamps" role="img" aria-label="{steps} steps, none done">'
+            + "<i></i>" * steps
+            + "</div>",
+        },
+    )
+
+
+def investors(cards):
+    """The same results and limits as the findings, in the order an investor asks for them."""
+    balls = ball_counts()
+    trials, fixed = balls["BALL_TRIALS"], balls.pop("BALL_FIXED")
+    count, models, starts = map(int, re.findall(r"\d+", cards["act"]["result"]))
+    shown = int(re.findall(r"\d+", cards["codec"]["result"])[2])
+    caught, cases, seen, frozen = map(int, re.findall(r"\d+", cards["faults"]["result"]))
+    others = "".join(
+        f'<article class="row"><div><h3>{escape(FINDINGS[key])}</h3><p>{about}</p>'
+        f'<p class="limit">{limit}</p><p class="more">{link(f"findings.html#{key}", label)}</p>'
+        f'</div><div class="figs">{figures}</div></article>'
+        for key, about, limit, label, figures in (
+            (
+                "act",
+                "Two hands that hold one thing have to move together. Twelve trained models used "
+                "simulated camera images to follow a moving target. All twelve tracked it less "
+                "closely than an arm that never moved. A program that was given the exact geometry "
+                "stayed about 4&nbsp;mm away, so the target could be followed.",
+                f"Simulation, with generated training data and the same {starts} starts for each "
+                "model. No grasp was tested.",
+                "Read about the twelve",
+                marks(models, count, "models", f"<b>{count} of {models}</b> lost", wrong=True),
+            ),
+            (
+                "codec",
+                "A card shows which way to move, and a strict check must accept the picture first. "
+                "It accepted every clean card from the original pictures. Once they had been "
+                "through AV1 video, it accepted none, though the model could still follow them.",
+                "Simulation. One codec and one crop. Others need their own test.",
+                "Read the video test",
+                marks(shown, shown, "cards", f"<b>{shown} of {shown}</b> accepted before")
+                + marks(shown, 0, "cards", f"<b>0 of {shown}</b> accepted after"),
+            ),
+            (
+                "faults",
+                "When a picture went missing, the repaired software ordered a stop at once. When "
+                "the picture froze but its timestamps kept moving, it never ordered a stop.",
+                "Software stand-ins for the model, the arms and the cameras. This doesn’t show how "
+                "far a real arm would move.",
+                "Read the camera test",
+                marks(cases, caught, "cases", f"<b>{caught} of {cases}</b> missing pictures caught")
+                + marks(frozen, seen, "cases", f"<b>{seen} of {frozen}</b> frozen pictures caught"),
+            ),
+        )
+    )
+    return fill(
+        "investors",
+        {
+            **balls,
+            "BALL": fill("ball", {}),
+            "BALL_FIGURES": marks(
+                trials,
+                balls["BALL_HITS"],
+                "trials",
+                f"<b>{balls['BALL_HITS']} of {trials}</b> showed all four signs, with ideal "
+                "tracking",
+                wrong=True,
+            )
+            + marks(
+                trials,
+                fixed,
+                "trials",
+                f"<b>{fixed} of {trials}</b> did with a fixed camera",
+            ),
+            "OTHERS": others,
+            "REPAIR": repair(),
+            "REACHED": reached(),
+            "STEPS": len(owner_steps()),
+        },
+    )
+
+
+GROUPS = (
+    ("Backup and restore", "A second copy, kept somewhere else, and proof that it restores.", 1, 1),
+    ("Environment", "The software and the computer, checked and recorded.", 2, 3),
+    ("Cameras and electronics", "USB power only. No arm has power yet.", 4, 10),
+    ("First power and week 0", "The first time a motor is switched on.", 11, 14),
+    ("Calibration and limits", "What the arms weigh, lift and hold, measured.", 15, 25),
+    (
+        "Causing faults on purpose",
+        "Cutting power, signals and software, under supervision.",
+        26,
+        29,
+    ),
+    ("Pilot and dataset", "People doing the task, with every recording reviewed.", 30, 37),
+    ("Training and evaluation", "Training a model, then scoring it blind.", 38, 44),
+)
 
 
 def roadmap():
-    steps = re.findall(r"^(\d+)\. \*\*(.+?)\.\*\*", LEDGER.read_text(), re.M)
-    if [int(n) for n, _ in steps] != list(range(1, len(OBSERVATIONS) + 1)):
-        raise ValueError("Owner procedure numbers or observation count changed")
+    steps = owner_steps()
+    if [n for _, _, a, b in GROUPS for n in range(a, b + 1)] != [int(n) for n, _ in steps]:
+        raise ValueError("The roadmap groups do not cover every step once")
     rows = []
-    for (i, label), observation in zip(steps, OBSERVATIONS, strict=True):
-        state = "Open" if i == "1" else "Pending"
-        extra = ""
-        if i == "1":
-            extra = (
-                "<ul><li>Name the archive.</li><li>Name an independent backup "
-                "destination.</li>\n"
-                "<li>Complete and log the backup.</li><li>Verify a restore.</li></ul>"
-            )
-        elif i == "41":
-            extra = "<p>Promotion here is the verdict issued before any evaluation rollout.</p>"
-        title = escape(label.split(" — ")[0])
-        target = ' id="step-1"' if i == "1" else ""
-        step = "Step 1 · Open" if i == "1" else f"Step {i}"
-        rows.append(f"""<li class="owner-step"><span class="label">{step}</span>
-<div><h3{target}>{title}</h3><small>{state} · No result recorded</small></div>
-<p class="kind">Observation needed</p><p>{escape(observation)}</p>{extra}</li>""")
-    groups = (
-        ("Environment", 2, 3),
-        ("Cameras and electronics", 4, 10),
-        ("First power and Week 0", 11, 14),
-        ("Calibration and limits", 15, 25),
-        ("Fault commissioning", 26, 29),
-        ("Pilot and dataset", 30, 37),
-        ("Training and evaluation", 38, 44),
+    for (i, label), plain, observation in zip(steps, STEPS, OBSERVATIONS, strict=True):
+        rows.append(
+            f'<li class="owner-step" id="step-{i}"><span class="num">{i}</span>'
+            f"<div><h3>{plain}</h3>"
+            f"<small>In the lab’s list: {escape(label.split(' — ')[0])}</small>"
+            f"<small>{'Next' if i == '1' else 'Pending'} · No result recorded</small></div>"
+            f"<p>{escape(observation)}</p></li>"
+        )
+
+    def about(a, b):
+        return f"Step {a}" if a == b else f"Steps {a} to {b}"
+
+    groups = "".join(
+        f'<details class="group" id="{name.lower().replace(" ", "-")}"{" open" if a == 1 else ""}>'
+        f"<summary><h2>{name}</h2><span>{about(a, b)}. {text}</span></summary>"
+        f"<ol>{''.join(rows[a - 1 : b])}</ol></details>"
+        for name, text, a, b in GROUPS
     )
-    more = ""
-    for name, a, b in groups:
-        slug = name.lower().replace(" ", "-")
-        more += f"""<details class="group" id="{slug}"><summary>{name} · {a}–{b}</summary>
-<ol class="steps" start="{a}">{"".join(rows[a - 1 : b])}</ol></details>"""
+    marked = {1: ' class="open-step"', 11: ' class="first-power"'}
+    lights = "".join(
+        f'<li><p>{name}</p><ol start="{a}">'
+        + "".join(
+            f'<li><a href="#step-{i}"{marked.get(i, "")} aria-label="Step {i}: {STEPS[i - 1]}">'
+            f"{i}</a></li>"
+            for i in range(a, b + 1)
+        )
+        + "</ol></li>"
+        for name, _, a, b in GROUPS
+    )
     return (
-        f'<section class="block"><h2>{len(steps)} owner steps</h2>\n'
-        f'<ol class="steps">{rows[0]}</ol><p>First power requires separate '
-        "authorization.</p>\n"
-        f'{more}<details class="source"><summary>Source and method</summary>\n'
-        "<p>IMPLEMENTATION_NOTES.md · Retained locally; document bytes omitted "
-        "from this edition. SHA-256 of the full document</p>\n"
-        f"<code>{digest(LEDGER)}</code></details></section>"
-    )
+        '<section class="block"><p class="after-list">These are the steps on the bench. Each lists '
+        "the observation it needs. In simulation, the next study asks about weight: does the grip "
+        "hold while the load passes? It hasn’t been approved or run. "
+        '<a href="findings.html">The studies so far are in Findings</a>.</p>'
+        f"{groups}"
+        f"{source(document('Owner procedure, step by step', LEDGER), 'the steps')}</section>"
+    ), f'<ol class="lit">{lights}</ol>'
 
 
 def evidence():
@@ -819,48 +1376,58 @@ def evidence():
         raise ValueError("Trust vocabulary changed")
     rows = ""
     for key, (question, meaning) in TRUST.items():
-        values = fields[key].split(" (")[0]
-        rows += (
-            f'<tr><th scope="row">{question}</th><td><code>{key}</code></td><td>'
-            f"<code>{escape(values)}</code></td><td>{meaning}</td></tr>"
+        allowed = re.sub(
+            r"\w+", r'<span class="whole">\g<0></span>', escape(fields[key].split(" (")[0])
         )
-    promotion_source = source(
-        document("Promotion and post-session checks", ROOT / "configs/gates/promotion.yaml")
-    )
-    return (
-        f'<section class="block pair"><h2>The evidence ladder</h2>{ladder()}\n'
-        "<div><p>Deployment permission · NONE</p><p>A match does not identify the "
-        "author or grant permission.</p></div></section>\n"
-        '<section class="block split"><h2>Who can authorize a session?</h2>'
-        f"<div>{definitions(DECISIONS)}\n"
-        f"{promotion_source}</div></section>\n"
-        '<section class="block"><h2>What a bundle can establish</h2>\n'
-        "<p>These fields describe the vocabulary. A verdict cannot authorize a "
-        "session.</p>\n"
-        '<table class="fields"><caption>What the fields mean</caption><thead><tr>'
-        '<th scope="col">Question</th>\n'
-        '<th scope="col">Field</th><th scope="col">Allowed values</th><th '
-        'scope="col">Interpretation</th></tr></thead>\n'
-        f"<tbody>{rows}</tbody>"
-        f"</table>{source(document('Trust states', README))}</section>\n"
-        '<section class="block split" id="check"><h2>How to check the '
-        "evidence</h2><div>\n"
-        "<p>To check an included file, compute its SHA-256 digest and compare all "
-        "64 characters with its entry in the build inventory.</p>\n"
-        "<p>The offline builder packages registered evidence, original schematics "
-        "and the existing replay. Each evidence card names its source. Inspect "
-        "checks its embedded data locally before drawing interactive curves.</p>\n"
-        '<div class="actions"><a href="SHA256SUMS">Build inventory</a>\n'
-        '<a href="inspect.html#trace">Trace a claim · Digests of local reports</a>'
-        "</div></div></section>\n"
-        f'{readers()}<section class="block" id="credits"><h2>Credits</h2>\n'
-        "<p>The design draws on ALOHA and ACT, UMI and Diffusion Policy, LeRobot, "
-        "the SO-ARM100/101 design and MuJoCo Menagerie models.</p>\n"
-        f"{source(document('Project lineage', DESIGN))}</section>"
+        rows += (
+            f'<tr><th scope="row">{question}</th><td data-label="Field"><code>{key}</code></td>'
+            f'<td data-label="Allowed values"><code>{allowed}</code></td>'
+            f'<td data-label="What it means">{meaning}</td></tr>'
+        )
+    marks_file = ROOT / "configs/gates/promotion.yaml"
+    limits = marks_file.read_text()
+    ticks = int(re.search(r"min_ticks: (\d+)", limits)[1])
+    p99 = float(re.search(r"p99_max_ms: ([\d.]+)", limits)[1])
+    if "max_violating_frames: 0 " not in limits:
+        raise ValueError("Reconcile the pass marks with their file")
+    boundary = re.search(r"boundary sentence verbatim:\n\n> (.+)", BOUNDARY.read_text())[1]
+    return fill(
+        "evidence",
+        {
+            "LADDER": ladder(),
+            "DECISIONS": definitions(DECISIONS),
+            "TICKS": f"{ticks:,}",
+            "SLOWEST": f"{p99:g}",
+            "PROMOTION_SOURCE": source(document("Pass marks", marks_file), "the pass marks"),
+            "FIELDS": rows,
+            "FIELD_SOURCE": source(
+                f"<p>{escape(boundary)}</p>"
+                + document("Trust boundary", BOUNDARY)
+                + document("Trust states", README),
+                "the fields",
+            ),
+            "CREDIT_SOURCE": source(document("Project lineage", DESIGN), "the credits"),
+            **words("trust"),
+        },
     )
 
 
-def build(destination, generate, study, queue, stages):
+ASSETS = (
+    "editorial.css",
+    "inspect.css",
+    "plain.css",
+    "parts.js",
+    "stage.js",
+    "site.js",
+    "favicon.svg",
+    "card.jpg",
+    "card-investors.jpg",
+    "replay.js",
+    "exhibit_evidence.json",
+)
+
+
+def build(destination, generate, study, queue):
     evidence_path = SITE / "exhibit_evidence.json"
     if digest(evidence_path) != "2339833b02a703d5e376f7837a24da64da7d2890405cd6dce9f9c25fa57ba652":
         raise ValueError("Notebook projection digest differs")
@@ -880,23 +1447,28 @@ def build(destination, generate, study, queue, stages):
         body = body.replace(f'href="{href}"', f'href="sources/{filename}"')
     inspect.write_text(body)
     shutil.copyfile(PROTOCOL / "arm-reach-study.md", assets / "arm-reach-study.md.txt")
-    for name in ("editorial.css", "replay.js", "exhibit_evidence.json"):
+    for name in ASSETS:
         shutil.copyfile(SITE / name, destination / name)
-    shutil.copyfile(SITE / "inspect.css", destination / "site.css")
+    for name in ("fonts", "stills"):
+        shutil.copytree(SITE / name, destination / name, dirs_exist_ok=True)
     shutil.copyfile(study, destination / "study.json")
     shutil.copyfile(queue, destination / "queue.json")
     pages = {
-        "index": home_page(cards, changes(receipts, True)),
-        "rig": bench(),
-        "how": control(),
+        "index": (home_page(cards),),
+        "rig": (bench(),),
+        "how": (control(),),
         "findings": findings(cards),
         "corrections": changes(receipts),
         "roadmap": roadmap(),
-        "trust": evidence(),
+        "trust": (evidence(),),
+        "investors": (investors(cards),),
+        "404": ("",),
     }
     for route, content in pages.items():
-        (destination / f"{route}.html").write_text(page(route, content))
-    build_investor_page.build(destination)
+        (destination / f"{route}.html").write_text(page(route, *content))
+    # GitHub shows this page at any wrong address, so its links start from the site's root.
+    lost = destination / "404.html"
+    lost.write_text(re.sub(r'(href|src)="(?!\w+:|#)', r'\1="/Kedalion/', lost.read_text()))
     files = sorted(p for p in destination.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     (destination / "SHA256SUMS").write_text(
         "".join(f"{digest(p)}  {p.relative_to(destination)}\n" for p in files)

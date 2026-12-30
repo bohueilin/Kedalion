@@ -1,43 +1,101 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy"
- content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>Control · Kedalion</title><link rel="stylesheet" href="editorial.css">
-</head><body><a class="skip" href="#main">Skip to content</a>
-<header><div class="band"><div class="wrap" role="group" aria-label="Project status">
-<span>Sim-only</span><i></i><span>No arm powered</span><i></i>
-<a href="roadmap.html#step-1" aria-label="Step 1 open · Backup and restore">Step 1 open<b> · Backup and restore</b></a>
-</div></div><div class="wrap mast">
-<a class="brand" href="index.html" aria-label="Kedalion home">
-<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor"
- stroke-width="3.2" stroke-linecap="square"><path d="M2 18h5V8h6M7 18v10h6M34 18h-5V8h-6M29 18v10h-6"/></svg>Kedalion</a>
-<nav class="desktop" aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html">Bench</a><a href="how.html" aria-current="page">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a><a href="inspect.html">Inspect</a></nav>
-<a class="mobile" href="inspect.html">Inspect</a>
-<details class="menu"><summary>Menu</summary><nav aria-label="Exhibit"><a href="findings.html">Findings</a><a href="rig.html">Bench</a><a href="how.html" aria-current="page">Control</a><a href="corrections.html">Corrections</a><a href="roadmap.html">Roadmap</a><a href="trust.html">Evidence</a></nav></details>
-</div></header>
-<main id="main" tabindex="-1"><div class="opening">
-<h1>Who can issue a motor goal?</h1><p class="deck">Only the supervisor can send a goal to the follower arms.</p></div><section class="block split"><div class="stack"><h2>Model proposal or issued goal?</h2>
-<p>A model proposes an action. The supervisor checks it against the virtual cage, joint limits and step limits. Only the supervisor can issue a goal.</p>
-<p>A human authorizes a session separately.</p></div><figure><figcaption class="label">Design schematic</figcaption>
-<div class="fork"><b class="raw">Model proposal</b>
-<div class="check"><b>Supervisor</b>Virtual cage, joint limits and step limits</div>
-<div class="branch"><span><b></b>Issued goal</span><span>or</span>
-<span><b class="bar"></b>Proposal withheld</span></div></div>
-<figcaption>Design intent · exercised on fake devices</figcaption></figure></section>
-<section class="block split"><h2>Who decides?</h2><dl class="definition"><div><dt>Model proposes.</dt><dd>The policy suggests a short sequence of actions.</dd></div><div><dt>Environment verifies.</dt><dd>The supervisor checks each action against the virtual cage, joint limits and step limits.</dd></div><div><dt>Gate decides.</dt><dd>A fixed rule reads the evidence and returns a verdict.</dd></div><div><dt>Trace proves.</dt><dd>The trace lets a reader check what was recorded. It cannot establish who wrote it or what moved on a real bench.</dd></div><div><dt>Capability is not permission.</dt><dd>A person authorizes one session for a particular task and checkpoint.</dd></div></dl></section>
-<section class="block split"><h2>One control tick</h2><div>
-<p>The planned control loop is soft real-time.</p>
-<p>At the designed <span class="quantity">30 Hz</span> actuation clock the supervisor reads observations, checks liveness, selects a target and records the issued command. Policy inference runs off this clock.</p>
-<details class="source"><summary>Source and method</summary><div class="record"><b>Control architecture</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">e0efb7bd4e71…94fb</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></div></details></div></section>
-<section class="block split"><div class="stack"><h2>Three modes</h2>
-<p>ACT, short for Action Chunking with Transformers, predicts a short sequence of actions at a time. The plan is to train it on human demonstrations using LeRobot.</p></div><dl class="definition"><div><dt>Human demonstration</dt><dd>The operator guides the leaders. The recorder saves the demonstration.</dd></div><div><dt>SHADOW</dt><dd>The policy predicts actions while the person keeps control.</dd></div><div><dt>Supervised autonomy</dt><dd>The supervisor checks the policy’s proposals before issuing any goal.</dd></div></dl></section>
-<section class="block split"><div class="stack"><h2>Three distinct stop actions</h2>
-<p class="kind">Design intent</p><p>The watchdog can only reduce what the system may do.</p></div>
-<div><dl class="definition"><div><dt>HOLD</dt><dd>HOLD keeps the current target with torque on.</dd></div><div><dt>PARK_THEN_RELEASE</dt><dd>PARK_THEN_RELEASE moves toward the recorded rest pose and releases only after rest is confirmed.</dd></div><div><dt>CUT</dt><dd>CUT removes follower power through an independent relay. It is a hardware action.</dd></div></dl><details class="source"><summary>Source and method</summary><div class="record"><b>Shutdown confirmation</b><p>Retained locally</p><p>SHA-256 · original document</p><span class="label">f633c9851470…8241</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span></summary><code>f633c98514704cbb68b5f487b9c42f6fdd4d1e9f89d9209a008c7f1a059d8241</code></details></div></details></div></section>
-<section class="block"><h2>Session authorization</h2><p>A person authorizes one session for one task and checkpoint.</p>
-<div class="actions"><a href="rig.html">See the planned bench</a>
-<a href="inspect.html#queue">Follow a stopped-camera decision · Fake devices</a></div></section></main>
-<footer><p>Kedalion · Local exhibit · No physical result · Simulation, fake-device, host-measured and software-test evidence</p>
-<nav aria-label="References"><a href="trust.html#check">How to check the evidence</a>
-<a href="SHA256SUMS">Build inventory</a><a href="corrections.html#lab-log">Lab log</a>
-<a href="trust.html#credits">Credits</a></nav></footer></body></html>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-g2+TD6R0CIth/mcxOnrVBH9OXEfGvW/x9ehR7zRw2pY='; font-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>How it works · Kedalion</title><meta name="description" content="Six moves. Everything turns on the fifth, when the first hand lets go.">
+<meta property="og:title" content="How a handover should go"><meta property="og:type" content="website">
+<meta property="og:description" content="Six moves. Everything turns on the fifth, when the first hand lets go.">
+<meta property="og:url" content="https://bohueilin.github.io/Kedalion/how.html"><link rel="canonical" href="https://bohueilin.github.io/Kedalion/how.html">
+<meta property="og:image" content="https://bohueilin.github.io/Kedalion/card.jpg">
+<meta property="og:image:alt" content="Drawing. Two robot arms at night. One holds a metal basket and the other looks as if it has closed on the red handle, under the words: When can the first hand let go?">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#dfe8e3">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/NationalPark-Regular.woff" as="font" type="font/woff" crossorigin>
+<style>@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style><link rel="stylesheet" href="editorial.css">
+<noscript class="plain"><link rel="stylesheet" href="plain.css"></noscript>
+<script src="parts.js" defer></script><script src="stage.js" defer></script>
+<script src="site.js" defer></script></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="top day">
+<a class="brand" href="index.html">
+<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M12 6H6v9L2 18l4 3v9h6M24 6h6v9l4 3-4 3v9h-6"/></svg>Kedalion</a>
+<p class="who">a personal robotics lab by Bo-Huei Lin</p>
+<nav aria-label="Pages"><a href="findings.html">Findings</a><a href="how.html" aria-current="page">How it works</a><a href="rig.html">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a></nav>
+<a class="talk" href="#talk">Talk to me</a>
+<details class="menu"><summary><span>Menu</span><span>Close</span></summary>
+<nav aria-label="Pages"><a href="findings.html">Findings</a><a href="how.html" aria-current="page">How it works</a><a href="rig.html">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a></nav></details>
+</header>
+<main id="main" tabindex="-1"><section class="theatre" aria-labelledby="moves-title">
+<div class="say"><canvas class="full" data-draw="moves" role="img" aria-label="Drawing of two robot hands passing a handled basket. It follows the slider below."></canvas>
+<h1 id="moves-title">How a handover should go</h1><p class="deck">Six moves. Everything turns on the fifth, when the first hand lets go. <span class="needs-js">Move the slider to walk through them.</span></p></div>
+<noscript class="plain"><img src="stills/moves.jpg" width="1440" height="600" alt="Drawing. The first hand has opened and is letting go of the basket. The second hand holds it by its handle."></noscript>
+<div class="scrub needs-js"><button id="play" type="button">Play</button><input id="time" type="range" min="0" max="6" step="0.01" value="4.5" autocomplete="off" aria-label="Move through the handover"></div>
+<h2 class="sr">The six moves</h2>
+<ol class="moves" id="moves">
+<li><h3>Carry</h3><p>The first hand brings the basket. No route through all six moves is confirmed.</p></li>
+<li><h3>Come in</h3><p>The second hand approaches the handle. Most failed route attempts stopped on a straight approach or exit.</p></li>
+<li><h3>Close</h3><p>Its jaw closes. The replay check couldn’t confirm this move.</p></li>
+<li><h3>Transfer</h3><p>Both hands hold on. In simulation, 8 of 16 cases passed a grip check, all at the tips of the jaws, and the arms could reach all eight. Force and load are&nbsp;untested.</p></li>
+<li><h3>Release</h3><p>The first hand lets go. This is the question. None of my tests has answered it yet.</p></li>
+<li><h3>Back out</h3><p>The first hand leaves and the second keeps the basket. It’s not confirmed, even in simulation.</p></li>
+</ol>
+<p class="state wrap">A drawing, not a result. No arm has been powered.</p>
+</section>
+
+<section class="block" id="control">
+<h2>The model never moves the arm itself</h2>
+<div class="gate">
+<div><h3>A model proposes</h3><p>A trained model suggests a short run of movements. That is all it can do.</p></div><i></i>
+<div><h3>The supervisor checks</h3><p>It compares each movement with the joint limits, the step limits and a virtual cage. The cage sets how close the arms may come to the table and to each other. A movement that is merely too big is cut to the limit and sent. Only the supervisor can send a movement to the arms.</p></div><i class="fork"></i>
+<div class="out"><p><b>Inside the limits</b><br>The movement is sent.</p><p><b>Outside the cage or the joint limits</b><br>The movement is refused.</p></div>
+</div>
+<div class="cols after"><p>By design this happens 30 times a second, in soft real-time: that rate is a target, not a promise. On each step the supervisor reads the sensors, checks that they are current, picks a target and records what it sent. The model runs separately from this clock.</p>
+<div><p class="limit">So far this has run only on software <span class="whole">stand-ins</span> for the model, the arms and the cameras.</p><p class="more"><a href="inspect.html#queue">Follow one decision through it</a></p></div></div>
+<details class="source"><summary><span>Source and method<span class="sr"> for the supervisor</span></span></summary><div class="record"><b>Control architecture</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/docs/plans/2026-11-03-manipulation-lab-design.md">Read it on GitHub<span class="sr">: Control architecture</span></a></p><p>SHA-256 · original document</p><span class="label">e0efb7bd4e71…94fb</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> e0efb7</span></summary><code>e0efb7bd4e717d7acb17f046390bbac98305c64a4b87b5d2afc07cb353a994fb</code></details></div></details>
+</section>
+
+<section class="block split" id="authority">
+<div class="stack"><h2>Five rules for all of it</h2><p>The last one matters most. Being able to do something isn’t permission to do it.</p><p class="more"><a href="trust.html#authorize">What I check before a robot may run</a></p></div>
+<div><dl class="definition"><div><dt>The model suggests.</dt><dd>It proposes a short run of movements, and nothing more.</dd></div><div><dt>The supervisor checks.</dt><dd>It compares each movement with the virtual cage, the joint limits and the step limits.</dd></div><div><dt>A fixed rule decides.</dt><dd>It reads the evidence and returns a verdict.</dd></div><div><dt>A record is kept.</dt><dd>A reader can check what was recorded. It can’t show who wrote it, or what moved on a real bench.</dd></div><div><dt>Being able isn’t being allowed.</dt><dd>A person authorizes one session, for one task and one model.</dd></div></dl></div>
+</section>
+
+<section class="block" id="stops">
+<h2>Three ways to stop</h2>
+<ul class="stops"><li><canvas data-draw="hold" aria-hidden="true"></canvas><h3>Hold</h3><p>The motors stay on, at the last target. The hand keeps its grip. After 60 seconds at most, the arm parks by itself. After some faults, it waits for a person instead.</p><code>HOLD</code></li><li><canvas data-draw="park" aria-hidden="true"></canvas><h3>Park, then release</h3><p>The arm moves to its recorded rest position, without checking the virtual cage on the way. The motors go off only once it is there.</p><code>PARK_THEN_RELEASE</code></li><li><canvas data-draw="cut" aria-hidden="true"></canvas><h3>Cut</h3><p>A separate switch, a relay, takes power away from the follower arms. The arm can drop, and so can the basket.</p><code>CUT</code></li></ul>
+<p class="limit after">These are drawings of what is planned, not of a test. Step 27 of the roadmap cuts the power on purpose, over a padded table, to see what drops.</p>
+<details class="source"><summary><span>Source and method<span class="sr"> for the three ways to stop</span></span></summary><div class="record"><b>Shutdown confirmation</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/docs/protocols/shutdown-confirmation.md">Read it on GitHub<span class="sr">: Shutdown confirmation</span></a></p><p>SHA-256 · original document</p><span class="label">f633c9851470…8241</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> f633c9</span></summary><code>f633c98514704cbb68b5f487b9c42f6fdd4d1e9f89d9209a008c7f1a059d8241</code></details></div><div class="record"><b>Evaluation protocol</b><p><a href="https://github.com/bohueilin/Kedalion/blob/trace-20261216-local/docs/protocols/evaluation.md">Read it on GitHub<span class="sr">: Evaluation protocol</span></a></p><p>SHA-256 · original document</p><span class="label">844a75ab77d2…fd8d</span><details class="hash"><summary><span class="show">Show full digest</span><span class="hide">Hide full digest</span><span class="sr"> 844a75</span></summary><code>844a75ab77d25fddca3a5286eabe6d082b631f348751af0c570c459be706fd8d</code></details></div></details>
+</section>
+
+<section class="block split" id="modes">
+<div class="stack"><h2>Three ways to run</h2><p>The plan is to record people doing the task, then train ACT, a model that predicts a short run of movements at a time, using LeRobot. None of this has started on real arms.</p></div>
+<div><dl class="definition"><div><dt>Human demonstration</dt><dd>A person guides the leader arms. The recorder saves the demonstration.</dd></div><div><dt>Shadow</dt><dd>The model predicts movements while the person keeps control.</dd></div><div><dt>Supervised autonomy</dt><dd>The supervisor checks each of the model’s proposals before it issues any goal.</dd></div></dl></div>
+</section>
+<nav class="next" aria-label="Next page"><a href="rig.html"><span>Next</span>The bench, as planned</a></nav><section class="talk-to" aria-labelledby="talk">
+<div class="words">
+<h2 id="talk">Tell me about a time a robot said it was done, and it&nbsp;wasn’t</h2>
+<p>I’m <span class="whole">Bo-Huei Lin</span>, in Sunnyvale, California. If you build grippers, what does a real hold look like in your data? If you run a lab or back robotics teams, what would you need to see before you said “it worked”?</p></div>
+<div class="reach"><canvas class="full" data-draw="offer" aria-hidden="true"></canvas>
+<div class="card" id="card"><div>
+<p><b>Bo-Huei Lin</b>Kedalion, a personal robotics lab</p><address>bohueilin@originphysicalai.com</address>
+<div class="ways"><a class="button" href="mailto:bohueilin@originphysicalai.com">Email me</a>
+<a class="button" href="https://www.linkedin.com/in/bohueilin">LinkedIn</a></div></div></div></div>
+<p class="hint">Take the card. <span class="needs-js">The hand lets go when you have it.</span> Not
+connected on LinkedIn? Send an email, or a connection request with a short note. My code is on
+<a href="https://github.com/bohueilin/Kedalion">GitHub</a>.</p>
+<div class="needs-js" id="lines"><h3>Press any that fit, and they start your message.</h3>
+<ul><li><button type="button" aria-pressed="false">I would decide when to let go another way.</button></li><li><button type="button" aria-pressed="false">A robot told me it was done, and it was not.</button></li><li><button type="button" aria-pressed="false">I build grippers.</button></li><li><button type="button" aria-pressed="false">I run a robotics lab.</button></li><li><button type="button" aria-pressed="false">I back robotics teams.</button></li><li><button type="button" aria-pressed="false">I don’t work with robots. I’m just curious.</button></li><li><button type="button" aria-pressed="false">Please tell me when the first arm is powered.</button></li></ul><p class="sr" id="said" role="status"></p>
+<div id="draft" hidden><p id="letter" tabindex="-1"></p><div><a class="button" id="mail">Email these
+words</a><button class="quiet" id="copy" type="button">Copy these words</button>
+<p id="copied" role="status"></p></div></div>
+<p class="limit">Nothing is sent until you finish and send it yourself, by email or on
+LinkedIn.</p></div></section></main>
+<footer><p class="myth">The giant Orion is blinded. He lifts young Kedalion onto his
+shoulders, and Kedalion guides him toward the sunrise.</p>
+<p>The name comes from this Greek myth: a strong body that can’t see, steered by one who can.</p>
+<nav aria-label="All pages">
+<a href="index.html">Home</a><a href="findings.html">Findings</a><a href="how.html">How it works</a><a href="rig.html">Bench</a><a href="roadmap.html">Roadmap</a><a href="corrections.html">Corrections</a><a href="trust.html">Evidence</a><a href="inspect.html">Replay a decision</a>
+<a href="trust.html#credits">Credits</a><a href="https://github.com/bohueilin/Kedalion">Code</a></nav>
+<p class="small">A personal lab, with no physical result yet. The evidence comes from simulation,
+software stand-ins, software tests and timing on one computer. Nothing here is permission to deploy.
+The code hasn’t been cleared for a real robot. It is open under Apache-2.0.</p></footer></body></html>

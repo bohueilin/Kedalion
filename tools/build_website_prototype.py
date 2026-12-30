@@ -161,9 +161,13 @@ def tick_rows(condition, tick):
     )
 
 
+TRACKS = ("Donor", "Ungated", "Gated", "Ungated gap", "Gated gap")
+
+
 def coords(condition):
-    headers = ["Slot", "Donor XY", "Ungated XY", "Gated XY", "Ungated gap XY", "Gated gap XY"]
-    caption = "Site offsets and target gaps · XY in millimeters"
+    axes = "XY" if condition else "XYZ"  # Inspect fills its own table, with height.
+    headers = ["Slot", *(f"{name} {axes}" for name in TRACKS)]
+    caption = f"Site offsets and target gaps · {axes} in millimeters"
     if condition is None:
         return table(headers, [], caption)
     rows = []
@@ -343,23 +347,39 @@ def substitute(html, values):
     return html
 
 
+PLAIN_OUTCOMES = {
+    "Absent frame": "No picture arrives",
+    "Stopped camera": "The camera stops",
+    "Frozen pixels": "The picture freezes",
+    "First stop at +0 ticks": "Stopped at once",
+    "First stop at +": "Stopped after ",
+}
+
+
 def inspect_edition(page, values):
-    """Keep the shared frame and supply only Inspect's existing local script exception."""
-    from build_editorial_exhibit import cell, hash_view, ladder
+    """Fill the replay page in the site's words, then add its digests, stylesheet and script."""
+    from build_editorial_exhibit import hash_view, ladder
 
     values["LADDER"] = ladder()
-    values["RESULTS"] = "".join(cell(stage) for stage in STAGES)
+    values["RESULTS"] = "".join(f"<li><i></i><h3>{stage}</h3></li>" for stage in STAGES)
 
     values["COVERAGE"] = values["COVERAGE"].replace("h2>", "h3>")
+    for key in ("TICK", "COORDS"):
+        values[key] = values[key].replace("Slot", "Step")
+    for old, new in PLAIN_OUTCOMES.items():
+        values["QUEUE_OUTCOMES"] = values["QUEUE_OUTCOMES"].replace(old, new)
     values["QUEUE_HASH"] = hash_view(QUEUE_DIGEST)
     values["STUDY_HASH"] = hash_view(STUDY_DIGEST)
     for key in ("SOURCES", "QUEUE_DIGESTS"):
-        values[key] = re.sub(r"<code>([a-f0-9]{64})</code>", lambda m: hash_view(m[1]), values[key])
+        # Each digest ends its own line there. A full stop after it would start the next one.
+        values[key] = re.sub(
+            r"<code>([a-f0-9]{64})</code>\.?", lambda m: hash_view(m[1]), values[key]
+        )
 
     # Apply nonbreaking spaces to human-readable fragments before inserting pinned bytes.
     def keep_units(text):
         return re.sub(
-            r"\b\d[\d,.]*(?: [/×] \d[\d,]*| (?:mm|fps)\b)",
+            r"\b\d[\d,.]*(?: [/×] \d[\d,]*| (?:mm|fps)\b)| (?=· )",
             lambda m: m[0].replace(" ", "\u00a0"),
             text,
         )
@@ -367,25 +387,18 @@ def inspect_edition(page, values):
     for key in ("RULE", "COVERAGE", "QUEUE_COMPARISON", "QUEUE_PARENTS"):
         values[key] = keep_units(values[key])
     body = substitute(keep_units((SITE / "inspect.html.in").read_text()), values)
-    frame = page(body)
-    if frame.count("default-src 'none'") != 1:
-        raise ValueError("Expected the default-deny editorial policy")
     return (
-        frame.replace(
+        page(body)
+        .replace(
             "<html ",
             f'<html data-inspect data-integrity="pending" data-study-sha="{STUDY_DIGEST}" '
             f'data-queue-sha="{QUEUE_DIGEST}" ',
             1,
         )
         .replace(
-            "default-src 'none'",
-            "default-src 'none'; script-src 'self'; img-src 'self' data:; "
-            "connect-src 'none'; font-src 'none'; object-src 'none'",
-            1,
-        )
-        .replace(
             "</head>",
-            '<link rel="stylesheet" href="site.css"><script src="replay.js" defer></script></head>',
+            '<link rel="stylesheet" href="inspect.css">'
+            '<script src="replay.js" defer></script></head>',
             1,
         )
     )
@@ -449,10 +462,12 @@ def generate(study, output, queue=SITE / "queue.json", *, inspect_page=None):
                 ]
             )
         acceptance.append(
-            '<div class="wide-table" role="region" tabindex="0" '
-            'aria-label="Acceptance table, cohort '
-            + name
-            + '">'
+            (
+                '<div class="wide-table">'
+                if inspect
+                else '<div class="wide-table" role="region" tabindex="0" '
+                f'aria-label="Acceptance table, cohort {name}">'
+            )
             + table(
                 [
                     "Condition",
@@ -554,6 +569,6 @@ if __name__ == "__main__":
     if args.exhibit_dir:
         from build_editorial_exhibit import build
 
-        build(args.exhibit_dir, generate, args.study, args.queue, STAGES)
+        build(args.exhibit_dir, generate, args.study, args.queue)
     else:
         generate(args.study, args.output, args.queue)

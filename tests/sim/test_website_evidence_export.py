@@ -59,4 +59,6 @@ def test_recorder_and_shutdown_dates_have_distinct_sources():
     assert doc["correction_date"] == "2026-12-07"
     assert doc["correction_source"]["sha256"] != notebook.PINS["recorder_report"][1]
     page = (ROOT / "docs/design/exhibit/corrections.html").read_text()
-    assert re.search(r"recorder replacement did not qualify</h2>.*?2026-12-08", page)
+    recorder = page.split('id="recorder">', 1)[1].split("</article>", 1)[0]
+    assert "<h2>My recorder report left out a run</h2>" in recorder
+    assert 'Original decision <time datetime="2026-12-08">8 December 2026</time>' in recorder

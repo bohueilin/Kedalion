@@ -1,0 +1,12 @@
+<section class="scene ball" id="ball" aria-labelledby="ball-title">
+<div class="pin">
+<canvas class="full" data-draw="fall" role="img" aria-label="Drawing, not to time. A ball falls past one robot hand, then another, and lands on the table. Grasp and handover are ticked at the hands. Seating and turn are ticked at the table. In daylight, handover, seating and turn are crossed out. Only grasp keeps its tick."></canvas>
+<div class="say">
+<h2 id="ball-title">My software took a falling ball for a handover</h2>
+<p>In simulation, one hand let go of a ball. It slipped through the second hand and dropped onto a flat surface. My software looks for four signs of a finished job, and this ball could show all four.</p>
+<p class="truth">There was no dock.<br>There was no handle.</p>
+</div>
+<noscript class="plain"><div class="stills one"><img src="stills/ball.jpg" width="700" height="800" alt="Drawing. A ball lies on a table below two open robot hands."></div></noscript>
+<ol class="signs" id="signs"><li>Grasp</li><li>Handover</li><li>Seating</li><li>Turn</li></ol>
+</div>
+</section>

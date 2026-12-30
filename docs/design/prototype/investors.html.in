@@ -1,0 +1,52 @@
+<section class="what wrap">
+<h2>The bet: checking deserves as much engineering as the skill</h2>
+<div class="stack">
+<p>Any robot that passes something to another hand, robot or human, has to know when to let go. My test case: one small robot arm picks up a 3D-printed copy of the handled basket from an espresso machine and passes it to a second arm. The second arm fits it into a dock and turns it.</p>
+<p>The skill and the check are kept apart by design. A trained model only proposes a movement, and a supervisor checks its limits. So far this has run only on software stand-ins.</p>
+</div>
+</section>
+
+{{BALL}}
+
+<section class="scene cams wrap" id="counts">
+<h2>In {{BALL_HITS}} of {{BALL_TRIALS}} trials the ball fooled it completely</h2>
+<div class="cols">
+<div class="stack"><p>Both had a camera assumed to follow the ball perfectly, software that read every step, and no friction at the second hand. With normal friction that hand did hold the ball, and none of those {{BALL_GRIPPY}} trials showed all four.</p>
+<p>A fixed camera never found all four. With either camera, the software took a falling ball for a handover in <span class="quantity">{{BALL_MISTAKEN}}</span> trials without friction.</p>
+<p class="limit">One hole is one simulated trial. The jaws never moved, and both trials with all four signs came from one layout. The counts don’t say how often this would happen on a real bench. The drawing is a schematic. It is not a result.</p>
+<p class="more"><a href="findings.html#ball">Read the ball test</a></p></div>
+<div class="figs">{{BALL_FIGURES}}</div>
+</div>
+</section>
+
+<section class="block" id="known">
+<h2>What’s known, and what isn’t</h2>
+<table class="known"><thead><tr><th scope="col">Question</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead>
+<tbody>
+<tr><th scope="row">Can software tell when the first hand may let go?</th><td>Not answered</td><td>With ideal tracking, a falling ball showed all four of my signs in <span class="quantity">{{BALL_HITS}} of {{BALL_TRIALS}}</span> simulated trials.</td></tr>
+<tr><th scope="row">Can both hands reach the basket at once?</th><td>By geometry only</td><td>{{REACHED}} cases passed. The other eight failed a grip check first, so reach was never tried there. No force was tested.</td></tr>
+<tr><th scope="row">Is there a clear route through all six moves of the handover?</th><td>Unresolved</td><td>80 attempts gave 4 complete candidates. Three were replayed and none was confirmed. A route may still exist.</td></tr>
+<tr><th scope="row">Does the grip hold while the load passes?</th><td>Not tested</td><td>Earlier simulations used a ball and fixed jaws, not the basket.</td></tr>
+<tr><th scope="row">Can a model learn it from people?</th><td>Not started</td><td>No human demonstration has been accepted for training yet.</td></tr>
+<tr><th scope="row">Does it work on real arms?</th><td>Not started</td><td>The roadmap has {{STEPS}} steps, from backups and first power to evaluation. None has a recorded result.</td></tr>
+</tbody></table>
+<p class="more after"><a href="findings.html#reach">Read about reach and routes</a><a href="roadmap.html">See all {{STEPS}} steps</a><a href="findings.html">See every finding</a></p>
+</section>
+
+<section class="block" id="others">
+<h2>Three more things testing turned up</h2>
+<p>One is about the skill. Two are about the checks.</p>
+{{OTHERS}}
+</section>
+
+<section class="block" id="method">
+<h2>What happens when a check is wrong</h2>
+{{REPAIR}}
+</section>
+
+<section class="block split" id="next">
+<h2>What comes next</h2>
+<div class="stack"><p>Next in simulation is weight: does the grip hold while the load passes? The next route study comes after it. Neither has been approved or run.</p>
+<p>On the bench, step 1 of {{STEPS}} is a backup, and first power is step 11. What will count is written down in outline: all four parts in one timed attempt, at least 30 attempts for each condition, scored blind. The time limit, the grading instructions and who grades still have to be settled.</p>
+<p>Nothing has been powered yet, so this is the cheapest time to tell me I’m wrong. Until there is a recorded result on a real arm, this page will keep saying “simulation only”.</p></div>
+</section>

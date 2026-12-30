@@ -1,0 +1,12 @@
+/* Loaded only when drawings can't run: without JavaScript, or without WebGL. Stills replace them. */
+.needs-js:not(.js #lines),canvas{display:none!important}
+img{height:auto}.stage img{width:100%}
+.hero,.ball,.stage,.pin,.open,.count,.talk-to{height:auto;min-height:0}
+.pin{position:relative}
+.hero .pin{display:block}.ball .pin{padding-top:0}.foot{grid-template-columns:1fr;padding-bottom:40px}.hero .deck{min-height:0}
+.ball .say,.count .say,.stage .say,.open .say,.talk-to .words{max-width:none;padding-right:var(--pad);padding-bottom:40px}.ball .say,.count .say{padding-top:60px}
+.signs{display:flex;gap:28px;flex-wrap:wrap;padding:30px var(--pad) 0}.signs li{position:static;color:var(--ink)}.signs li::after{transform:rotate(-48deg);opacity:1}.truth{opacity:1}
+.theatre .say{min-height:0;padding-bottom:30px}
+:root:not(.js) .top{position:absolute} /* Nothing would give it a background as the page moves. */
+footer:has(canvas){padding-bottom:60px}
+.talk-to .reach{height:auto;padding:0 var(--pad) 60px}.card{position:static;max-width:440px;container-type:inline-size;background:var(--brick)}.card>div{min-height:270px;background:none}.hint{position:static;width:auto;padding:0 var(--pad) 40px}
