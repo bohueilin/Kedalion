@@ -17,13 +17,17 @@ def fixture_loop(
     events = []
     keyboard = {"exit_early": False}
     delayed = False
+    now = 0
 
     def wait(seconds):
-        nonlocal delayed
+        nonlocal delayed, now
         if inject_delay and not delayed:
             seconds += 0.1
             delayed = True
+        # The real sleep lets the worker finish its slot. A busy computer oversleeps, so the
+        # recorder is told only the time it asked for.
         time.sleep(seconds)
+        now += round(seconds * 1_000_000_000)
 
     image = np.zeros((2, 2, 3), dtype=np.uint8)
     features = {"observation.images.wrist": {"dtype": "video", "shape": image.shape}}
@@ -34,8 +38,9 @@ def fixture_loop(
         return {"wrist": image}
 
     def act():
+        nonlocal now
         if stall:
-            time.sleep(0.07)
+            now += 70_000_000
         if early:
             keyboard["exit_early"] = True
         return {"joint": 1.0}
@@ -77,6 +82,7 @@ def fixture_loop(
             teleop=SimpleNamespace(get_action=act),
             dataset=dataset,
             events=keyboard,
+            now_ns=lambda: now,
             sleep=wait,
             fps=20,
             control_time_s=slots / 20,
